@@ -35,7 +35,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
 	t.Helper()
-	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
+	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, svc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,8 @@ func TestTemplatesRender(t *testing.T) {
 		"login":    loginData{Login: "ada", Next: "/x", Error: "wrong", SignupAllowed: true},
 		"signup":   signupData{Username: "ada", Email: "a@b.c", Errors: errs, First: true},
 		"settings": settingsData{Errors: errs, PasswordChanged: true},
+		"library":  sampleLibrary(),
+		"book":     sampleBook(),
 	}
 	if len(s.pages) == 0 {
 		t.Fatal("no pages parsed")
@@ -145,20 +147,20 @@ func TestTemplatesRender(t *testing.T) {
 	}
 }
 
-func TestHomeFullPage(t *testing.T) {
+func TestLibraryFullPage(t *testing.T) {
 	e := newTestEnv(t)
-	rec := get(t, e.mux, "/", e.cookie())
+	rec := get(t, e.mux, "/library", e.cookie())
 	body := wantHTML(t, rec, http.StatusOK)
 	wantContains(t, body,
 		"<!DOCTYPE html>",
-		"<title>Home · BiblioBud</title>",
+		"<title>Library · BiblioBud</title>",
 		`<main id="main"`,
 		`<nav class="site-nav"`,
-		`<a href="/" aria-current="page">Home</a>`,
+		`<a href="/library" aria-current="page">Library</a>`,
 		`href="/static/app.css?v=`,
 		`src="/static/htmx.min.js?v=`,
-		"Welcome to BiblioBud",
-		`<meta name="htmx-config" content='{"historyCacheSize":0}'>`,
+		"Your library",
+		`<meta name="htmx-config" content='{"historyCacheSize":0,`,
 		"Signed in as <strong>"+e.user.Username+"</strong>",
 		`<form method="post" action="/logout">`,
 		`<a href="/settings">Settings</a>`,
@@ -171,14 +173,14 @@ func TestHomeFullPage(t *testing.T) {
 	}
 }
 
-func TestHomeHTMXFragment(t *testing.T) {
+func TestLibraryHTMXFragment(t *testing.T) {
 	e := newTestEnv(t)
 	hx := e.cookie()
 	hx["HX-Request"] = "true"
 
-	rec := get(t, e.mux, "/", hx)
+	rec := get(t, e.mux, "/library", hx)
 	body := wantHTML(t, rec, http.StatusOK)
-	wantContains(t, body, "Welcome to BiblioBud", "<title>Home · BiblioBud</title>")
+	wantContains(t, body, "Your library", "<title>Library · BiblioBud</title>")
 	wantNotContains(t, body, "<!DOCTYPE", "<html", "<head>", "<body", "<main", "site-header")
 
 	// Boosted links and history restores swap the whole body, so they
@@ -187,7 +189,7 @@ func TestHomeHTMXFragment(t *testing.T) {
 		hdr := e.cookie()
 		hdr["HX-Request"] = "true"
 		hdr[h] = "true"
-		rec := get(t, e.mux, "/", hdr)
+		rec := get(t, e.mux, "/library", hdr)
 		body := wantHTML(t, rec, http.StatusOK)
 		wantContains(t, body, "<!DOCTYPE html>", `<main id="main"`)
 	}
@@ -195,7 +197,7 @@ func TestHomeHTMXFragment(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	mux := newTestMux(t)
-	for _, path := range []string{"/nope", "/books/123", "/static/", "/static/nope.css"} {
+	for _, path := range []string{"/nope", "/nope/123", "/static/", "/static/nope.css"} {
 		t.Run(path, func(t *testing.T) {
 			body := wantHTML(t, get(t, mux, path, nil), http.StatusNotFound)
 			wantContains(t, body, "<!DOCTYPE html>", "<h1>Not Found</h1>", `<main id="main"`)
@@ -292,7 +294,7 @@ func TestRenderErrorIsClean(t *testing.T) {
 			`{{define "title"}}Broken{{end}}{{define "content"}}<p>PARTIAL OUTPUT</p>{{.Data.Missing}}{{end}}`,
 		)},
 	}
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, tmpl, staticFS)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, tmpl, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

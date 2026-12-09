@@ -76,7 +76,28 @@ func (s *Web) funcs() template.FuncMap {
 		"navlink": newNavLink,
 		// field builds the data for the "field" template.
 		"field": newFormField,
+		// stars shows a 1-5 rating as "★★★☆☆", or "" for no rating.
+		"stars": stars,
+		// label turns a value such as "very_good" into "Very good".
+		"label": label,
+		// join joins names with ", ".
+		"join": func(names []string) string { return strings.Join(names, ", ") },
 	}
+}
+
+func stars(rating int) string {
+	if rating < 1 || rating > 5 {
+		return ""
+	}
+	return strings.Repeat("★", rating) + strings.Repeat("☆", 5-rating)
+}
+
+func label(value string) string {
+	s := strings.ReplaceAll(value, "_", " ")
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 type formField struct {

@@ -98,7 +98,7 @@ func TestLogin(t *testing.T) {
 		if c == nil || !c.Secure {
 			t.Fatalf("cookie = %+v, want Secure", c)
 		}
-		body := wantHTML(t, get(t, e.mux, "/", cookieHeader(c.Value)), http.StatusOK)
+		body := wantHTML(t, get(t, e.mux, "/library", cookieHeader(c.Value)), http.StatusOK)
 		wantContains(t, body, "Signed in as <strong>"+e.user.Username)
 	})
 
@@ -147,7 +147,7 @@ func TestSignup(t *testing.T) {
 	if c == nil {
 		t.Fatal("signup did not sign in")
 	}
-	wantContains(t, wantHTML(t, get(t, e.mux, "/", cookieHeader(c.Value)), http.StatusOK), "Signed in as <strong>ada</strong>")
+	wantContains(t, wantHTML(t, get(t, e.mux, "/library", cookieHeader(c.Value)), http.StatusOK), "Signed in as <strong>ada</strong>")
 
 	// Now closed.
 	wantContains(t, wantHTML(t, get(t, e.mux, "/signup", nil), http.StatusForbidden), "Signups are closed")

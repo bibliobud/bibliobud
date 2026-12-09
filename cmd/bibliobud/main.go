@@ -95,7 +95,7 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 		return nil, err
 	}
 	a := api.New(logger, conn, authSvc)
-	ui, err := web.New(logger, authSvc)
+	ui, err := web.New(logger, conn, authSvc)
 	if err != nil {
 		return nil, err
 	}

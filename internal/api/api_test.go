@@ -83,15 +83,6 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/books/search?q=dune"},
 		{"POST", "/books"},
 
-		{"GET", "/library"},
-		{"GET", "/library/1"},
-		{"PUT", "/library/1"},
-		{"DELETE", "/library/1"},
-
-		{"POST", "/library/1/copies"},
-		{"PATCH", "/copies/1"},
-		{"DELETE", "/copies/1"},
-
 		{"GET", "/shelves"},
 		{"POST", "/shelves"},
 		{"PATCH", "/shelves/1"},

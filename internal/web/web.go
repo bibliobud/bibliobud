@@ -6,6 +6,7 @@
 package web
 
 import (
+	"database/sql"
 	"embed"
 	"html/template"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 //go:embed templates
@@ -27,23 +29,25 @@ var staticFS embed.FS
 type Web struct {
 	log    *slog.Logger
 	auth   *auth.Service
+	lib    *library.Service
 	static *staticFiles
 	pages  map[string]*template.Template
 }
 
 // New loads the static files and parses every template. It fails if any
 // template does not parse, so a broken template stops the server at
-// startup instead of on the first request. Users sign in with authSvc.
-func New(logger *slog.Logger, authSvc *auth.Service) (*Web, error) {
-	return newWeb(logger, authSvc, templateFS, staticFS)
+// startup instead of on the first request. Data is stored in db (which
+// must already be migrated), and users sign in with authSvc.
+func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) (*Web, error) {
+	return newWeb(logger, db, authSvc, templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, authSvc *auth.Service, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, db *sql.DB, authSvc *auth.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, auth: authSvc, static: sf}
+	s := &Web{log: logger, auth: authSvc, lib: library.New(db), static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
@@ -76,6 +80,19 @@ func (s *Web) routes() []route {
 		{"POST", "/signup", s.signup, public},
 		{"POST", "/logout", s.logout, public},
 		{"GET", "/settings", s.settingsPage, signedIn},
+
+		// Library. Book pages are at /books/{id}; T5's book pages use
+		// literal segments (/books/new, /books/search), which ServeMux
+		// prefers over {id}.
+		{"GET", "/library", s.libraryPage, signedIn},
+		{"GET", "/books/{id}", s.bookPage, signedIn},
+		{"POST", "/books/{id}/library", s.addToLibrary, signedIn},
+		{"POST", "/books/{id}/library/delete", s.removeFromLibrary, signedIn},
+		{"POST", "/books/{id}/entry", s.updateEntry, signedIn},
+		{"POST", "/books/{id}/copies", s.addCopy, signedIn},
+		{"POST", "/books/{id}/copies/{copy_id}", s.updateCopy, signedIn},
+		{"POST", "/books/{id}/copies/{copy_id}/delete", s.deleteCopy, signedIn},
+
 		{"POST", "/settings/password", s.changePassword, signedIn},
 		{"GET", "/static/{path...}", s.serveStatic, asset},
 		{"GET", "/favicon.ico", s.favicon, asset},
