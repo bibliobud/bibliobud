@@ -3,6 +3,9 @@
 The one design document. Keep it short and true: when the code and this
 page disagree, fix whichever is wrong in the same change.
 
+It records current decisions, not fixed rules. If something here looks
+wrong, argue for a change; the maintainer decides. See `CLAUDE.md`.
+
 ## Goals for v1
 
 - Scan an ISBN barcode in the browser and add the book to your library.
@@ -285,6 +288,10 @@ TLS is left to a reverse proxy.
 `httptest` for handlers, and an `httptest.Server` that stands in for Open
 Library. No mocks of our own packages. `dbtest.Open(t)` (in
 `internal/db/dbtest`) returns a migrated database for a test.
+
+CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
+staticcheck, `go build` and `go test -race` on every PR and push to `main`,
+inside a digest-pinned `golang` Alpine image; actions are pinned by SHA.
 
 ## Milestones
 
