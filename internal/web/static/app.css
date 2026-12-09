@@ -199,6 +199,34 @@ main:focus {
   background: var(--bg);
 }
 
+.nav-user {
+  display: inline-flex;
+  align-items: center;
+  /* Flex items drop the space between "Signed in as" and the name. */
+  gap: 0.3em;
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  color: var(--muted);
+}
+
+.site-nav form {
+  margin: 0;
+}
+
+/* The log-out button sits in the nav and looks like the links around it. */
+.site-nav .nav-button {
+  padding: 0 var(--space-3);
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.site-nav .nav-button:hover {
+  color: var(--text);
+  background: var(--bg);
+}
+
 .site-footer {
   border-top: 1px solid var(--border);
   color: var(--muted);
@@ -261,6 +289,43 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stack > p {
+  margin: 0;
+}
+
+.field-hint {
+  margin-top: calc(-1 * var(--space-2));
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field-error,
+.form-error {
+  margin: var(--space-1) 0 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.form-error {
+  margin-bottom: var(--space-3);
+}
+
+.notice {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
 /* HTMX shows elements with this class while a request is in flight. */
 .htmx-indicator {
   opacity: 0;
@@ -284,6 +349,31 @@ button:disabled {
 .placeholder p:last-child {
   margin-bottom: 0;
   color: var(--muted);
+}
+
+.auth-page {
+  max-width: 26rem;
+}
+
+.form-alt {
+  margin-top: var(--space-4);
+  color: var(--muted);
+}
+
+.account-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.account-facts dt {
+  font-weight: 600;
+}
+
+.account-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .error-page {

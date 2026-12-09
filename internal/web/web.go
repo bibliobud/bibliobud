@@ -11,6 +11,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
 )
 
 //go:embed templates
@@ -23,23 +26,24 @@ var staticFS embed.FS
 // the HTML handlers.
 type Web struct {
 	log    *slog.Logger
+	auth   *auth.Service
 	static *staticFiles
 	pages  map[string]*template.Template
 }
 
 // New loads the static files and parses every template. It fails if any
 // template does not parse, so a broken template stops the server at
-// startup instead of on the first request.
-func New(logger *slog.Logger) (*Web, error) {
-	return newWeb(logger, templateFS, staticFS)
+// startup instead of on the first request. Users sign in with authSvc.
+func New(logger *slog.Logger, authSvc *auth.Service) (*Web, error) {
+	return newWeb(logger, authSvc, templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, authSvc *auth.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, static: sf}
+	s := &Web{log: logger, auth: authSvc, static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
@@ -47,20 +51,79 @@ func newWeb(logger *slog.Logger, templates, static fs.FS) (*Web, error) {
 	return s, nil
 }
 
-// Register adds the HTML routes to mux. The catch-all "/" answers every
-// path no more specific pattern claims with the HTML 404 page; longer
-// prefixes such as /api/v1/ keep their own handlers.
+// access says who may use a route.
+type access int
+
+const (
+	public   access = iota // anyone; the page still knows who is signed in
+	signedIn               // signed-in users; others go to the login page
+	asset                  // static files: no session lookup at all
+)
+
+type route struct {
+	method  string
+	path    string
+	handler http.HandlerFunc
+	access  access
+}
+
+func (s *Web) routes() []route {
+	return []route{
+		{"GET", "/{$}", s.home, signedIn},
+		{"GET", "/login", s.loginPage, public},
+		{"POST", "/login", s.login, public},
+		{"GET", "/signup", s.signupPage, public},
+		{"POST", "/signup", s.signup, public},
+		{"POST", "/logout", s.logout, public},
+		{"GET", "/settings", s.settingsPage, signedIn},
+		{"POST", "/settings/password", s.changePassword, signedIn},
+		{"GET", "/static/{path...}", s.serveStatic, asset},
+		{"GET", "/favicon.ico", s.favicon, asset},
+	}
+}
+
+// Register adds the HTML routes to mux. A registered path requested with
+// another method gets the HTML 405 page with an Allow header. The
+// catch-all "/" answers every path no more specific pattern claims with
+// the HTML 404 page; longer prefixes such as /api/v1/ keep their own
+// handlers.
 func (s *Web) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", s.home)
-	mux.HandleFunc("GET /static/{path...}", s.serveStatic)
-	mux.HandleFunc("GET /favicon.ico", s.favicon)
-	mux.HandleFunc("/", s.notFound)
+	routes := s.routes()
+	allow := map[string][]string{}
+	var paths []string
+	for _, rt := range routes {
+		var h http.Handler = rt.handler
+		switch rt.access {
+		case signedIn:
+			h = s.auth.Middleware(s.requireUser(h), s.serverError)
+		case public:
+			h = s.auth.Middleware(h, s.serverError)
+		}
+		mux.Handle(rt.method+" "+rt.path, h)
+
+		if _, ok := allow[rt.path]; !ok {
+			paths = append(paths, rt.path)
+		}
+		allow[rt.path] = append(allow[rt.path], rt.method)
+		if rt.method == http.MethodGet {
+			allow[rt.path] = append(allow[rt.path], http.MethodHead)
+		}
+	}
+	// A method-less pattern is less specific than "METHOD /path", so it
+	// only catches the methods no route handles.
+	for _, p := range paths {
+		mux.Handle(p, s.auth.Middleware(s.methodNotAllowed(strings.Join(allow[p], ", ")), s.serverError))
+	}
+	mux.Handle("/", s.auth.Middleware(http.HandlerFunc(s.notFound), s.serverError))
 }
 
 // DenyCrossOrigin answers a request rejected by http.CrossOriginProtection
 // with the HTML 403 page. Install it with CrossOriginProtection.SetDenyHandler
-// for non-API paths.
+// for non-API paths. CrossOriginProtection runs before the mux, so this
+// looks up the session itself, to keep the nav showing who is signed in.
 func (s *Web) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {
-	s.renderError(w, r, http.StatusForbidden,
-		"This request came from another site, so it was blocked.")
+	s.auth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusForbidden,
+			"This request came from another site, so it was blocked.")
+	}), s.serverError).ServeHTTP(w, r)
 }

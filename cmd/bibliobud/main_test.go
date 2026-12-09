@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
@@ -17,11 +18,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "")
 		t.Setenv("BIBLIOBUD_DB", "")
 		t.Setenv("BIBLIOBUD_SIGNUP", "")
-		c, err := loadConfig()
+		c, err := loadConfig(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config{Addr: ":8080", DB: "./data/bibliobud.db", Signup: "closed"}
+		want := config{Addr: ":8080", DB: "./data/bibliobud.db", Signup: "closed", SessionLifetime: 4 * time.Hour}
 		if c != want {
 			t.Fatalf("got %+v, want %+v", c, want)
 		}
@@ -31,20 +32,46 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "127.0.0.1:9000")
 		t.Setenv("BIBLIOBUD_DB", "/data/b.db")
 		t.Setenv("BIBLIOBUD_SIGNUP", "open")
-		c, err := loadConfig()
+		c, err := loadConfig([]string{"--session-lifetime", "90m"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open"}
+		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open", SessionLifetime: 90 * time.Minute}
 		if c != want {
 			t.Fatalf("got %+v, want %+v", c, want)
 		}
 	})
 
-	t.Run("invalid signup", func(t *testing.T) {
+	t.Run("flag spellings", func(t *testing.T) {
+		t.Setenv("BIBLIOBUD_SIGNUP", "")
+		for _, args := range [][]string{
+			{"--session-lifetime", "2h"},
+			{"--session-lifetime=2h"},
+			{"-session-lifetime", "2h"},
+		} {
+			c, err := loadConfig(args)
+			if err != nil || c.SessionLifetime != 2*time.Hour {
+				t.Errorf("loadConfig(%q) = %v, %v; want 2h", args, c.SessionLifetime, err)
+			}
+		}
+	})
+
+	t.Run("invalid", func(t *testing.T) {
 		t.Setenv("BIBLIOBUD_SIGNUP", "maybe")
-		if _, err := loadConfig(); err == nil {
+		if _, err := loadConfig(nil); err == nil {
 			t.Fatal("expected an error for BIBLIOBUD_SIGNUP=maybe")
+		}
+		t.Setenv("BIBLIOBUD_SIGNUP", "")
+		for _, args := range [][]string{
+			{"--session-lifetime", "4"},    // no unit
+			{"--session-lifetime", "10s"},  // too short
+			{"--session-lifetime", "-1h"},  // negative
+			{"-session-lifetme", "1h"},     // unknown flag
+			{"--session-lifetime=1h", "x"}, // stray argument
+		} {
+			if _, err := loadConfig(args); err == nil {
+				t.Errorf("loadConfig(%q) succeeded", args)
+			}
 		}
 	})
 }
@@ -62,9 +89,10 @@ func TestHandlerCrossOrigin(t *testing.T) {
 	}{
 		{"cross-site POST is rejected", "POST", "/api/v1/books", "cross-site", http.StatusForbidden, "cross_origin"},
 		{"cross-site DELETE is rejected", "DELETE", "/api/v1/copies/1", "cross-site", http.StatusForbidden, "cross_origin"},
-		{"same-origin POST passes", "POST", "/api/v1/books", "same-origin", http.StatusNotImplemented, "not_implemented"},
-		{"non-browser POST passes", "POST", "/api/v1/books", "", http.StatusNotImplemented, "not_implemented"},
-		{"cross-site GET passes", "GET", "/api/v1/me", "cross-site", http.StatusNotImplemented, "not_implemented"},
+		{"same-origin POST passes", "POST", "/api/v1/books", "same-origin", http.StatusUnauthorized, "unauthorized"},
+		{"non-browser POST passes", "POST", "/api/v1/books", "", http.StatusUnauthorized, "unauthorized"},
+		{"cross-site GET passes", "GET", "/api/v1/me", "cross-site", http.StatusUnauthorized, "unauthorized"},
+		{"cross-site login is rejected", "POST", "/api/v1/session", "cross-site", http.StatusForbidden, "cross_origin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,7 +121,7 @@ func TestHandlerCrossOrigin(t *testing.T) {
 
 func testHandler(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t))
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +142,11 @@ func TestHandlerRouting(t *testing.T) {
 		wantStatus   int
 		wantType     string
 	}{
-		{"home is HTML", "GET", "/", "", http.StatusOK, "text/html"},
+		{"home redirects to login", "GET", "/", "", http.StatusSeeOther, ""},
+		{"login before any account redirects to signup", "GET", "/login", "", http.StatusSeeOther, ""},
+		{"signup is HTML", "GET", "/signup", "", http.StatusOK, "text/html"},
+		{"wrong web method is HTML 405", "GET", "/logout", "", http.StatusMethodNotAllowed, "text/html"},
+		{"cross-site login is HTML 403", "POST", "/login", "cross-site", http.StatusForbidden, "text/html"},
 		{"unknown web path is HTML 404", "GET", "/nope", "", http.StatusNotFound, "text/html"},
 		{"unknown API path is JSON 404", "GET", "/api/v1/nope", "", http.StatusNotFound, "application/json"},
 		{"wrong API method is JSON 405", "PATCH", "/api/v1/me", "", http.StatusMethodNotAllowed, "application/json"},

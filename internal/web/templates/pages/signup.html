@@ -1,0 +1,25 @@
+{{/* Data is signupData. */}}
+{{define "title"}}Sign up{{end}}
+
+{{define "content"}}
+<section class="auth-page">
+  {{if .Data.Closed}}
+  <h1>Signups are closed</h1>
+  <p>This server isn't taking new accounts. Ask its owner to set <code>BIBLIOBUD_SIGNUP=open</code> if you need one.</p>
+  <p class="form-alt">Already have an account? <a href="/login">Log in</a>.</p>
+  {{else}}
+  <h1>{{if .Data.First}}Create the first account{{else}}Sign up{{end}}</h1>
+  {{if .Data.First}}<p>Nobody has an account on this server yet. The first one is yours.</p>{{end}}
+  <form class="stack" method="post" action="/signup">
+    {{template "field" (field "username" "Username" "text" .Data.Username "username" .Data.Errors true)}}
+    <p class="field-hint">3 to 32 letters, digits, <code>_</code>, <code>-</code> or <code>.</code></p>
+    {{template "field" (field "email" "Email (optional)" "email" .Data.Email "email" .Data.Errors false)}}
+    {{template "field" (field "password" "Password" "password" "" "new-password" .Data.Errors true)}}
+    <p class="field-hint">At least 8 characters.</p>
+    {{template "field" (field "confirm_password" "Confirm password" "password" "" "new-password" .Data.Errors true)}}
+    <div><button type="submit">Create account</button></div>
+  </form>
+  {{if not .Data.First}}<p class="form-alt">Already have an account? <a href="/login">Log in</a>.</p>{{end}}
+  {{end}}
+</section>
+{{end}}

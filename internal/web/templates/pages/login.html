@@ -1,0 +1,16 @@
+{{/* Data is loginData. */}}
+{{define "title"}}Log in{{end}}
+
+{{define "content"}}
+<section class="auth-page">
+  <h1>Log in</h1>
+  {{with .Data.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
+  <form class="stack" method="post" action="/login">
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    {{template "field" (field "login" "Username or email" "text" .Data.Login "username" .Data.Errors true)}}
+    {{template "field" (field "password" "Password" "password" "" "current-password" .Data.Errors true)}}
+    <div><button type="submit">Log in</button></div>
+  </form>
+  {{if .Data.SignupAllowed}}<p class="form-alt">New here? <a href="/signup">Create an account</a>.</p>{{end}}
+</section>
+{{end}}

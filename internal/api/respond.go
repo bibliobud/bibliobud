@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
 )
 
 // errorBody is the shape of every error response:
@@ -68,6 +70,31 @@ func (a *API) methodNotAllowed(allow string) http.HandlerFunc {
 		a.writeError(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			r.Method+" is not allowed here; allowed: "+allow)
 	}
+}
+
+// serverError logs err and writes a 500 internal_error response. The
+// error itself is not shown to the client.
+func (a *API) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	a.log.Error("api handler failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	a.writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong on our side")
+}
+
+// unauthorized writes 401 unauthorized.
+func (a *API) unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="bibliobud"`)
+	a.writeError(w, http.StatusUnauthorized, "unauthorized", "sign in first: send an Authorization: Bearer token from POST /session")
+}
+
+// requireUser answers 401 unauthorized unless auth.Middleware found a
+// signed-in user.
+func (a *API) requireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := auth.UserFrom(r.Context()); !ok {
+			a.unauthorized(w)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // DenyCrossOrigin answers a request rejected by http.CrossOriginProtection.

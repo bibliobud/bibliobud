@@ -9,12 +9,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
 )
 
 // view is the value every template executes with. Page data from the
 // handler is in Data; the rest is for the layout.
 type view struct {
-	Path string // request path, for marking the current nav link
+	Path string     // request path, for marking the current nav link
+	User *auth.User // the signed-in user, or nil
 	Data any
 }
 
@@ -71,6 +74,20 @@ func (s *Web) funcs() template.FuncMap {
 		// navlink builds the data for the "navlink" template, marking the
 		// link current when the request path is at or under href.
 		"navlink": newNavLink,
+		// field builds the data for the "field" template.
+		"field": newFormField,
+	}
+}
+
+type formField struct {
+	Name, Label, Type, Value, Autocomplete, Error string
+	Required                                      bool
+}
+
+func newFormField(name, label, typ, value, autocomplete string, errs fieldErrors, required bool) formField {
+	return formField{
+		Name: name, Label: label, Type: typ, Value: value,
+		Autocomplete: autocomplete, Error: errs[name], Required: required,
 	}
 }
 
@@ -112,7 +129,7 @@ func (s *Web) render(w http.ResponseWriter, r *http.Request, status int, name st
 // layout: for HTMX responses that replace a small part of a page, such as
 // a status button. Like render, it never writes a partial response.
 func (s *Web) renderBlock(w http.ResponseWriter, r *http.Request, status int, name, block string, data any) {
-	buf, err := s.execute(r.URL.Path, name, block, data)
+	buf, err := s.execute(s.newView(r, r.URL.Path, data), name, block)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -120,15 +137,24 @@ func (s *Web) renderBlock(w http.ResponseWriter, r *http.Request, status int, na
 	writeHTML(w, status, buf)
 }
 
-// execute renders one block of page name into a buffer. path is the
-// request path the layout uses to mark the current nav link.
-func (s *Web) execute(path, name, block string, data any) (*bytes.Buffer, error) {
+// newView builds the view for a request. path is the request path the
+// layout uses to mark the current nav link ("" for none).
+func (s *Web) newView(r *http.Request, path string, data any) view {
+	v := view{Path: path, Data: data}
+	if u, ok := auth.UserFrom(r.Context()); ok {
+		v.User = &u
+	}
+	return v
+}
+
+// execute renders one block of page name into a buffer.
+func (s *Web) execute(v view, name, block string) (*bytes.Buffer, error) {
 	t, ok := s.pages[name]
 	if !ok {
 		return nil, fmt.Errorf("web: no page template %q", name)
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, block, view{Path: path, Data: data}); err != nil {
+	if err := t.ExecuteTemplate(&buf, block, v); err != nil {
 		return nil, fmt.Errorf("web: render %s/%s: %w", name, block, err)
 	}
 	return &buf, nil
@@ -151,7 +177,7 @@ func (s *Web) renderError(w http.ResponseWriter, r *http.Request, status int, me
 	}
 	data := errorData{Status: status, Title: http.StatusText(status), Message: message}
 	// No path: an error page is not "in" any nav section.
-	buf, err := s.execute("", "error", block, data)
+	buf, err := s.execute(s.newView(r, "", data), "error", block)
 	if err != nil {
 		s.log.Error("render error page", "status", status, "err", err)
 		http.Error(w, http.StatusText(status), status)
@@ -165,9 +191,10 @@ func writeHTML(w http.ResponseWriter, status int, buf *bytes.Buffer) {
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Length", strconv.Itoa(buf.Len()))
 	h.Set("X-Content-Type-Options", "nosniff")
-	// Pages will carry per-user data; keep them out of shared caches and
-	// make browsers revalidate.
-	h.Set("Cache-Control", "no-cache, private")
+	// Pages carry per-user data and have no validators, so caching buys
+	// nothing; no-store also keeps signed-in pages out of the disk and
+	// back/forward caches after logout.
+	h.Set("Cache-Control", "no-store")
 	// The same URL renders differently for these headers; see isFragment.
 	h.Add("Vary", "HX-Request, HX-Boosted, HX-History-Restore-Request")
 	w.WriteHeader(status)

@@ -10,6 +10,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+{{/* No htmx history cache: it keeps pages in localStorage, which outlives logout. */}}
+<meta name="htmx-config" content='{"historyCacheSize":0}'>
 <title>{{template "title" .}} · BiblioBud</title>
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "app.css"}}">
@@ -22,7 +24,14 @@
     <a class="brand" href="/">{{template "logo"}}<span>BiblioBud</span></a>
     <nav class="site-nav" aria-label="Main">
       <ul>
+        {{- if .User}}
         {{template "navlink" (navlink .Path "/" "Home")}}
+        {{template "navlink" (navlink .Path "/settings" "Settings")}}
+        <li class="nav-user">Signed in as <strong>{{.User.Username}}</strong></li>
+        <li><form method="post" action="/logout"><button type="submit" class="nav-button">Log out</button></form></li>
+        {{- else}}
+        {{template "navlink" (navlink .Path "/login" "Log in")}}
+        {{- end}}
       </ul>
     </nav>
   </div>
@@ -44,6 +53,25 @@
 
 {{define "navlink" -}}
 <li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{- end}}
+
+{{/*
+  "field" renders one labelled input with its error message, if any.
+  Build its data with the field function: name, label, input type,
+  value, autocomplete, errors, required. For example
+  (field "username" "Username" "text" .Data.Username "username" .Data.Errors true)
+*/}}
+{{define "field" -}}
+<div class="field">
+  <label for="{{.Name}}">{{.Label}}</label>
+  <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}"{{if .Value}} value="{{.Value}}"{{end}}
+    {{- with .Autocomplete}} autocomplete="{{.}}"{{end}}
+    {{- if .Required}} required{{end}}
+    {{- with .Error}} aria-invalid="true" aria-describedby="{{$.Name}}-error"{{end}}>
+  {{- with .Error}}
+  <p class="field-error" id="{{$.Name}}-error">{{.}}</p>
+  {{- end}}
+</div>
 {{- end}}
 
 {{define "logo" -}}

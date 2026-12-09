@@ -1,30 +1,65 @@
 package web
 
 import (
+	"database/sql"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
-func newTestWeb(t *testing.T) *Web {
+type testEnv struct {
+	web   *Web
+	mux   *http.ServeMux
+	db    *sql.DB
+	user  auth.User
+	token string // user's session token
+}
+
+// newTestEnv builds the web UI on a fresh database with signups open and
+// one signed-in user.
+func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	db := dbtest.Open(t)
+	return newTestEnvWith(t, db, authtest.NewService(t, db), true)
+}
+
+func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
+	t.Helper()
+	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	e := &testEnv{web: s, mux: http.NewServeMux(), db: db}
+	s.Register(e.mux)
+	if withUser {
+		e.user, e.token = authtest.Login(t, db)
+	}
+	return e
+}
+
+func newTestWeb(t *testing.T) *Web {
+	t.Helper()
+	return newTestEnv(t).web
 }
 
 func newTestMux(t *testing.T) *http.ServeMux {
 	t.Helper()
-	mux := http.NewServeMux()
-	newTestWeb(t).Register(mux)
-	return mux
+	return newTestEnv(t).mux
+}
+
+// cookie is the header map for a request from e's signed-in browser.
+func (e *testEnv) cookie() map[string]string {
+	return map[string]string{"Cookie": auth.CookieName + "=" + e.token}
 }
 
 func get(t *testing.T, h http.Handler, path string, header map[string]string) *httptest.ResponseRecorder {
@@ -38,6 +73,18 @@ func get(t *testing.T, h http.Handler, path string, header map[string]string) *h
 	return rec
 }
 
+// post submits form values to path, with optional headers.
+func post(t *testing.T, h http.Handler, path string, form url.Values, header map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
 func wantHTML(t *testing.T, rec *httptest.ResponseRecorder, status int) string {
 	t.Helper()
 	if rec.Code != status {
@@ -72,23 +119,35 @@ func wantNotContains(t *testing.T, body string, subs ...string) {
 // execution error in any page fails here rather than in production.
 func TestTemplatesRender(t *testing.T) {
 	s := newTestWeb(t)
+	errs := fieldErrors{"username": "bad", "email": "bad", "password": "bad", "current_password": "bad"}
 	sample := map[string]any{
-		"error": errorData{Status: 404, Title: "Not Found", Message: "m"},
+		"error":    errorData{Status: 404, Title: "Not Found", Message: "m"},
+		"login":    loginData{Login: "ada", Next: "/x", Error: "wrong", SignupAllowed: true},
+		"signup":   signupData{Username: "ada", Email: "a@b.c", Errors: errs, First: true},
+		"settings": settingsData{Errors: errs, PasswordChanged: true},
 	}
 	if len(s.pages) == 0 {
 		t.Fatal("no pages parsed")
 	}
+	user := &auth.User{ID: 1, Username: "ada"}
 	for name := range s.pages {
 		for _, block := range []string{"layout", "fragment"} {
-			if _, err := s.execute("/", name, block, sample[name]); err != nil {
+			if _, err := s.execute(view{Path: "/", User: user, Data: sample[name]}, name, block); err != nil {
 				t.Errorf("page %s, block %s: %v", name, block, err)
+			}
+			if name == "settings" {
+				continue // signed-in only
+			}
+			if _, err := s.execute(view{Path: "/", Data: sample[name]}, name, block); err != nil {
+				t.Errorf("page %s, block %s, signed out: %v", name, block, err)
 			}
 		}
 	}
 }
 
 func TestHomeFullPage(t *testing.T) {
-	rec := get(t, newTestMux(t), "/", nil)
+	e := newTestEnv(t)
+	rec := get(t, e.mux, "/", e.cookie())
 	body := wantHTML(t, rec, http.StatusOK)
 	wantContains(t, body,
 		"<!DOCTYPE html>",
@@ -99,9 +158,13 @@ func TestHomeFullPage(t *testing.T) {
 		`href="/static/app.css?v=`,
 		`src="/static/htmx.min.js?v=`,
 		"Welcome to BiblioBud",
+		`<meta name="htmx-config" content='{"historyCacheSize":0}'>`,
+		"Signed in as <strong>"+e.user.Username+"</strong>",
+		`<form method="post" action="/logout">`,
+		`<a href="/settings">Settings</a>`,
 	)
-	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache, private" {
-		t.Errorf("Cache-Control = %q, want no-cache, private", cc)
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
 	}
 	if v := rec.Header().Get("Vary"); !strings.Contains(v, "HX-Request") {
 		t.Errorf("Vary = %q, want it to include HX-Request", v)
@@ -109,9 +172,11 @@ func TestHomeFullPage(t *testing.T) {
 }
 
 func TestHomeHTMXFragment(t *testing.T) {
-	mux := newTestMux(t)
+	e := newTestEnv(t)
+	hx := e.cookie()
+	hx["HX-Request"] = "true"
 
-	rec := get(t, mux, "/", map[string]string{"HX-Request": "true"})
+	rec := get(t, e.mux, "/", hx)
 	body := wantHTML(t, rec, http.StatusOK)
 	wantContains(t, body, "Welcome to BiblioBud", "<title>Home · BiblioBud</title>")
 	wantNotContains(t, body, "<!DOCTYPE", "<html", "<head>", "<body", "<main", "site-header")
@@ -119,7 +184,10 @@ func TestHomeHTMXFragment(t *testing.T) {
 	// Boosted links and history restores swap the whole body, so they
 	// need the full document.
 	for _, h := range []string{"HX-Boosted", "HX-History-Restore-Request"} {
-		rec := get(t, mux, "/", map[string]string{"HX-Request": "true", h: "true"})
+		hdr := e.cookie()
+		hdr["HX-Request"] = "true"
+		hdr[h] = "true"
+		rec := get(t, e.mux, "/", hdr)
 		body := wantHTML(t, rec, http.StatusOK)
 		wantContains(t, body, "<!DOCTYPE html>", `<main id="main"`)
 	}
@@ -143,11 +211,14 @@ func TestNotFound(t *testing.T) {
 }
 
 func TestDenyCrossOrigin(t *testing.T) {
-	s := newTestWeb(t)
+	e := newTestEnv(t)
 	rec := httptest.NewRecorder()
-	s.DenyCrossOrigin(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	authtest.AddCookie(req, e.token)
+	e.web.DenyCrossOrigin(rec, req)
 	body := wantHTML(t, rec, http.StatusForbidden)
-	wantContains(t, body, "<h1>Forbidden</h1>")
+	// The nav still shows who is signed in.
+	wantContains(t, body, "<h1>Forbidden</h1>", "Signed in as <strong>"+e.user.Username)
 }
 
 func TestStatic(t *testing.T) {
@@ -221,7 +292,7 @@ func TestRenderErrorIsClean(t *testing.T) {
 			`{{define "title"}}Broken{{end}}{{define "content"}}<p>PARTIAL OUTPUT</p>{{.Data.Missing}}{{end}}`,
 		)},
 	}
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), tmpl, staticFS)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, tmpl, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,22 @@
+{{/* Data is settingsData; .User is the signed-in user. */}}
+{{define "title"}}Settings{{end}}
+
+{{define "content"}}
+<section class="auth-page">
+  <h1>Settings</h1>
+  <dl class="account-facts">
+    <dt>Username</dt><dd>{{.User.Username}}</dd>
+    <dt>Email</dt><dd>{{or .User.Email "None"}}</dd>
+  </dl>
+
+  <h2>Change password</h2>
+  {{if .Data.PasswordChanged}}<p class="notice" role="status">Your password was changed. Other devices have been signed out.</p>{{end}}
+  <form class="stack" method="post" action="/settings/password">
+    {{template "field" (field "current_password" "Current password" "password" "" "current-password" .Data.Errors true)}}
+    {{template "field" (field "new_password" "New password" "password" "" "new-password" .Data.Errors true)}}
+    <p class="field-hint">At least 8 characters. Changing it signs out your other devices.</p>
+    {{template "field" (field "confirm_password" "Confirm new password" "password" "" "new-password" .Data.Errors true)}}
+    <div><button type="submit">Change password</button></div>
+  </form>
+</section>
+{{end}}

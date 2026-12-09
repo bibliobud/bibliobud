@@ -1,0 +1,252 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func wantRedirect(t *testing.T, rec *httptest.ResponseRecorder, location string) {
+	t.Helper()
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303; body:\n%s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Location"); got != location {
+		t.Fatalf("Location = %q, want %q", got, location)
+	}
+}
+
+// sessionCookie returns the session cookie rec sets, or nil.
+func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.CookieName {
+			return c
+		}
+	}
+	return nil
+}
+
+func cookieHeader(token string) map[string]string {
+	return map[string]string{"Cookie": auth.CookieName + "=" + token}
+}
+
+func TestProtectedPagesRedirect(t *testing.T) {
+	e := newTestEnv(t)
+
+	wantRedirect(t, get(t, e.mux, "/", nil), "/login?next=%2F")
+	wantRedirect(t, get(t, e.mux, "/settings?tab=a", nil), "/login?next=%2Fsettings%3Ftab%3Da")
+	wantRedirect(t, post(t, e.mux, "/settings/password", url.Values{}, nil), "/login")
+	wantRedirect(t, get(t, e.mux, "/", cookieHeader(strings.Repeat("0", 64))), "/login?next=%2F")
+
+	// HTMX requests navigate the whole page instead.
+	rec := get(t, e.mux, "/settings", map[string]string{"HX-Request": "true"})
+	if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != "/login?next=%2Fsettings" {
+		t.Fatalf("HTMX: status %d, HX-Redirect %q", rec.Code, rec.Header().Get("HX-Redirect"))
+	}
+}
+
+func TestLogin(t *testing.T) {
+	e := newTestEnv(t)
+
+	body := wantHTML(t, get(t, e.mux, "/login?next=/settings", nil), http.StatusOK)
+	wantContains(t, body, `<form class="stack" method="post" action="/login">`,
+		`name="next" value="/settings"`, `href="/signup"`, `<a href="/login" aria-current="page">Log in</a>`)
+	wantNotContains(t, body, "Signed in as")
+
+	t.Run("wrong password", func(t *testing.T) {
+		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {"wrong password"}}, nil)
+		body := wantHTML(t, rec, http.StatusUnprocessableEntity)
+		wantContains(t, body, "Wrong username, email or password.", `value="`+e.user.Username+`"`)
+		wantNotContains(t, body, "wrong password")
+		if sessionCookie(rec) != nil {
+			t.Fatal("failed login set a cookie")
+		}
+	})
+
+	t.Run("next", func(t *testing.T) {
+		for next, want := range map[string]string{
+			"":                      "/",
+			"/settings":             "/settings",
+			"/settings?x=1":         "/settings?x=1",
+			"//evil.example":        "/",
+			`/\evil.example`:        "/",
+			"https://evil.example/": "/",
+			"settings":              "/",
+		} {
+			rec := post(t, e.mux, "/login", url.Values{
+				"login": {strings.ToUpper(e.user.Username)}, "password": {authtest.Password}, "next": {next},
+			}, nil)
+			wantRedirect(t, rec, want)
+			c := sessionCookie(rec)
+			if c == nil || len(c.Value) != 64 || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Secure {
+				t.Fatalf("next %q: cookie = %+v", next, c)
+			}
+		}
+	})
+
+	t.Run("cookie works and Secure behind https proxy", func(t *testing.T) {
+		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}},
+			map[string]string{"X-Forwarded-Proto": "https"})
+		c := sessionCookie(rec)
+		if c == nil || !c.Secure {
+			t.Fatalf("cookie = %+v, want Secure", c)
+		}
+		body := wantHTML(t, get(t, e.mux, "/", cookieHeader(c.Value)), http.StatusOK)
+		wantContains(t, body, "Signed in as <strong>"+e.user.Username)
+	})
+
+	t.Run("signed in users skip the form", func(t *testing.T) {
+		wantRedirect(t, get(t, e.mux, "/login", e.cookie()), "/")
+		wantRedirect(t, get(t, e.mux, "/signup", e.cookie()), "/")
+	})
+}
+
+func TestLoginBeforeFirstAccount(t *testing.T) {
+	db := dbtest.Open(t)
+	e := newTestEnvWith(t, db, authtest.NewService(t, db), false)
+	wantRedirect(t, get(t, e.mux, "/login", nil), "/signup")
+}
+
+func signupForm(username, password string) url.Values {
+	return url.Values{"username": {username}, "email": {""}, "password": {password}, "confirm_password": {password}}
+}
+
+func TestSignup(t *testing.T) {
+	db := dbtest.Open(t)
+	svc, err := auth.New(db, auth.Options{Signup: auth.SignupClosed, BcryptCost: bcrypt.MinCost})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEnvWith(t, db, svc, false)
+
+	// The first account can sign up even though signups are closed.
+	body := wantHTML(t, get(t, e.mux, "/signup", nil), http.StatusOK)
+	wantContains(t, body, "Create the first account", `action="/signup"`)
+
+	rec := post(t, e.mux, "/signup", url.Values{
+		"username": {"ada"}, "email": {"ada@example.com"}, "password": {"long enough"}, "confirm_password": {"different"},
+	}, nil)
+	body = wantHTML(t, rec, http.StatusUnprocessableEntity)
+	wantContains(t, body, "Passwords don&#39;t match.", `value="ada"`, `value="ada@example.com"`)
+	wantNotContains(t, body, "long enough")
+
+	rec = post(t, e.mux, "/signup", signupForm("a", "long enough"), nil)
+	body = wantHTML(t, rec, http.StatusUnprocessableEntity)
+	wantContains(t, body, "Username must be 3 to 32 characters.", `aria-invalid="true"`)
+
+	rec = post(t, e.mux, "/signup", signupForm("ada", "long enough"), nil)
+	wantRedirect(t, rec, "/")
+	c := sessionCookie(rec)
+	if c == nil {
+		t.Fatal("signup did not sign in")
+	}
+	wantContains(t, wantHTML(t, get(t, e.mux, "/", cookieHeader(c.Value)), http.StatusOK), "Signed in as <strong>ada</strong>")
+
+	// Now closed.
+	wantContains(t, wantHTML(t, get(t, e.mux, "/signup", nil), http.StatusForbidden), "Signups are closed")
+	wantContains(t, wantHTML(t, post(t, e.mux, "/signup", signupForm("bob", "long enough"), nil), http.StatusForbidden),
+		"Signups are closed")
+	wantNotContains(t, wantHTML(t, get(t, e.mux, "/login", nil), http.StatusOK), `href="/signup"`)
+}
+
+func TestSignupOpen(t *testing.T) {
+	e := newTestEnv(t) // open, one user exists
+	body := wantHTML(t, get(t, e.mux, "/signup", nil), http.StatusOK)
+	wantContains(t, body, "<h1>Sign up</h1>")
+	wantRedirect(t, post(t, e.mux, "/signup", signupForm("second", "long enough"), nil), "/")
+
+	body = wantHTML(t, post(t, e.mux, "/signup", signupForm("SECOND", "long enough"), nil), http.StatusUnprocessableEntity)
+	wantContains(t, body, "Username is already taken.")
+}
+
+func TestLogout(t *testing.T) {
+	e := newTestEnv(t)
+	rec := post(t, e.mux, "/logout", nil, e.cookie())
+	wantRedirect(t, rec, "/login")
+	if c := sessionCookie(rec); c == nil || c.MaxAge >= 0 {
+		t.Fatalf("cookie = %+v, want it cleared", c)
+	}
+	// The token is dead server-side too, not just forgotten by the browser.
+	wantRedirect(t, get(t, e.mux, "/", e.cookie()), "/login?next=%2F")
+
+	// Logging out without a session still clears the cookie.
+	rec = post(t, e.mux, "/logout", nil, nil)
+	wantRedirect(t, rec, "/login")
+	if sessionCookie(rec) == nil {
+		t.Fatal("no cookie cleared")
+	}
+}
+
+func TestChangePasswordPage(t *testing.T) {
+	e := newTestEnv(t)
+	_, otherToken := loginAgain(t, e)
+
+	body := wantHTML(t, get(t, e.mux, "/settings", e.cookie()), http.StatusOK)
+	wantContains(t, body, "<h1>Settings</h1>", e.user.Username, "None", `action="/settings/password"`,
+		`<a href="/settings" aria-current="page">Settings</a>`)
+
+	form := func(cur, next, confirm string) url.Values {
+		return url.Values{"current_password": {cur}, "new_password": {next}, "confirm_password": {confirm}}
+	}
+	body = wantHTML(t, post(t, e.mux, "/settings/password", form("wrong pass", "new password", "new password"), e.cookie()),
+		http.StatusUnprocessableEntity)
+	wantContains(t, body, "Current password is wrong.")
+	body = wantHTML(t, post(t, e.mux, "/settings/password", form(authtest.Password, "new password", "other"), e.cookie()),
+		http.StatusUnprocessableEntity)
+	wantContains(t, body, "Passwords don&#39;t match.")
+	body = wantHTML(t, post(t, e.mux, "/settings/password", form(authtest.Password, "short", "short"), e.cookie()),
+		http.StatusUnprocessableEntity)
+	wantContains(t, body, "New password must be at least 8 characters.")
+
+	wantRedirect(t, post(t, e.mux, "/settings/password", form(authtest.Password, "new password", "new password"), e.cookie()),
+		"/settings?saved=password")
+	wantContains(t, wantHTML(t, get(t, e.mux, "/settings?saved=password", e.cookie()), http.StatusOK),
+		"Your password was changed.")
+	wantRedirect(t, get(t, e.mux, "/", cookieHeader(otherToken)), "/login?next=%2F")
+
+	rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {"new password"}}, nil)
+	wantRedirect(t, rec, "/")
+}
+
+// loginAgain signs e's user in on a second device.
+func loginAgain(t *testing.T, e *testEnv) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}}, nil)
+	c := sessionCookie(rec)
+	if c == nil {
+		t.Fatal("login failed")
+	}
+	return rec, c.Value
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	e := newTestEnv(t)
+	tests := []struct {
+		method, path, allow string
+	}{
+		{"GET", "/logout", "POST"},
+		{"PUT", "/login", "GET, HEAD, POST"},
+		{"DELETE", "/", "GET, HEAD"},
+		{"POST", "/settings", "GET, HEAD"},
+		{"POST", "/static/app.css", "GET, HEAD"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			rec := httptest.NewRecorder()
+			e.mux.ServeHTTP(rec, req)
+			body := wantHTML(t, rec, http.StatusMethodNotAllowed)
+			wantContains(t, body, "<h1>Method Not Allowed</h1>")
+			if got := rec.Header().Get("Allow"); got != tt.allow {
+				t.Fatalf("Allow = %q, want %q", got, tt.allow)
+			}
+		})
+	}
+}
