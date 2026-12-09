@@ -211,11 +211,14 @@ func TestNotFound(t *testing.T) {
 }
 
 func TestDenyCrossOrigin(t *testing.T) {
-	s := newTestWeb(t)
+	e := newTestEnv(t)
 	rec := httptest.NewRecorder()
-	s.DenyCrossOrigin(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	authtest.AddCookie(req, e.token)
+	e.web.DenyCrossOrigin(rec, req)
 	body := wantHTML(t, rec, http.StatusForbidden)
-	wantContains(t, body, "<h1>Forbidden</h1>")
+	// The nav still shows who is signed in.
+	wantContains(t, body, "<h1>Forbidden</h1>", "Signed in as <strong>"+e.user.Username)
 }
 
 func TestStatic(t *testing.T) {

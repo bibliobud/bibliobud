@@ -119,8 +119,11 @@ func (s *Web) Register(mux *http.ServeMux) {
 
 // DenyCrossOrigin answers a request rejected by http.CrossOriginProtection
 // with the HTML 403 page. Install it with CrossOriginProtection.SetDenyHandler
-// for non-API paths.
+// for non-API paths. CrossOriginProtection runs before the mux, so this
+// looks up the session itself, to keep the nav showing who is signed in.
 func (s *Web) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {
-	s.renderError(w, r, http.StatusForbidden,
-		"This request came from another site, so it was blocked.")
+	s.auth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusForbidden,
+			"This request came from another site, so it was blocked.")
+	}), s.serverError).ServeHTTP(w, r)
 }
