@@ -222,10 +222,12 @@ The code is `internal/auth`.
   lock there. There is no signup route in the API: the first account is
   made in the browser, and API clients are for existing users.
 - **Sessions:** a random 32-byte token, hex-encoded (64 characters). Only
-  its SHA-256 hash is stored. A session lasts 30 days and slides: when it
-  is used with less than 15 days left, it is extended to 30 days again
-  (and the cookie re-sent), so an active device stays signed in with at
-  most one write per session every two weeks. Logout deletes the row.
+  its SHA-256 hash is stored. A session lasts 4 hours by default (the
+  `-session-lifetime` flag changes it) and slides: when it is used with
+  less than half its lifetime left, it is extended to a full lifetime
+  again (and the cookie re-sent). So an idle session ends after one
+  lifetime, an active one stays signed in, and renewal costs at most one
+  write per session per half-lifetime. Logout deletes the row.
   Expired rows are deleted whenever a session is created (sessions are
   only created at login and signup, so the table stays bounded without a
   background job), and lookups check the expiry too.
@@ -370,6 +372,10 @@ GET    /export                       full JSON export
 | `BIBLIOBUD_SIGNUP` | `closed`              |
 
 The directory for `BIBLIOBUD_DB` is created if it's missing.
+
+| Flag                 | Default | Meaning                                    |
+|----------------------|---------|--------------------------------------------|
+| `-session-lifetime`  | `4h`    | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
 
 TLS is left to a reverse proxy.
 

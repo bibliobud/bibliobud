@@ -11,14 +11,17 @@ import (
 	"time"
 )
 
-const (
-	// SessionLifetime is how long a session lasts without use.
-	SessionLifetime = 30 * 24 * time.Hour
-	// renewWithin: a session used with less than this left is extended
-	// to a full SessionLifetime. Half the lifetime keeps renewals to at
-	// most one write per session every couple of weeks.
-	renewWithin = SessionLifetime / 2
-)
+// DefaultSessionLifetime is how long a session lasts without use, unless
+// Options.SessionLifetime says otherwise.
+const DefaultSessionLifetime = 4 * time.Hour
+
+// MinSessionLifetime is the shortest lifetime New accepts.
+const MinSessionLifetime = time.Minute
+
+// renewWithin is how close to expiry a session must be before a request
+// extends it to a full lifetime. Half the lifetime keeps renewals to at
+// most one write per session per half-lifetime.
+func (s *Service) renewWithin() time.Duration { return s.lifetime / 2 }
 
 // tokenBytes is the size of a session token before hex encoding.
 const tokenBytes = 32
@@ -58,7 +61,7 @@ func validTokenFormat(token string) bool {
 func (s *Service) CreateSession(ctx context.Context, userID int64) (token string, expires time.Time, err error) {
 	now := s.now().UTC()
 	token = newToken()
-	expires = now.Add(SessionLifetime)
+	expires = now.Add(s.lifetime)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -111,8 +114,8 @@ func (s *Service) authenticate(ctx context.Context, token string) (User, session
 	if !now.Before(sess.expires) {
 		return User{}, session{}, errNoSession
 	}
-	if sess.expires.Sub(now) < renewWithin {
-		expires := now.Add(SessionLifetime)
+	if sess.expires.Sub(now) < s.renewWithin() {
+		expires := now.Add(s.lifetime)
 		if _, err := s.db.ExecContext(ctx,
 			`UPDATE sessions SET expires_at = $1 WHERE token_hash = $2`, expires, sess.tokenHash); err != nil {
 			return User{}, session{}, fmt.Errorf("auth: renew session: %w", err)

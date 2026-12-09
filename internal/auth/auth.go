@@ -35,6 +35,10 @@ type Options struct {
 	// BcryptCost is the cost for new hashes. Zero means DefaultBcryptCost.
 	// Tests use bcrypt.MinCost to stay fast.
 	BcryptCost int
+	// SessionLifetime is how long a session lasts without use; each use
+	// in its second half extends it to a full lifetime again. Zero means
+	// DefaultSessionLifetime; it must be at least MinSessionLifetime.
+	SessionLifetime time.Duration
 }
 
 // Service implements accounts and sessions on top of the database.
@@ -42,6 +46,7 @@ type Service struct {
 	db         *sql.DB
 	signupOpen bool
 	cost       int
+	lifetime   time.Duration
 	// dummyHash is compared against when a login names no user, so an
 	// unknown login takes as long as a wrong password.
 	dummyHash []byte
@@ -63,6 +68,13 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 	if cost < bcrypt.MinCost || cost > bcrypt.MaxCost {
 		return nil, fmt.Errorf("auth: bcrypt cost %d out of range", cost)
 	}
+	lifetime := opts.SessionLifetime
+	if lifetime == 0 {
+		lifetime = DefaultSessionLifetime
+	}
+	if lifetime < MinSessionLifetime {
+		return nil, fmt.Errorf("auth: session lifetime %v is shorter than %v", lifetime, MinSessionLifetime)
+	}
 	dummy, err := bcrypt.GenerateFromPassword([]byte("not a real password"), cost)
 	if err != nil {
 		return nil, fmt.Errorf("auth: %w", err)
@@ -71,6 +83,7 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 		db:         db,
 		signupOpen: opts.Signup == SignupOpen,
 		cost:       cost,
+		lifetime:   lifetime,
 		dummyHash:  dummy,
 		now:        time.Now,
 	}, nil

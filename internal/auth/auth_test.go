@@ -52,6 +52,11 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	if _, err := New(db, Options{Signup: SignupOpen, BcryptCost: 99}); err == nil {
 		t.Error("bcrypt cost 99 accepted")
 	}
+	for _, d := range []time.Duration{-time.Hour, time.Second} {
+		if _, err := New(db, Options{Signup: SignupOpen, SessionLifetime: d}); err == nil {
+			t.Errorf("session lifetime %v accepted", d)
+		}
+	}
 }
 
 func TestSignupRules(t *testing.T) {
@@ -227,8 +232,8 @@ func TestSessions(t *testing.T) {
 	if len(token) != 64 {
 		t.Fatalf("token %q is not 64 hex characters", token)
 	}
-	if d := time.Until(expires); d < SessionLifetime-time.Minute || d > SessionLifetime {
-		t.Fatalf("expires in %v, want about %v", d, SessionLifetime)
+	if d := time.Until(expires); d < DefaultSessionLifetime-time.Minute || d > DefaultSessionLifetime {
+		t.Fatalf("expires in %v, want about %v", d, DefaultSessionLifetime)
 	}
 
 	// Only the hash is stored.
@@ -331,41 +336,59 @@ func TestSessions(t *testing.T) {
 }
 
 func TestSessionRenewal(t *testing.T) {
-	s := newService(t, dbtest.Open(t), SignupOpen)
+	const lifetime = 2 * time.Hour
+	s, err := New(dbtest.Open(t), Options{Signup: SignupOpen, BcryptCost: bcrypt.MinCost, SessionLifetime: lifetime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	s.now = func() time.Time { return start }
 	ada := mustSignup(t, s, "ada", "")
 	token, expires, err := s.CreateSession(t.Context(), ada.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Fresh: no renewal, no cookie.
-	if _, ok, rec := do(s, withCookie(token)); !ok || len(rec.Result().Cookies()) != 0 {
-		t.Fatalf("fresh session: ok=%v, cookies %v; want no Set-Cookie", ok, rec.Result().Cookies())
+	if got := expires.Sub(start); got != lifetime {
+		t.Fatalf("new session lasts %v, want %v", got, lifetime)
 	}
 
-	// 20 days later, less than half the lifetime is left: renewed.
-	later := time.Now().Add(20 * 24 * time.Hour)
+	// 30 minutes in, more than half the lifetime is left: no renewal,
+	// no cookie.
+	s.now = func() time.Time { return start.Add(30 * time.Minute) }
+	if _, ok, rec := do(s, withCookie(token)); !ok || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("early use: ok=%v, cookies %v; want no Set-Cookie", ok, rec.Result().Cookies())
+	}
+
+	// 90 minutes in, less than half is left: renewed to a full lifetime.
+	later := start.Add(90 * time.Minute)
 	s.now = func() time.Time { return later }
 	_, ok, rec := do(s, withCookie(token))
 	if !ok {
-		t.Fatal("session not accepted after 20 days")
+		t.Fatal("session not accepted after 90 minutes")
 	}
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Value != token || cookies[0].MaxAge < int((SessionLifetime-time.Hour).Seconds()) {
+	if len(cookies) != 1 || cookies[0].Value != token || cookies[0].MaxAge < int((lifetime-time.Minute).Seconds()) {
 		t.Fatalf("renewal cookies = %v, want the token again with a full lifetime", cookies)
 	}
 	var stored time.Time
 	if err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = $1`, hashToken(token)).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if !stored.After(expires) {
-		t.Fatalf("expires_at %v not extended past %v", stored, expires)
+	if !stored.Equal(later.Add(lifetime)) || !stored.After(expires) {
+		t.Fatalf("expires_at = %v, want %v", stored, later.Add(lifetime))
 	}
 
 	// A bearer session is renewed too, but gets no cookie.
-	s.now = func() time.Time { return later.Add(20 * 24 * time.Hour) }
+	last := later.Add(lifetime - time.Minute)
+	s.now = func() time.Time { return last }
 	if _, ok, rec := do(s, bearer(token)); !ok || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("bearer renewal: ok=%v, cookies %v", ok, rec.Result().Cookies())
+	}
+
+	// Idle for a whole lifetime: expired.
+	s.now = func() time.Time { return last.Add(lifetime) }
+	if _, ok, _ := do(s, bearer(token)); ok {
+		t.Fatal("session still works after a full lifetime idle")
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
@@ -17,11 +18,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "")
 		t.Setenv("BIBLIOBUD_DB", "")
 		t.Setenv("BIBLIOBUD_SIGNUP", "")
-		c, err := loadConfig()
+		c, err := loadConfig(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config{Addr: ":8080", DB: "./data/bibliobud.db", Signup: "closed"}
+		want := config{Addr: ":8080", DB: "./data/bibliobud.db", Signup: "closed", SessionLifetime: 4 * time.Hour}
 		if c != want {
 			t.Fatalf("got %+v, want %+v", c, want)
 		}
@@ -31,20 +32,32 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "127.0.0.1:9000")
 		t.Setenv("BIBLIOBUD_DB", "/data/b.db")
 		t.Setenv("BIBLIOBUD_SIGNUP", "open")
-		c, err := loadConfig()
+		c, err := loadConfig([]string{"-session-lifetime", "90m"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open"}
+		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open", SessionLifetime: 90 * time.Minute}
 		if c != want {
 			t.Fatalf("got %+v, want %+v", c, want)
 		}
 	})
 
-	t.Run("invalid signup", func(t *testing.T) {
+	t.Run("invalid", func(t *testing.T) {
 		t.Setenv("BIBLIOBUD_SIGNUP", "maybe")
-		if _, err := loadConfig(); err == nil {
+		if _, err := loadConfig(nil); err == nil {
 			t.Fatal("expected an error for BIBLIOBUD_SIGNUP=maybe")
+		}
+		t.Setenv("BIBLIOBUD_SIGNUP", "")
+		for _, args := range [][]string{
+			{"-session-lifetime", "4"},    // no unit
+			{"-session-lifetime", "10s"},  // too short
+			{"-session-lifetime", "-1h"},  // negative
+			{"-session-lifetme", "1h"},    // unknown flag
+			{"-session-lifetime=1h", "x"}, // stray argument
+		} {
+			if _, err := loadConfig(args); err == nil {
+				t.Errorf("loadConfig(%q) succeeded", args)
+			}
 		}
 	})
 }

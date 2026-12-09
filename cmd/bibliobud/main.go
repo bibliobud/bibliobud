@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,12 +24,15 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 type config struct {
-	Addr   string
-	DB     string
-	Signup string
+	Addr            string
+	DB              string
+	Signup          string
+	SessionLifetime time.Duration
 }
 
-func loadConfig() (config, error) {
+// loadConfig reads the environment and the command-line flags in args
+// (without the program name).
+func loadConfig(args []string) (config, error) {
 	c := config{
 		Addr:   envOr("BIBLIOBUD_ADDR", ":8080"),
 		DB:     envOr("BIBLIOBUD_DB", "./data/bibliobud.db"),
@@ -36,6 +40,19 @@ func loadConfig() (config, error) {
 	}
 	if c.Signup != "open" && c.Signup != "closed" {
 		return c, fmt.Errorf("BIBLIOBUD_SIGNUP must be \"open\" or \"closed\", got %q", c.Signup)
+	}
+
+	fs := flag.NewFlagSet("bibliobud", flag.ContinueOnError)
+	fs.DurationVar(&c.SessionLifetime, "session-lifetime", auth.DefaultSessionLifetime,
+		"how long a login lasts without use, such as 30m, 4h or 720h; each use in its second half extends it again")
+	if err := fs.Parse(args); err != nil {
+		return c, err
+	}
+	if fs.NArg() > 0 {
+		return c, fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if c.SessionLifetime < auth.MinSessionLifetime {
+		return c, fmt.Errorf("-session-lifetime must be at least %v, got %v", auth.MinSessionLifetime, c.SessionLifetime)
 	}
 	return c, nil
 }
@@ -49,7 +66,10 @@ func envOr(key, def string) string {
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(logger); err != nil {
+	if err := run(logger, os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return // -h: the flag package printed the usage
+		}
 		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -59,7 +79,7 @@ func main() {
 // request logging. The API owns /api/v1/; the web UI owns everything else,
 // including the HTML 404 for unknown paths.
 func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, error) {
-	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup})
+	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup, SessionLifetime: cfg.SessionLifetime})
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +104,8 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 	return logRequests(logger, cop.Handler(mux)), nil
 }
 
-func run(logger *slog.Logger) error {
-	cfg, err := loadConfig()
+func run(logger *slog.Logger, args []string) error {
+	cfg, err := loadConfig(args)
 	if err != nil {
 		return err
 	}
@@ -127,7 +147,7 @@ func run(logger *slog.Logger) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup)
+		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime)
 		errc <- srv.ListenAndServe()
 	}()
 
