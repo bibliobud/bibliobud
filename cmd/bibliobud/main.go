@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/api"
+	"github.com/bibliobud/bibliobud/internal/db"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -53,8 +55,8 @@ func main() {
 
 // newHandler builds the full HTTP handler: routes, CSRF protection and
 // request logging.
-func newHandler(logger *slog.Logger) http.Handler {
-	a := api.New(logger)
+func newHandler(logger *slog.Logger, conn *sql.DB) http.Handler {
+	a := api.New(logger, conn)
 	mux := http.NewServeMux()
 	a.Register(mux)
 
@@ -76,19 +78,35 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	conn, err := db.Open(ctx, cfg.DB)
+	if err != nil {
+		return err
+	}
+	// Deferred first, so it runs last: after the server has shut down.
+	defer func() {
+		if err := conn.Close(); err != nil {
+			logger.Error("close database", "err", err)
+		}
+	}()
+	version, err := db.Migrate(ctx, conn)
+	if err != nil {
+		return err
+	}
+	logger.Info("database ready", "path", cfg.DB, "schema_version", version)
+
 	// No server-wide ReadTimeout or WriteTimeout: they would cut off large
 	// uploads (GoodReads import) and long responses (export). Handlers that
 	// need deadlines set them with http.ResponseController.
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newHandler(logger),
+		Handler:           newHandler(logger, conn),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errc := make(chan error, 1)
 	go func() {
