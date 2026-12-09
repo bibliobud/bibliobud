@@ -27,7 +27,9 @@ func newServer(t *testing.T) *testServer {
 	db := dbtest.Open(t)
 	booksSvc, ol := bookstest.NewService(t, db)
 	mux := http.NewServeMux()
-	New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, authtest.NewService(t, db), booksSvc).Register(mux)
+	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, authtest.NewService(t, db))
+	a.books = booksSvc
+	a.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	_, token := authtest.Login(t, db)

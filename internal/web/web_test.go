@@ -39,7 +39,7 @@ func newTestEnv(t *testing.T) *testEnv {
 func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
 	t.Helper()
 	booksSvc, ol := bookstest.NewService(t, db)
-	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, booksSvc)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, booksSvc, templateFS, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

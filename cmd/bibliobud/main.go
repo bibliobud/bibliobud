@@ -17,7 +17,6 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/api"
 	"github.com/bibliobud/bibliobud/internal/auth"
-	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
@@ -95,9 +94,8 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
-	booksSvc := books.New(conn, books.Options{})
-	a := api.New(logger, conn, authSvc, booksSvc)
-	ui, err := web.New(logger, authSvc, booksSvc)
+	a := api.New(logger, conn, authSvc)
+	ui, err := web.New(logger, conn, authSvc)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@
 package web
 
 import (
+	"database/sql"
 	"embed"
 	"html/template"
 	"io/fs"
@@ -35,10 +36,10 @@ type Web struct {
 
 // New loads the static files and parses every template. It fails if any
 // template does not parse, so a broken template stops the server at
-// startup instead of on the first request. Users sign in with authSvc,
-// and books are found and added with booksSvc.
-func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service) (*Web, error) {
-	return newWeb(logger, authSvc, booksSvc, templateFS, staticFS)
+// startup instead of on the first request. Data is stored in db (which must
+// already be migrated), and users sign in with authSvc.
+func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) (*Web, error) {
+	return newWeb(logger, authSvc, books.New(db, books.Options{}), templateFS, staticFS)
 }
 
 func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, templates, static fs.FS) (*Web, error) {
