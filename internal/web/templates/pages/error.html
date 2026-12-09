@@ -1,0 +1,11 @@
+{{/* Data is errorData: Status, Title, Message. Used for 403, 404 and 500. */}}
+{{define "title"}}{{.Data.Title}}{{end}}
+
+{{define "content"}}
+<section class="error-page">
+  <p class="error-status">{{.Data.Status}}</p>
+  <h1>{{.Data.Title}}</h1>
+  <p>{{.Data.Message}}</p>
+  <p><a class="button" href="/">Go to the home page</a></p>
+</section>
+{{end}}

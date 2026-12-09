@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/api"
+	"github.com/bibliobud/bibliobud/internal/web"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -52,11 +53,17 @@ func main() {
 }
 
 // newHandler builds the full HTTP handler: routes, CSRF protection and
-// request logging.
-func newHandler(logger *slog.Logger) http.Handler {
+// request logging. The API owns /api/v1/; the web UI owns everything else,
+// including the HTML 404 for unknown paths.
+func newHandler(logger *slog.Logger) (http.Handler, error) {
 	a := api.New(logger)
+	ui, err := web.New(logger)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	a.Register(mux)
+	ui.Register(mux)
 
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,14 +71,19 @@ func newHandler(logger *slog.Logger) http.Handler {
 			a.DenyCrossOrigin(w, r)
 			return
 		}
-		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return logRequests(logger, cop.Handler(mux))
+	return logRequests(logger, cop.Handler(mux)), nil
 }
 
 func run(logger *slog.Logger) error {
 	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+
+	handler, err := newHandler(logger)
 	if err != nil {
 		return err
 	}
@@ -81,7 +93,7 @@ func run(logger *slog.Logger) error {
 	// need deadlines set them with http.ResponseController.
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newHandler(logger),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
