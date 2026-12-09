@@ -71,11 +71,19 @@ func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
 		l.mu.Unlock()
 		return 0, fmt.Errorf("%w: next request slot is %s away", errRateLimited, wait.Round(time.Millisecond))
 	}
-	l.next = slot.Add(l.interval)
+	reserved := slot.Add(l.interval)
+	l.next = reserved
 	l.mu.Unlock()
 
 	if wait > 0 {
 		if err := l.sleep(ctx, wait); err != nil {
+			// Give the slot back if no one has queued behind it, so an
+			// abandoned wait doesn't push later callers past maxWait.
+			l.mu.Lock()
+			if l.next.Equal(reserved) {
+				l.next = slot
+			}
+			l.mu.Unlock()
 			return wait, fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
 	}

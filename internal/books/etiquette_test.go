@@ -92,6 +92,11 @@ func TestLimiterCancel(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, errRateLimited) {
 		t.Fatalf("cancelled wait err = %v", err)
 	}
+	// The abandoned slot was given back: the next caller waits 1 s, not 2 s.
+	c.cancel = false
+	if got, err := l.acquire(context.Background()); err != nil || got != time.Second {
+		t.Fatalf("after cancel: waited %v, %v; want 1s", got, err)
+	}
 }
 
 func TestLimiterBackoff(t *testing.T) {
@@ -260,5 +265,23 @@ func TestGetOutcomes(t *testing.T) {
 	}
 	if s.LimiterWait.MaxMS != 700 {
 		t.Errorf("limiter wait = %+v; want max 700ms (1s interval minus 300ms latency)", s.LimiterWait)
+	}
+}
+
+func TestTooManyRequestsZeroRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	clock := newFakeClock()
+	st := newState(time.Second, clock.now, clock.sleep)
+	o := &openLibrary{base: srv.URL, client: srv.Client(), now: clock.now, state: st}
+	if _, err := o.search(context.Background(), "x", 5); !errors.Is(err, errRateLimited) {
+		t.Fatalf("429 err = %v", err)
+	}
+	clock.advance(defaultBackoff - time.Second)
+	if _, err := o.search(context.Background(), "x", 5); !errors.Is(err, errRateLimited) {
+		t.Fatalf("Retry-After: 0 didn't back off: %v", err)
 	}
 }

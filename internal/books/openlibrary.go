@@ -70,13 +70,20 @@ func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) err
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		// Drain a little so the connection can be reused after an error
+		// status.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		resp.Body.Close()
+	}()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode == http.StatusTooManyRequests:
 		d, ok := retryAfter(resp.Header.Get("Retry-After"), st.now())
-		if !ok {
+		if !ok || d <= 0 {
+			// A 429 always pauses us: "0" or a past date would otherwise
+			// mean retrying at full rate while throttled.
 			d = defaultBackoff
 		}
 		st.limiter.backoff(d)

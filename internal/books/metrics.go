@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -149,10 +150,14 @@ func (m *metrics) snapshot() Snapshot {
 	return s
 }
 
+// total counts calls that reached the limiter: everything except
+// negative-cache hits, which send nothing.
 func (s Snapshot) total() int64 {
 	var n int64
-	for _, c := range s.Requests {
-		n += c
+	for k, c := range s.Requests {
+		if !strings.HasSuffix(k, "."+outcomeCachedNotFound) {
+			n += c
+		}
 	}
 	return n
 }
@@ -201,7 +206,9 @@ var publishOnce sync.Once
 
 // publishExpvar exposes every client's Snapshot as the expvar
 // "openlibrary", keyed by base URL. The server doesn't serve /debug/vars;
-// this keeps the values ready for an exporter.
+// this keeps the values ready for an exporter. Importing expvar registers
+// /debug/vars (with cmdline and memstats) on http.DefaultServeMux, so the
+// server must never serve DefaultServeMux.
 func publishExpvar() {
 	publishOnce.Do(func() {
 		expvar.Publish("openlibrary", expvar.Func(func() any {

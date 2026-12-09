@@ -111,6 +111,8 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
+	// Never DefaultServeMux: internal/books imports expvar, which registers
+	// /debug/vars (cmdline, memstats) there.
 	mux := http.NewServeMux()
 	a.Register(mux)
 	ui.Register(mux)

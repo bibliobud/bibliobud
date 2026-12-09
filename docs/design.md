@@ -257,7 +257,7 @@ Every request goes through `openLibrary.get`:
     URL, per process.
 - **Backoff.**
   - A 429 stops all requests for its `Retry-After`: seconds or an
-    HTTP-date, 60 s if missing, capped at 10 min.
+    HTTP-date, 60 s if missing or zero, capped at 10 min.
   - A 503 with `Retry-After` does the same.
   - Nothing is retried automatically.
 - **Negative cache.** An ISBN Open Library doesn't know is answered "not
