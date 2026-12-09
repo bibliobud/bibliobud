@@ -16,7 +16,8 @@ import (
 )
 
 // UserAgent identifies BiblioBud to Open Library, which asks API clients
-// to say who they are. It names the project, never the person running it.
+// to say who they are. It names the project, never the person running it,
+// unless they opt in with SetContact.
 const UserAgent = "BiblioBud/0.1 (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)"
 
 // maxResponse bounds an Open Library response body.
@@ -36,18 +37,34 @@ type Result struct {
 type openLibrary struct {
 	base   string
 	client *http.Client
-	now    func() time.Time
+	now    func() time.Time // the book-data clock (years); state.now times requests
+	state  *olState
 }
 
 // get fetches path (with its query) from Open Library and decodes the
-// JSON body into v. Transport failures, timeouts and error statuses other
+// JSON body into v. It is the only place requests are sent: it waits its
+// turn in the rate limiter, honours backoffs and records the limiter wait
+// and upstream latency under endpoint. Callers count the outcome (see
+// countOutcome), since only they know whether an answer found anything.
+// Transport failures, timeouts, rate limiting and error statuses other
 // than 404 are ErrUnavailable; 404 is ErrNotFound.
-func (o *openLibrary) get(ctx context.Context, path string, v any) error {
+func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) error {
+	st := o.state
+	waited, err := st.limiter.acquire(ctx)
+	if err == nil || waited > 0 {
+		st.metrics.observeWait(waited)
+	}
+	if err != nil {
+		return err
+	}
+	start := st.now()
+	defer func() { st.metrics.observeLatency(endpoint, st.now().Sub(start)) }()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+path, nil)
 	if err != nil {
 		return fmt.Errorf("books: open library request: %w", err)
 	}
-	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("User-Agent", userAgent())
 	req.Header.Set("Accept", "application/json")
 	resp, err := o.client.Do(req)
 	if err != nil {
@@ -57,7 +74,19 @@ func (o *openLibrary) get(ctx context.Context, path string, v any) error {
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests:
+		d, ok := retryAfter(resp.Header.Get("Retry-After"), st.now())
+		if !ok {
+			d = defaultBackoff
+		}
+		st.limiter.backoff(d)
+		return fmt.Errorf("%w: %s answered %s; backing off %s", errRateLimited, req.URL.Path, resp.Status, min(d, maxBackoff))
 	case resp.StatusCode != http.StatusOK:
+		// A 503 may say when to come back; nothing else is retried sooner
+		// than the limiter allows anyway.
+		if d, ok := retryAfter(resp.Header.Get("Retry-After"), st.now()); ok && resp.StatusCode == http.StatusServiceUnavailable {
+			st.limiter.backoff(d)
+		}
 		return fmt.Errorf("%w: %s answered %s", ErrUnavailable, req.URL.Path, resp.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
@@ -90,16 +119,32 @@ type olEdition struct {
 	} `json:"cover"`
 }
 
-// edition fetches the edition with isbn13. It asks for the ISBN-10 form
-// too, because older editions are often filed under only that.
+// edition fetches the edition with isbn13. An ISBN Open Library didn't
+// know within the last negCacheTTL is answered ErrNotFound without asking
+// again.
 func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, error) {
+	if o.state.misses.has(isbn13) {
+		o.state.metrics.count(endpointBooks, outcomeCachedNotFound)
+		return NewBook{}, ErrNotFound
+	}
+	nb, err := o.fetchEdition(ctx, isbn13)
+	o.state.metrics.count(endpointBooks, outcome(err))
+	if errors.Is(err, ErrNotFound) {
+		o.state.misses.add(isbn13)
+	}
+	return nb, err
+}
+
+// fetchEdition asks Open Library for isbn13. It asks for the ISBN-10 form
+// too, because older editions are often filed under only that.
+func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook, error) {
 	keys := []string{"ISBN:" + isbn13}
 	if isbn10, ok := ISBN10(isbn13); ok {
 		keys = append(keys, "ISBN:"+isbn10)
 	}
 	q := url.Values{"bibkeys": {strings.Join(keys, ",")}, "format": {"json"}, "jscmd": {"data"}}
 	var found map[string]olEdition
-	if err := o.get(ctx, "/api/books?"+q.Encode(), &found); err != nil {
+	if err := o.get(ctx, endpointBooks, "/api/books?"+q.Encode(), &found); err != nil {
 		return NewBook{}, err
 	}
 	for _, k := range keys {
@@ -153,10 +198,11 @@ type olSearch struct {
 const searchFields = "key,title,author_name,first_publish_year," +
 	"editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
 
-func (o *openLibrary) search(ctx context.Context, q string, limit int) ([]Result, error) {
+func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Result, err error) {
+	defer func() { o.state.metrics.count(endpointSearch, outcome(err)) }()
 	v := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}, "fields": {searchFields}}
 	var resp olSearch
-	if err := o.get(ctx, "/search.json?"+v.Encode(), &resp); err != nil {
+	if err := o.get(ctx, endpointSearch, "/search.json?"+v.Encode(), &resp); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, fmt.Errorf("%w: search answered 404", ErrUnavailable)
 		}

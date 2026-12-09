@@ -211,10 +211,11 @@ The code is `internal/books`.
   one).
 - **Requests** send `User-Agent: BiblioBud/<version>
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
-  names the project and never the person running it. Each has a 5 s
-  timeout and a 1 MiB response cap. A transport error, a timeout or a
-  non-404 error status means Open Library is unavailable, and the user can
-  still enter the book by hand.
+  names the project and not the person running it unless they opt in (see
+  below). Each has a 5 s timeout and a 1 MiB response cap. A transport
+  error, a timeout, rate limiting or a non-404 error status means Open
+  Library is unavailable, and the user can still enter the book by hand.
+
 - **Manual entry** requires only a title. The limits are:
   - title 500 characters;
   - at most 50 authors of 200 characters each;
@@ -231,6 +232,54 @@ The code is `internal/books`.
   results are not stored: each shows one edition with its ISBN, and
   picking it runs the ISBN lookup, which stores it. Works whose matching
   edition has no ISBN are left out; add those by hand.
+
+### Open Library etiquette
+
+Open Library's guidelines (openlibrary.org/developers/api, read
+2026-12-09):
+- Anonymous clients get 1 request/s. Clients whose User-Agent carries a
+  contact email or phone number get 3 requests/s.
+- Cache responses.
+- Never bulk-download (use the data dumps), scrape, or spread requests
+  across IPs.
+
+429 and `Retry-After` aren't documented, so we handle them defensively.
+Every request goes through `openLibrary.get`:
+
+- **Rate limit.** Requests are spaced at least 1 s apart (a token bucket
+  with a burst of one).
+  - Setting `BIBLIOBUD_OPENLIBRARY_CONTACT` adds `; contact: <email>` to the
+    User-Agent, and the spacing becomes ⅓ s. It's opt-in, because it names
+    whoever runs the server.
+  - A request waits at most 2 s for its turn. Past that it fails at once
+    as unavailable.
+  - The web UI and the API share one limiter: state is per Open Library
+    URL, per process.
+- **Backoff.**
+  - A 429 stops all requests for its `Retry-After`: seconds or an
+    HTTP-date, 60 s if missing, capped at 10 min.
+  - A 503 with `Retry-After` does the same.
+  - Nothing is retried automatically.
+- **Negative cache.** An ISBN Open Library doesn't know is answered "not
+  found" without asking again for 1 h. At most 1000 are kept, oldest
+  dropped first. Stored books never reach Open Library at all.
+- **Covers** are hotlinked and load in users' browsers, so the server
+  limiter doesn't apply to them. Open Library limits only cover URLs by
+  ISBN, OCLC or LCCN (100 per IP per 5 min). We only link by cover ID
+  (`/b/id/…`), which isn't limited.
+- **Metrics.**
+  - Counted in memory:
+    - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
+      `search`, and the outcome is `ok`, `not_found`, `unavailable`,
+      `rate_limited` or `cached_not_found`;
+    - upstream latency, as a count, total, max and buckets from 100 ms to 5 s;
+    - time spent waiting in the limiter.
+  - They are published as the `expvar` `openlibrary` but not served: there's
+    no `/debug/vars`, since it would leak `cmdline` and memstats, and there's
+    no admin role.
+  - The server logs a summary every 15 min when there was traffic, and at
+    shutdown.
+  - OpenTelemetry tracing and metrics are a planned later task.
 
 ## Auth
 
@@ -438,13 +487,17 @@ GET    /export                       full JSON export
 
 ## Configuration
 
-| Variable           | Default               |
-|--------------------|-----------------------|
-| `BIBLIOBUD_ADDR`   | `:8080`               |
-| `BIBLIOBUD_DB`     | `./data/bibliobud.db` |
-| `BIBLIOBUD_SIGNUP` | `closed`              |
+| Variable                        | Default               |
+|---------------------------------|-----------------------|
+| `BIBLIOBUD_ADDR`                | `:8080`               |
+| `BIBLIOBUD_DB`                  | `./data/bibliobud.db` |
+| `BIBLIOBUD_SIGNUP`              | `closed`              |
+| `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                 |
 
 The directory for `BIBLIOBUD_DB` is created if it's missing.
+`BIBLIOBUD_OPENLIBRARY_CONTACT` is a bare email address for Open
+Library's User-Agent (see "Open Library etiquette"). It is to be folded
+into T9a's config scheme.
 
 | Flag                 | Default | Meaning                                    |
 |----------------------|---------|--------------------------------------------|
