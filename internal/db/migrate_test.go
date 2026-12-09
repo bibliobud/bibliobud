@@ -1,0 +1,196 @@
+package db
+
+import (
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func openRaw(t *testing.T) *sql.DB {
+	t.Helper()
+	conn, err := Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+func tableExists(t *testing.T, conn *sql.DB, name string) bool {
+	t.Helper()
+	var n int
+	err := conn.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = $1`, name).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
+func appliedVersions(t *testing.T, conn *sql.DB) []int {
+	t.Helper()
+	rows, err := conn.QueryContext(t.Context(), `SELECT version FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var vs []int
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		vs = append(vs, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return vs
+}
+
+func TestMigrateEmbedded(t *testing.T) {
+	conn := openRaw(t)
+	ctx := t.Context()
+
+	v, err := Migrate(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != 1 {
+		t.Fatalf("version = %d, want 1", v)
+	}
+	for _, table := range []string{"books", "users", "sessions", "user_books", "copies",
+		"shelves", "shelf_books", "tags", "book_tags"} {
+		if !tableExists(t, conn, table) {
+			t.Errorf("table %s missing", table)
+		}
+	}
+
+	// A second run, as on restart, changes nothing.
+	var appliedAt string
+	if err := conn.QueryRowContext(ctx, `SELECT CAST(applied_at AS TEXT) FROM schema_migrations WHERE version = 1`).Scan(&appliedAt); err != nil {
+		t.Fatal(err)
+	}
+	v, err = Migrate(ctx, conn)
+	if err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	if v != 1 {
+		t.Fatalf("version after rerun = %d, want 1", v)
+	}
+	if got := appliedVersions(t, conn); len(got) != 1 {
+		t.Fatalf("applied = %v, want [1]", got)
+	}
+	var again string
+	if err := conn.QueryRowContext(ctx, `SELECT CAST(applied_at AS TEXT) FROM schema_migrations WHERE version = 1`).Scan(&again); err != nil {
+		t.Fatal(err)
+	}
+	if again != appliedAt {
+		t.Fatalf("applied_at changed from %s to %s", appliedAt, again)
+	}
+}
+
+func TestMigrateOrderAndIncremental(t *testing.T) {
+	conn := openRaw(t)
+	ctx := t.Context()
+
+	fsys := fstest.MapFS{
+		// 0002 depends on 0001, so file order (not map order) must hold.
+		"0002_more.sql": {Data: []byte(`ALTER TABLE a ADD COLUMN b TEXT;`)},
+		"0001_a.sql":    {Data: []byte(`CREATE TABLE a (id INTEGER PRIMARY KEY); CREATE TABLE z (id INTEGER);`)},
+	}
+	v, err := migrate(ctx, conn, fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != 2 {
+		t.Fatalf("version = %d, want 2", v)
+	}
+	if !tableExists(t, conn, "z") {
+		t.Fatal("second statement of a multi-statement migration did not run")
+	}
+
+	// A new migration is applied on the next start; old ones are not rerun.
+	fsys["0010_later.sql"] = &fstest.MapFile{Data: []byte(`CREATE TABLE later (id INTEGER);`)}
+	if v, err = migrate(ctx, conn, fsys); err != nil || v != 10 {
+		t.Fatalf("migrate = %d, %v; want 10, nil", v, err)
+	}
+	if got := appliedVersions(t, conn); len(got) != 3 || got[2] != 10 {
+		t.Fatalf("applied = %v, want [1 2 10]", got)
+	}
+}
+
+func TestMigrateFailureRollsBack(t *testing.T) {
+	conn := openRaw(t)
+	ctx := t.Context()
+
+	fsys := fstest.MapFS{
+		"0001_ok.sql":  {Data: []byte(`CREATE TABLE ok (id INTEGER);`)},
+		"0002_bad.sql": {Data: []byte(`CREATE TABLE half (id INTEGER); THIS IS NOT SQL;`)},
+	}
+	_, err := migrate(ctx, conn, fsys)
+	if err == nil || !strings.Contains(err.Error(), "0002_bad") {
+		t.Fatalf("err = %v, want a failure naming 0002_bad", err)
+	}
+	if tableExists(t, conn, "half") {
+		t.Error("failed migration left table half behind")
+	}
+	if !tableExists(t, conn, "ok") {
+		t.Error("earlier migration was lost")
+	}
+	if got := appliedVersions(t, conn); len(got) != 1 || got[0] != 1 {
+		t.Errorf("applied = %v, want [1]", got)
+	}
+}
+
+func TestMigrateRefusesNewerSchema(t *testing.T) {
+	conn := openRaw(t)
+	ctx := t.Context()
+
+	newer := fstest.MapFS{
+		"0001_a.sql": {Data: []byte(`CREATE TABLE a (id INTEGER);`)},
+		"0002_b.sql": {Data: []byte(`CREATE TABLE b (id INTEGER);`)},
+	}
+	if _, err := migrate(ctx, conn, newer); err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{"0001_a.sql": newer["0001_a.sql"]}
+	_, err := migrate(ctx, conn, older)
+	if err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Fatalf("err = %v, want a newer-schema error", err)
+	}
+
+	// A version below the latest that this binary doesn't have, as when
+	// two branches each added a migration.
+	other := fstest.MapFS{
+		"0001_a.sql": newer["0001_a.sql"],
+		"0003_c.sql": {Data: []byte(`CREATE TABLE c (id INTEGER);`)},
+	}
+	_, err = migrate(ctx, conn, other)
+	if err == nil || !strings.Contains(err.Error(), "migration 2") {
+		t.Fatalf("err = %v, want an unknown-migration error", err)
+	}
+	if tableExists(t, conn, "c") {
+		t.Fatal("applied 0003 on a database with an unknown migration")
+	}
+}
+
+func TestLoadMigrationsRejectsBadNames(t *testing.T) {
+	tests := map[string]fstest.MapFS{
+		"no underscore":     {"0001.sql": {}},
+		"no name":           {"0001_.sql": {}},
+		"not a number":      {"abc_init.sql": {}},
+		"zero":              {"0000_init.sql": {}},
+		"signed":            {"+1_init.sql": {}},
+		"duplicate version": {"0001_a.sql": {}, "1_b.sql": {}},
+	}
+	for name, fsys := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadMigrations(fsys); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}

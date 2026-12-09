@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	New(slog.New(slog.NewTextHandler(io.Discard, nil))).Register(mux)
+	New(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t)).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

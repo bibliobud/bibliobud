@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -47,7 +49,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestHandlerCrossOrigin(t *testing.T) {
-	h := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t))
 
 	tests := []struct {
 		name         string
