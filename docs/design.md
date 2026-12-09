@@ -223,6 +223,30 @@ small JS barcode library can be added later if that proves too limiting.
 HTMX handles in-place edits: status changes, shelf and tag toggles, and
 adding copies. Every page also works as a normal full-page load.
 
+Templates live in `internal/web/templates`: `layout.html` (the document
+shell, plus shared blocks), optional `partials/*.html`, and one file per
+page in `pages/`, each defining `title` and `content`. All are parsed
+once at startup, so a broken template stops the server from starting.
+A handler calls `render(w, r, status, "page", data)`: a normal request
+gets the full document, and an HTMX request (`HX-Request`, but not
+boosted or a history restore) gets just the page's `<title>` and
+`content`. `renderBlock` renders one named block for smaller swaps.
+Pages render into a buffer first, so a template error gives a clean 500
+page. Unknown paths outside `/api/v1` get the HTML 404 page.
+
+Static files in `internal/web/static` are served from memory under
+`/static/`. Templates link them with `{{asset "app.css"}}`, which adds
+`?v=<content hash>`. A request with the current hash is cached for a
+year as `immutable`; anything else gets `no-cache` and an `ETag`. A new
+build that changes a file therefore changes its URL.
+
+HTMX is vendored as `static/htmx.min.js`: version 2.0.11, `dist/htmx.min.js`
+from the npm package `htmx.org`
+(<https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz>), checked
+against the registry's integrity
+`sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==`.
+To upgrade, replace the file the same way and update this paragraph.
+
 ## JSON API (`/api/v1`)
 
 ```

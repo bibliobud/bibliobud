@@ -1,0 +1,51 @@
+{{/*
+  The base layout. Every page in pages/ defines "title" and "content".
+  "layout" is the full document; "fragment" is what an HTMX request gets
+  (htmx updates document.title from the <title> it finds).
+*/}}
+{{define "layout" -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{template "title" .}} · BiblioBud</title>
+<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script src="{{asset "htmx.min.js"}}" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="/">{{template "logo"}}<span>BiblioBud</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        {{template "navlink" (navlink .Path "/" "Home")}}
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1">
+{{template "content" .}}
+</main>
+<footer class="site-footer">
+  <div class="wrap">BiblioBud · your books, on your server</div>
+</footer>
+</body>
+</html>
+{{- end}}
+
+{{define "fragment" -}}
+<title>{{template "title" .}} · BiblioBud</title>
+{{template "content" .}}
+{{- end}}
+
+{{define "navlink" -}}
+<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{- end}}
+
+{{define "logo" -}}
+<svg class="logo" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H11v17H5.5A1.5 1.5 0 0 1 4 18.5z M13 3h5.5A1.5 1.5 0 0 1 20 4.5v14a1.5 1.5 0 0 1-1.5 1.5H13z" fill="currentColor"/></svg>
+{{- end}}
