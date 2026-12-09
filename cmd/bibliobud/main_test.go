@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -91,7 +93,7 @@ func TestHandlerCrossOrigin(t *testing.T) {
 
 func testHandler(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t))
 	if err != nil {
 		t.Fatal(err)
 	}

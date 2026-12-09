@@ -5,6 +5,7 @@
 package api
 
 import (
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -16,11 +17,13 @@ const Prefix = "/api/v1"
 // API holds the dependencies shared by the JSON handlers.
 type API struct {
 	log *slog.Logger
+	db  *sql.DB
 }
 
-// New returns an API that logs to logger.
-func New(logger *slog.Logger) *API {
-	return &API{log: logger}
+// New returns an API that logs to logger and stores data in db, which
+// must already be migrated.
+func New(logger *slog.Logger, db *sql.DB) *API {
+	return &API{log: logger, db: db}
 }
 
 // route is one endpoint. path is relative to Prefix.
