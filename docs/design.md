@@ -309,9 +309,12 @@ POST /books/{id}/copies/{copy_id}/delete      delete a copy
 ```
 
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
-use the `POST /books/{id}/library` form to add it; their own paths use
-literal segments such as `/books/new`, which `ServeMux` prefers over
-`{id}`. A plain form POST redirects back to the book page (303). An HTMX
+use the `POST /books/{id}/library` form to add it. No other `GET
+/books/<literal>` route can be registered: `Register` adds a method-less
+405 pattern per path, and `/books/new` (any method) next to `GET
+/books/{id}` makes `ServeMux` panic, since neither is more specific. So
+the add-book form is served by the `{id}` handler when the segment is
+`new`, and search and lookup live at `/search` and `/scan`. A plain form POST redirects back to the book page (303). An HTMX
 POST gets the changed section (`entry` or `copies`) to swap in, or 422
 with the section showing its errors; the `htmx-config` meta tag tells
 HTMX to swap 422 responses. An unknown or non-canonical id is the 404

@@ -81,9 +81,9 @@ func (s *Web) routes() []route {
 		{"POST", "/logout", s.logout, public},
 		{"GET", "/settings", s.settingsPage, signedIn},
 
-		// Library. Book pages are at /books/{id}; T5's book pages use
-		// literal segments (/books/new, /books/search), which ServeMux
-		// prefers over {id}.
+		// Library. Book pages are at /books/{id}. Don't add another
+		// GET /books/<literal>: with the method-less 405 pattern below,
+		// it and GET /books/{id} conflict and ServeMux panics.
 		{"GET", "/library", s.libraryPage, signedIn},
 		{"GET", "/books/{id}", s.bookPage, signedIn},
 		{"POST", "/books/{id}/library", s.addToLibrary, signedIn},
