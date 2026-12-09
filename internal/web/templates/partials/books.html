@@ -1,0 +1,20 @@
+{{/*
+  Book display blocks shared by the scan, search and book pages. They
+  take a books.Book or a books.Result: both have Title, Authors,
+  Publisher, PublishedYear, CoverURL and ISBN13.
+*/}}
+
+{{/* "bookcover" is the cover image, or a plain placeholder. */}}
+{{define "bookcover" -}}
+{{if .CoverURL}}<img class="book-cover" src="{{.CoverURL}}" alt="" loading="lazy" width="60" height="90">
+{{- else}}<span class="book-cover book-cover-none" aria-hidden="true"></span>{{end}}
+{{- end}}
+
+{{/* "bookbyline" is "Author · Publisher · Year", skipping what's unknown. */}}
+{{define "bookbyline" -}}
+<p class="book-byline">
+  {{- with .Authors}}<span>{{authors .}}</span>{{end}}
+  {{- with .Publisher}}<span>{{.}}</span>{{end}}
+  {{- with .PublishedYear}}<span>{{.}}</span>{{end -}}
+</p>
+{{- end}}

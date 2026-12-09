@@ -1,0 +1,26 @@
+{{/*
+  Data is bookData. Read-only for now: books are shared and never
+  edited. The library controls (status, copies, shelves, tags) go here.
+*/}}
+{{define "title"}}{{.Data.Book.Title}}{{end}}
+
+{{define "content"}}
+{{with .Data.Book}}
+{{if eq $.Data.Notice "added"}}<p class="notice" role="status">Book added.</p>
+{{else if eq $.Data.Notice "exists"}}<p class="notice" role="status">A book with that ISBN was already here, so nothing was added. This is it.</p>{{end}}
+<article class="book-detail">
+  {{if .CoverURL}}<img class="book-detail-cover" src="{{.CoverURL}}" alt="Cover of {{.Title}}" width="180" height="270">{{end}}
+  <div>
+    <h1>{{.Title}}</h1>
+    {{with .Authors}}<p class="book-authors">{{authors .}}</p>{{end}}
+    <dl class="book-facts">
+      {{with .Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
+      {{with .PublishedYear}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
+      {{with .PageCount}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
+      {{with .ISBN13}}<dt>ISBN</dt><dd>{{.}}</dd>{{end}}
+      <dt>Source</dt><dd>{{if eq .Source "openlibrary"}}Open Library{{else if eq .Source "goodreads"}}GoodReads import{{else}}Added by hand{{end}}</dd>
+    </dl>
+  </div>
+</article>
+{{end}}
+{{end}}

@@ -26,6 +26,8 @@
       <ul>
         {{- if .User}}
         {{template "navlink" (navlink .Path "/" "Home")}}
+        {{template "navlink" (navlink .Path "/search" "Search")}}
+        {{template "navlink" (navlink .Path "/scan" "Scan")}}
         {{template "navlink" (navlink .Path "/settings" "Settings")}}
         <li class="nav-user">Signed in as <strong>{{.User.Username}}</strong></li>
         <li><form method="post" action="/logout"><button type="submit" class="nav-button">Log out</button></form></li>

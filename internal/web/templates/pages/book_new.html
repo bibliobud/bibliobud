@@ -1,0 +1,29 @@
+{{/* Data is newBookData. */}}
+{{define "title"}}Add a book{{end}}
+
+{{define "content"}}
+<section class="narrow-page">
+  <h1>Add a book</h1>
+  <p>For books Open Library doesn't have. Only the title is required.</p>
+  {{with .Data.Errors}}{{with index . ""}}<p class="form-error" role="alert">{{.}}</p>{{end}}{{end}}
+  <form class="stack" method="post" action="/books">
+    {{template "field" (field "title" "Title" "text" .Data.Form.Title "off" .Data.Errors true)}}
+    <div class="field">
+      <label for="authors">Authors</label>
+      <textarea id="authors" name="authors" rows="3"
+        {{- with index .Data.Errors "authors"}} aria-invalid="true" aria-describedby="authors-error"{{end}}>{{.Data.Form.Authors}}</textarea>
+      {{- with index .Data.Errors "authors"}}
+      <p class="field-error" id="authors-error">{{.}}</p>
+      {{- end}}
+    </div>
+    <p class="field-hint">One name per line.</p>
+    {{template "field" (field "isbn" "ISBN" "text" .Data.Form.ISBN "off" .Data.Errors false)}}
+    {{template "field" (field "publisher" "Publisher" "text" .Data.Form.Publisher "off" .Data.Errors false)}}
+    <div class="field-row">
+      {{template "field" (field "published_year" "Year" "number" .Data.Form.PublishedYear "off" .Data.Errors false)}}
+      {{template "field" (field "page_count" "Pages" "number" .Data.Form.PageCount "off" .Data.Errors false)}}
+    </div>
+    <div><button type="submit">Add book</button></div>
+  </form>
+</section>
+{{end}}

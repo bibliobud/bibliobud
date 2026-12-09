@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 )
 
 //go:embed templates
@@ -27,23 +28,25 @@ var staticFS embed.FS
 type Web struct {
 	log    *slog.Logger
 	auth   *auth.Service
+	books  *books.Service
 	static *staticFiles
 	pages  map[string]*template.Template
 }
 
 // New loads the static files and parses every template. It fails if any
 // template does not parse, so a broken template stops the server at
-// startup instead of on the first request. Users sign in with authSvc.
-func New(logger *slog.Logger, authSvc *auth.Service) (*Web, error) {
-	return newWeb(logger, authSvc, templateFS, staticFS)
+// startup instead of on the first request. Users sign in with authSvc,
+// and books are found and added with booksSvc.
+func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service) (*Web, error) {
+	return newWeb(logger, authSvc, booksSvc, templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, authSvc *auth.Service, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, auth: authSvc, static: sf}
+	s := &Web{log: logger, auth: authSvc, books: booksSvc, static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
@@ -75,6 +78,10 @@ func (s *Web) routes() []route {
 		{"GET", "/signup", s.signupPage, public},
 		{"POST", "/signup", s.signup, public},
 		{"POST", "/logout", s.logout, public},
+		{"GET", "/scan", s.scanPage, signedIn},
+		{"GET", "/search", s.searchPage, signedIn},
+		{"POST", "/books", s.createBook, signedIn},
+		{"GET", "/books/{id}", s.bookPage, signedIn}, // and /books/new
 		{"GET", "/settings", s.settingsPage, signedIn},
 		{"POST", "/settings/password", s.changePassword, signedIn},
 		{"GET", "/static/{path...}", s.serveStatic, asset},

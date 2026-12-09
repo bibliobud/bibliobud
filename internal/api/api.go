@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 )
 
 // Prefix is the path prefix for every route in this version of the API.
@@ -18,15 +19,17 @@ const Prefix = "/api/v1"
 
 // API holds the dependencies shared by the JSON handlers.
 type API struct {
-	log  *slog.Logger
-	db   *sql.DB
-	auth *auth.Service
+	log   *slog.Logger
+	db    *sql.DB
+	auth  *auth.Service
+	books *books.Service
 }
 
 // New returns an API that logs to logger, stores data in db (which must
-// already be migrated) and signs users in with authSvc.
-func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) *API {
-	return &API{log: logger, db: db, auth: authSvc}
+// already be migrated), signs users in with authSvc and finds books with
+// booksSvc.
+func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service, booksSvc *books.Service) *API {
+	return &API{log: logger, db: db, auth: authSvc, books: booksSvc}
 }
 
 // publicRoutes are the routes that work without signing in. Every other
