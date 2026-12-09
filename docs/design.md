@@ -3,6 +3,9 @@
 The one design document. Keep it short and true: when the code and this
 page disagree, fix whichever is wrong in the same change.
 
+It records current decisions, not fixed rules. If something here looks
+wrong, argue for a change; the maintainer decides. See `CLAUDE.md`.
+
 ## Goals for v1
 
 - Scan an ISBN barcode in the browser and add the book to your library.
