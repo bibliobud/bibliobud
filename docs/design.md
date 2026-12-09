@@ -399,7 +399,8 @@ GET    /export                       full JSON export
 - Lists return `{"items": [...], "next_cursor": "..."}`, where the cursor
   is opaque. `items` is always an array, and `next_cursor` is `null` on
   the last page.
-- JSON request bodies are at most 64 KiB; unknown fields, trailing data
+- JSON request bodies are at most 64 KiB (`413 request_too_large`
+  otherwise); an empty body counts as `{}`. Unknown fields, trailing data
   and malformed JSON get `400 invalid_json`. A value that breaks a rule
   gets `422 invalid_field`, with the field named in the message.
 - **Library shapes.** An entry is `{"book": {"id", "isbn13", "title",

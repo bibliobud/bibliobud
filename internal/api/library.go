@@ -121,16 +121,29 @@ func newDetailJSON(d library.Detail) detailJSON {
 }
 
 // decodeJSON reads a JSON object of at most maxJSONBody bytes into v,
-// rejecting unknown fields and trailing data. On failure it writes a 400
+// rejecting unknown fields and trailing data. An empty body is an empty
+// object. On failure it writes a 413 request_too_large or 400
 // invalid_json response and returns false.
 func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
+	if err == io.EOF {
+		return true // no body: every field omitted
+	}
 	if err == nil {
 		if _, terr := dec.Token(); terr != io.EOF {
-			err = errors.New("unexpected data after the JSON object")
+			err = terr
+			if err == nil {
+				err = errors.New("unexpected data after the JSON object")
+			}
 		}
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		a.writeError(w, http.StatusRequestEntityTooLarge, "request_too_large",
+			"body must be at most "+strconv.Itoa(maxJSONBody)+" bytes")
+		return false
 	}
 	if err != nil {
 		a.writeError(w, http.StatusBadRequest, "invalid_json", "body must be a JSON object of the documented shape: "+err.Error())
@@ -177,6 +190,11 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := library.ListOptions{Status: q.Get("status"), Cursor: q.Get("cursor")}
+	// "status=" with no value is a mistake, not "all".
+	if q.Has("status") && opts.Status == "" {
+		a.writeError(w, http.StatusBadRequest, "invalid_status", "status must be wanted, reading, read, dnf or none")
+		return
+	}
 	if q.Has("limit") {
 		n, err := strconv.Atoi(q.Get("limit"))
 		if err != nil || n < 1 || n > library.MaxLimit {
@@ -187,8 +205,7 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	items, next, err := a.lib.List(r.Context(), u.ID, opts)
 	var verr *library.ValidationError
-	// "status=" with no value is a mistake, not "all".
-	if errors.As(err, &verr) && verr.Field == "status" || q.Has("status") && opts.Status == "" {
+	if errors.As(err, &verr) && verr.Field == "status" {
 		a.writeError(w, http.StatusBadRequest, "invalid_status", "status must be wanted, reading, read, dnf or none")
 		return
 	}

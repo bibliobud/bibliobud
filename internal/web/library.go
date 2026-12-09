@@ -209,6 +209,13 @@ func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64
 	if !ok {
 		return
 	}
+	if !data.InLibrary {
+		// Removed meanwhile (another tab): reload the whole page rather
+		// than swap in forms for a book that isn't in the library.
+		w.Header().Set("HX-Redirect", bookHref(bookID))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	s.renderBlock(w, r, http.StatusOK, "book", block, data)
 }
 
@@ -328,7 +335,20 @@ func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		data.EntryForm = form
+		// Show what was posted, and the stored values for the rest, so a
+		// later Save doesn't clear fields this form didn't send.
+		if f.Has("rating") {
+			data.EntryForm.Rating = form.Rating
+		}
+		if f.Has("started_on") {
+			data.EntryForm.StartedOn = form.StartedOn
+		}
+		if f.Has("finished_on") {
+			data.EntryForm.FinishedOn = form.FinishedOn
+		}
+		if f.Has("notes") {
+			data.EntryForm.Notes = form.Notes
+		}
 		data.EntryErrors = fieldErrors{verr.Field: libraryMessage(verr)}
 		s.bookFormError(w, r, data, "entry")
 		return

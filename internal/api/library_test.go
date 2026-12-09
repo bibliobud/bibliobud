@@ -7,11 +7,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 )
+
+// isbnSeq makes each test book's ISBN unique.
+var isbnSeq atomic.Int64
 
 // insertBook adds a shared book with plain SQL and returns its id.
 func insertBook(t *testing.T, db *sql.DB, title string) int64 {
@@ -20,7 +24,7 @@ func insertBook(t *testing.T, db *sql.DB, title string) int64 {
 	err := db.QueryRowContext(t.Context(),
 		`INSERT INTO books (isbn13, title, authors, publisher, published_year, source, created_at)
 		 VALUES ($1, $2, '["Frank Herbert"]', 'Chilton', 1965, 'manual', $3) RETURNING id`,
-		fmt.Sprintf("978%010d", time.Now().UnixNano()%1e10), title, time.Now().UTC()).Scan(&id)
+		fmt.Sprintf("978%010d", isbnSeq.Add(1)), title, time.Now().UTC()).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +94,14 @@ func TestLibraryEntry(t *testing.T) {
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{} {}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `not json`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PUT", Prefix+"/library/9999", srv.token, `{}`), 404, "book_not_found")
+	big := `{"notes": "` + strings.Repeat("x", maxJSONBody) + `"}`
+	wantError(t, request(t, srv, "PUT", path, srv.token, big), 413, "request_too_large")
+
+	// No body is an empty object: it clears everything.
+	decode(t, request(t, srv, "PUT", path, srv.token, ""), http.StatusOK, &raw)
+	if raw["status"] != nil || raw["notes"] != "" {
+		t.Fatalf("PUT without a body = %v", raw)
+	}
 
 	// Another user doesn't see it.
 	_, other := authtest.Login(t, srv.db)

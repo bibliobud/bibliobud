@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -185,7 +186,32 @@ func TestUpdateEntry(t *testing.T) {
 		t.Fatalf("a rejected form changed the entry: %+v", d.Entry)
 	}
 
+	// A rejected status-only form shows the stored values in the details
+	// form, so saving it afterwards doesn't clear them.
+	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"status": {"owned"}}, e.hx()), http.StatusUnprocessableEntity)
+	wantContains(t, body, `<option value="5" selected>`, `value="2024-01-02"`, ">line 1\nline 2</textarea>")
+
 	wantHTML(t, post(t, e.mux, "/books/9999/entry", url.Values{"status": {"read"}}, e.cookie()), http.StatusNotFound)
+
+}
+
+// TestAfterBookPostRemoved covers an HTMX edit whose book was removed
+// from the library (in another tab) before the section is re-rendered:
+// the page reloads instead of showing forms for a book not in the
+// library.
+func TestAfterBookPostRemoved(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/books/%d/copies", id), nil)
+	req.Header.Set("HX-Request", "true")
+	authtest.AddCookie(req, e.token)
+	rec := httptest.NewRecorder()
+	e.web.auth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.web.afterBookPost(w, r, id, "copies")
+	}), e.web.serverError).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != fmt.Sprintf("/books/%d", id) {
+		t.Fatalf("got %d, HX-Redirect %q", rec.Code, rec.Header().Get("HX-Redirect"))
+	}
 }
 
 func TestCopiesPages(t *testing.T) {
