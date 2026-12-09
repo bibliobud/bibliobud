@@ -199,17 +199,55 @@ Search checks local books first, with a button to search Open Library.
 
 ## Auth
 
+The code is `internal/auth`.
+
 - Local accounts only: username or email plus a bcrypt-hashed password.
   Email is optional; nothing sends mail.
-- The first account can always sign up. After that, `BIBLIOBUD_SIGNUP`
-  (`open` or `closed`, default `closed`) controls signups.
-- A session is a random 32-byte token. Only its SHA-256 hash is stored.
-- The browser gets it as an `HttpOnly`, `SameSite=Lax` cookie. The
-  cookie is also marked `Secure` when the request came in over HTTPS,
-  directly or through a proxy, so plain-HTTP LAN installs still work.
-  API clients send it as `Authorization: Bearer <token>`. One middleware
-  accepts either.
-- `http.CrossOriginProtection` wraps every state-changing route.
+- **Usernames** are 3 to 32 ASCII letters, digits, `_`, `-` or `.`. ASCII
+  only, because SQLite's `lower()` folds only ASCII. No `@`, so a login
+  string containing `@` is looked up as an email and anything else as a
+  username, and one user's username can never be another's email.
+- **Emails** are optional, trimmed, and must parse as a bare address
+  (`net/mail`), at most 254 bytes. Blank is stored as `NULL`.
+- **Passwords** are at least 8 characters and at most 72 bytes (bcrypt's
+  limit; longer ones are rejected, never truncated), hashed with bcrypt
+  cost 12. An unknown login still runs a bcrypt compare against a dummy
+  hash, and both failures give the same error. Changing the password ends
+  every other session of that user.
+- **Signups:** the first account can always sign up. After that,
+  `BIBLIOBUD_SIGNUP` (`open` or `closed`, default `closed`) controls
+  signups. The "any users yet?" check and the insert run in one
+  transaction; ours begin `IMMEDIATE`, so concurrent signups queue on the
+  write lock and only one can be first. A PostgreSQL port needs a table
+  lock there. There is no signup route in the API: the first account is
+  made in the browser, and API clients are for existing users.
+- **Sessions:** a random 32-byte token, hex-encoded (64 characters). Only
+  its SHA-256 hash is stored. A session lasts 30 days and slides: when it
+  is used with less than 15 days left, it is extended to 30 days again
+  (and the cookie re-sent), so an active device stays signed in with at
+  most one write per session every two weeks. Logout deletes the row.
+  Expired rows are deleted whenever a session is created (sessions are
+  only created at login and signup, so the table stays bounded without a
+  background job), and lookups check the expiry too.
+- The browser gets the token as the `bibliobud_session` cookie: `HttpOnly`,
+  `SameSite=Lax`, `Path=/`. It is also marked `Secure` when the request came
+  in over HTTPS, directly or through a proxy, so plain-HTTP LAN installs
+  still work. API clients send it as `Authorization: Bearer <token>`. One
+  middleware accepts either (the bearer header wins if present) and puts
+  the user in the request context; it never rejects. The API answers
+  `401 unauthorized` itself, and web pages redirect to `/login?next=…`
+  (HTMX requests get `HX-Redirect` instead).
+- **`X-Forwarded-Proto` is always trusted, and only for the `Secure`
+  flag.** Only the client or its proxy can set it, and a forged `https`
+  only makes that client's own cookie `Secure`, so there is no setting
+  for trusted proxies. Behind a TLS proxy, make sure it sets the header:
+  Caddy does by default; nginx needs
+  `proxy_set_header X-Forwarded-Proto $scheme;`. Nothing else (redirects,
+  logging) reads forwarded headers.
+- `http.CrossOriginProtection` wraps every state-changing route,
+  including login and logout.
+- Known gap: there is no login rate limiting yet; bcrypt's cost is the
+  only brake on password guessing.
 
 ## Web UI
 
@@ -232,7 +270,18 @@ gets the full document, and an HTMX request (`HX-Request`, but not
 boosted or a history restore) gets just the page's `<title>` and
 `content`. `renderBlock` renders one named block for smaller swaps.
 Pages render into a buffer first, so a template error gives a clean 500
-page. Unknown paths outside `/api/v1` get the HTML 404 page.
+page. Unknown paths outside `/api/v1` get the HTML 404 page, and a known
+path with the wrong method gets the HTML 405 page with an `Allow` header.
+Pages are sent with `Cache-Control: no-store`: they carry per-user data
+and have no validators, and this keeps signed-in pages out of the disk and
+back/forward caches after logout.
+
+Account pages are `/login`, `/signup`, `/settings` (change password) and
+`POST /logout`; the nav shows who is signed in and a log-out button.
+Forms are plain HTML forms that work without JS. HTMX's history cache is
+off (`historyCacheSize: 0` in a `htmx-config` meta tag), because it
+keeps pages in `localStorage`, which outlives logout; history restores
+fetch the page from the server instead.
 
 Static files in `internal/web/static` are served from memory under
 `/static/`. Templates link them with `{{asset "app.css"}}`, which adds
@@ -280,6 +329,14 @@ POST   /import/goodreads             multipart CSV, returns counts and row error
 GET    /export                       full JSON export
 ```
 
+- Every route except `POST /session` needs a signed-in user and answers
+  `401` with code `unauthorized` (and `WWW-Authenticate: Bearer`)
+  without one.
+- `POST /session` takes `{"login": "<username or email>", "password":
+  "..."}` and returns `201 {"token", "expires_at", "user"}`, or `401
+  invalid_credentials`. It sets no cookie. `DELETE /session` ends the
+  session the request used and returns `204`. `GET /me` returns `{"id",
+  "username", "email", "created_at"}`, with `email` null when unset.
 - Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
   The status code carries the HTTP meaning, and `code` is a short,
   stable snake_case string.
@@ -322,6 +379,12 @@ TLS is left to a reverse proxy.
 `httptest` for handlers, and an `httptest.Server` that stands in for Open
 Library. No mocks of our own packages. `dbtest.Open(t)` (in
 `internal/db/dbtest`) returns a migrated database for a test.
+`internal/auth/authtest` makes signed-in requests:
+`authtest.NewService(t, db)` is an auth service with signups open and the
+cheapest bcrypt cost, `authtest.Login(t, db)` creates a fresh user and
+session and returns `(auth.User, token)`, and `authtest.Authorize(req,
+token)` or `authtest.AddCookie(req, token)` attaches the token as an API
+client or a browser would.
 
 CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry

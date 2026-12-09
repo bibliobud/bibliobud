@@ -62,9 +62,10 @@ func TestHandlerCrossOrigin(t *testing.T) {
 	}{
 		{"cross-site POST is rejected", "POST", "/api/v1/books", "cross-site", http.StatusForbidden, "cross_origin"},
 		{"cross-site DELETE is rejected", "DELETE", "/api/v1/copies/1", "cross-site", http.StatusForbidden, "cross_origin"},
-		{"same-origin POST passes", "POST", "/api/v1/books", "same-origin", http.StatusNotImplemented, "not_implemented"},
-		{"non-browser POST passes", "POST", "/api/v1/books", "", http.StatusNotImplemented, "not_implemented"},
-		{"cross-site GET passes", "GET", "/api/v1/me", "cross-site", http.StatusNotImplemented, "not_implemented"},
+		{"same-origin POST passes", "POST", "/api/v1/books", "same-origin", http.StatusUnauthorized, "unauthorized"},
+		{"non-browser POST passes", "POST", "/api/v1/books", "", http.StatusUnauthorized, "unauthorized"},
+		{"cross-site GET passes", "GET", "/api/v1/me", "cross-site", http.StatusUnauthorized, "unauthorized"},
+		{"cross-site login is rejected", "POST", "/api/v1/session", "cross-site", http.StatusForbidden, "cross_origin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,7 +94,7 @@ func TestHandlerCrossOrigin(t *testing.T) {
 
 func testHandler(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t))
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,11 @@ func TestHandlerRouting(t *testing.T) {
 		wantStatus   int
 		wantType     string
 	}{
-		{"home is HTML", "GET", "/", "", http.StatusOK, "text/html"},
+		{"home redirects to login", "GET", "/", "", http.StatusSeeOther, ""},
+		{"login before any account redirects to signup", "GET", "/login", "", http.StatusSeeOther, ""},
+		{"signup is HTML", "GET", "/signup", "", http.StatusOK, "text/html"},
+		{"wrong web method is HTML 405", "GET", "/logout", "", http.StatusMethodNotAllowed, "text/html"},
+		{"cross-site login is HTML 403", "POST", "/login", "cross-site", http.StatusForbidden, "text/html"},
 		{"unknown web path is HTML 404", "GET", "/nope", "", http.StatusNotFound, "text/html"},
 		{"unknown API path is JSON 404", "GET", "/api/v1/nope", "", http.StatusNotFound, "application/json"},
 		{"wrong API method is JSON 405", "PATCH", "/api/v1/me", "", http.StatusMethodNotAllowed, "application/json"},

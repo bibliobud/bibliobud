@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/api"
+	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/db"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
@@ -57,9 +58,13 @@ func main() {
 // newHandler builds the full HTTP handler: routes, CSRF protection and
 // request logging. The API owns /api/v1/; the web UI owns everything else,
 // including the HTML 404 for unknown paths.
-func newHandler(logger *slog.Logger, conn *sql.DB) (http.Handler, error) {
-	a := api.New(logger, conn)
-	ui, err := web.New(logger)
+func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, error) {
+	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup})
+	if err != nil {
+		return nil, err
+	}
+	a := api.New(logger, conn, authSvc)
+	ui, err := web.New(logger, authSvc)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +109,7 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("database ready", "path", cfg.DB, "schema_version", version)
 
-	handler, err := newHandler(logger, conn)
+	handler, err := newHandler(logger, conn, cfg)
 	if err != nil {
 		return err
 	}

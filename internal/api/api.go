@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
 )
 
 // Prefix is the path prefix for every route in this version of the API.
@@ -16,14 +18,21 @@ const Prefix = "/api/v1"
 
 // API holds the dependencies shared by the JSON handlers.
 type API struct {
-	log *slog.Logger
-	db  *sql.DB
+	log  *slog.Logger
+	db   *sql.DB
+	auth *auth.Service
 }
 
-// New returns an API that logs to logger and stores data in db, which
-// must already be migrated.
-func New(logger *slog.Logger, db *sql.DB) *API {
-	return &API{log: logger, db: db}
+// New returns an API that logs to logger, stores data in db (which must
+// already be migrated) and signs users in with authSvc.
+func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) *API {
+	return &API{log: logger, db: db, auth: authSvc}
+}
+
+// publicRoutes are the routes that work without signing in. Every other
+// route answers 401 unauthorized to a request without a valid session.
+var publicRoutes = map[string]bool{
+	"POST /session": true,
 }
 
 // route is one endpoint. path is relative to Prefix.
@@ -83,10 +92,17 @@ func (a *API) routes() []route {
 // requests ServeMux would otherwise answer in plain text: a known path
 // with the wrong method gets 405 method_not_allowed (with an Allow
 // header), and any other path under the prefix gets 404 not_found.
+//
+// Every route goes through the auth middleware; all but publicRoutes also
+// require a signed-in user. The 404 and 405 fallbacks need no session.
 func (a *API) Register(mux *http.ServeMux) {
 	routes := a.routes()
 	for _, rt := range routes {
-		mux.HandleFunc(rt.method+" "+Prefix+rt.path, rt.handler)
+		var h http.Handler = rt.handler
+		if !publicRoutes[rt.method+" "+rt.path] {
+			h = a.requireUser(h)
+		}
+		mux.Handle(rt.method+" "+Prefix+rt.path, a.auth.Middleware(h, a.serverError))
 	}
 
 	// A method-less pattern is less specific than "METHOD /path", so it
