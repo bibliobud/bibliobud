@@ -17,6 +17,8 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bibliobud/bibliobud/internal/books"
 )
 
 // Service implements the library on top of the database.
@@ -102,18 +104,9 @@ const (
 // acquired_on), in and out.
 const dateLayout = "2006-01-02"
 
-// Book is the part of a shared books row the library shows. Optional
-// numbers are 0 and optional text is "" when unknown.
-type Book struct {
-	ID            int64
-	ISBN13        string
-	Title         string
-	Authors       []string
-	Publisher     string
-	PublishedYear int
-	PageCount     int
-	CoverURL      string
-}
+// Book is a shared book, as the books package defines it. The library
+// only reads books rows.
+type Book = books.Book
 
 // Entry is one book in a user's library. Rating is 0 and the dates are ""
 // when unset; dates are YYYY-MM-DD.
@@ -210,7 +203,7 @@ type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-const bookColumns = `b.id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url`
+const bookColumns = `b.id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.created_at`
 
 // scanBook scans bookColumns, followed by extra destinations.
 func scanBook(row scanner, extra ...any) (Book, error) {
@@ -218,7 +211,7 @@ func scanBook(row scanner, extra ...any) (Book, error) {
 	var isbn sql.NullString
 	var authors string
 	var year, pages sql.NullInt64
-	dest := append([]any{&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL}, extra...)
+	dest := append([]any{&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return Book{}, err
 	}
@@ -230,19 +223,6 @@ func scanBook(row scanner, extra ...any) (Book, error) {
 	}
 	if b.Authors == nil {
 		b.Authors = []string{}
-	}
-	return b, nil
-}
-
-// Book returns the shared book with id, whether or not it is in anyone's
-// library.
-func (s *Service) Book(ctx context.Context, id int64) (Book, error) {
-	b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM books b WHERE b.id = $1`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Book{}, ErrBookNotFound
-	}
-	if err != nil {
-		return Book{}, fmt.Errorf("library: get book: %w", err)
 	}
 	return b, nil
 }

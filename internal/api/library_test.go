@@ -46,14 +46,6 @@ func decode(t *testing.T, resp *http.Response, status int, v any) {
 	}
 }
 
-func wantError(t *testing.T, resp *http.Response, status int, code string) {
-	t.Helper()
-	body := decodeError(t, resp)
-	if resp.StatusCode != status || body.Error.Code != code {
-		t.Fatalf("got %d %q (%s), want %d %q", resp.StatusCode, body.Error.Code, body.Error.Message, status, code)
-	}
-}
-
 func TestLibraryEntry(t *testing.T) {
 	srv := newServer(t)
 	bid := insertBook(t, srv.db, "Dune")
@@ -67,7 +59,7 @@ func TestLibraryEntry(t *testing.T) {
 	decode(t, request(t, srv, "PUT", path, srv.token,
 		`{"status": "read", "rating": 4, "started_on": "2024-01-02", "finished_on": "2024-02-01", "notes": "loved it"}`),
 		http.StatusCreated, &e)
-	if e.Book.ID != bid || e.Book.Title != "Dune" || *e.Status != "read" || *e.Rating != 4 ||
+	if *e.Book.ID != bid || e.Book.Source != "manual" || e.Book.Title != "Dune" || *e.Status != "read" || *e.Rating != 4 ||
 		*e.StartedOn != "2024-01-02" || *e.FinishedOn != "2024-02-01" || e.Notes != "loved it" || e.Owned {
 		t.Fatalf("entry = %+v", e)
 	}
@@ -196,7 +188,7 @@ func TestListLibrary(t *testing.T) {
 		}
 		decode(t, request(t, srv, "GET", path, srv.token, ""), http.StatusOK, &l)
 		for _, e := range l.Items {
-			got = append(got, e.Book.ID)
+			got = append(got, *e.Book.ID)
 		}
 		if l.NextCursor == nil {
 			break

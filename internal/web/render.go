@@ -80,8 +80,12 @@ func (s *Web) funcs() template.FuncMap {
 		"stars": stars,
 		// label turns a value such as "very_good" into "Very good".
 		"label": label,
-		// join joins names with ", ".
-		"join": func(names []string) string { return strings.Join(names, ", ") },
+		// Book helpers: a book page's path, the lookup and add-book links
+		// for an ISBN, and author names as one string.
+		"bookURL":    bookURL,
+		"lookupURL":  lookupURL,
+		"newBookURL": newBookURL,
+		"authors":    func(a []string) string { return strings.Join(a, ", ") },
 	}
 }
 

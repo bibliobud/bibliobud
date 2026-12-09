@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -111,7 +112,8 @@ func newCopyView(id int64, form copyForm) copyView {
 }
 
 type bookData struct {
-	Book      library.Book
+	Book      books.Book
+	Notice    string // "added" or "exists", after the add-book form
 	InLibrary bool
 	Entry     library.Detail
 
@@ -134,12 +136,26 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
 		NewCopy: newCopyView(0, copyForm{}),
 	}
+	var err error
+	data.Book, err = s.books.ByID(r.Context(), bookID)
+	if errors.Is(err, books.ErrNotFound) {
+		s.notFound(w, r)
+		return data, false
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return data, false
+	}
 	d, err := s.lib.Get(r.Context(), u.ID, bookID)
 	switch {
-	case err == nil:
+	case errors.Is(err, library.ErrNotInLibrary):
+		return data, true
+	case err != nil:
+		s.serverError(w, r, err)
+		return data, false
+	default:
 		data.InLibrary = true
 		data.Entry = d
-		data.Book = d.Book
 		data.EntryForm = entryForm{
 			StartedOn: d.StartedOn, FinishedOn: d.FinishedOn, Notes: d.Notes,
 		}
@@ -153,20 +169,7 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 			}))
 		}
 		return data, true
-	case !errors.Is(err, library.ErrNotInLibrary):
-		s.serverError(w, r, err)
-		return data, false
 	}
-	data.Book, err = s.lib.Book(r.Context(), bookID)
-	if errors.Is(err, library.ErrBookNotFound) {
-		s.notFound(w, r)
-		return data, false
-	}
-	if err != nil {
-		s.serverError(w, r, err)
-		return data, false
-	}
-	return data, true
 }
 
 // pathID parses the positive integer path value name in canonical form.
@@ -182,8 +185,17 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 }
 
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
-// library, its status, rating, dates, notes and copies.
+// library, its status, rating, dates, notes and copies. ?notice=added or
+// exists shows a banner after the add-book form.
+//
+// It also serves GET /books/new, the add-book form: a separate
+// "GET /books/new" route would clash in ServeMux with the method-less 405
+// fallback for /books/{id}.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("id") == "new" {
+		s.newBookPage(w, r)
+		return
+	}
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
 		return
@@ -192,17 +204,19 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	switch n := r.URL.Query().Get("notice"); n {
+	case "added", "exists":
+		data.Notice = n
+	}
 	s.render(w, r, http.StatusOK, "book", data)
 }
-
-func bookHref(id int64) string { return "/books/" + strconv.FormatInt(id, 10) }
 
 // afterBookPost finishes a successful POST to a book page section. A
 // plain form submission is redirected back to the book page; an HTMX
 // request gets the fresh section to swap in.
 func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64, block string) {
 	if !isFragment(r) {
-		http.Redirect(w, r, bookHref(bookID), http.StatusSeeOther)
+		http.Redirect(w, r, bookURL(bookID), http.StatusSeeOther)
 		return
 	}
 	data, ok := s.loadBook(w, r, bookID)
@@ -212,7 +226,7 @@ func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64
 	if !data.InLibrary {
 		// Removed meanwhile (another tab): reload the whole page rather
 		// than swap in forms for a book that isn't in the library.
-		w.Header().Set("HX-Redirect", bookHref(bookID))
+		w.Header().Set("HX-Redirect", bookURL(bookID))
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -265,7 +279,7 @@ func (s *Web) addToLibrary(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	http.Redirect(w, r, bookHref(id), http.StatusSeeOther)
+	http.Redirect(w, r, bookURL(id), http.StatusSeeOther)
 }
 
 // removeFromLibrary serves POST /books/{id}/library/delete: a hard

@@ -1,7 +1,13 @@
+{{/* Data is bookData (internal/web/library.go). */}}
 {{define "title"}}{{.Data.Book.Title}}{{end}}
 
 {{define "content"}}
 {{- $b := .Data.Book}}
+{{- if eq .Data.Notice "added"}}
+<p class="notice" role="status">Book added.</p>
+{{- else if eq .Data.Notice "exists"}}
+<p class="notice" role="status">A book with that ISBN was already here, so nothing was added. This is it.</p>
+{{- end}}
 <article class="book-page">
   <header class="book-head">
     {{- if $b.CoverURL}}
@@ -12,13 +18,14 @@
     <div>
       <h1>{{$b.Title}}</h1>
       {{- with $b.Authors}}
-      <p class="book-authors">by {{join .}}</p>
+      <p class="book-authors">by {{authors .}}</p>
       {{- end}}
       <dl class="book-facts">
         {{- with $b.Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
         {{- with $b.PublishedYear}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
         {{- with $b.PageCount}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
         {{- with $b.ISBN13}}<dt>ISBN</dt><dd>{{.}}</dd>{{end}}
+        <dt>Source</dt><dd>{{if eq $b.Source "openlibrary"}}Open Library{{else if eq $b.Source "goodreads"}}GoodReads import{{else}}Added by hand{{end}}</dd>
       </dl>
     </div>
   </header>

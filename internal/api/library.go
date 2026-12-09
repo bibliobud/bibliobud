@@ -16,19 +16,6 @@ import (
 // maxJSONBody bounds JSON request bodies.
 const maxJSONBody = 64 << 10
 
-// bookJSON is a shared book as the library shows it. Unknown optional
-// values are null.
-type bookJSON struct {
-	ID            int64    `json:"id"`
-	ISBN13        *string  `json:"isbn13"`
-	Title         string   `json:"title"`
-	Authors       []string `json:"authors"`
-	Publisher     string   `json:"publisher"`
-	PublishedYear *int     `json:"published_year"`
-	PageCount     *int     `json:"page_count"`
-	CoverURL      string   `json:"cover_url"`
-}
-
 // entryJSON is one book in the user's library.
 type entryJSON struct {
 	Book       bookJSON  `json:"book"`
@@ -72,18 +59,6 @@ func orNull[T comparable](v T) *T {
 		return nil
 	}
 	return &v
-}
-
-func newBookJSON(b library.Book) bookJSON {
-	authors := b.Authors
-	if authors == nil {
-		authors = []string{}
-	}
-	return bookJSON{
-		ID: b.ID, ISBN13: orNull(b.ISBN13), Title: b.Title, Authors: authors,
-		Publisher: b.Publisher, PublishedYear: orNull(b.PublishedYear),
-		PageCount: orNull(b.PageCount), CoverURL: b.CoverURL,
-	}
 }
 
 func newEntryJSON(e library.Entry) entryJSON {

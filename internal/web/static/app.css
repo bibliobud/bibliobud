@@ -53,6 +53,12 @@
   box-sizing: border-box;
 }
 
+/* Author display rules (flex, inline-flex) would otherwise beat the
+   hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -364,6 +370,109 @@ input[aria-invalid="true"] {
   overflow-wrap: anywhere;
 }
 
+/* Books */
+
+.narrow-page {
+  max-width: 32rem;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.button-secondary,
+button.button-secondary {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.button-secondary:hover,
+button.button-secondary:hover {
+  background: var(--bg);
+  color: var(--accent-hover);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.scanner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.scan-video {
+  width: 100%;
+  max-height: 60vh;
+  background: #000;
+  border-radius: var(--radius);
+}
+
+.scan-status:empty {
+  display: none;
+}
+
+.search-form {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.book-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.book-item {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.book-cover {
+  flex: none;
+  width: 60px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  background: var(--border);
+}
+
+.book-title {
+  font-weight: 600;
+}
+
+.book-byline,
+.book-isbn {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.book-byline span + span::before {
+  content: " · ";
+}
+
 .error-page {
   padding: var(--space-4) 0;
 }
@@ -402,7 +511,7 @@ input[aria-invalid="true"] {
   color: var(--accent-text);
 }
 
-.book-list {
+.library-list {
   margin: 0;
   padding: 0;
   list-style: none;

@@ -1,0 +1,320 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// Search limits.
+const (
+	DefaultSearchLimit = 20
+	MaxSearchLimit     = 50
+	maxSearchWords     = 10
+)
+
+const bookColumns = `id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at`
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanBook(row scanner) (Book, error) {
+	var (
+		b       Book
+		isbn    sql.NullString
+		authors string
+		year    sql.NullInt64
+		pages   sql.NullInt64
+	)
+	if err := row.Scan(&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt); err != nil {
+		return Book{}, err
+	}
+	b.ISBN13 = isbn.String
+	b.PublishedYear = int(year.Int64)
+	b.PageCount = int(pages.Int64)
+	if err := json.Unmarshal([]byte(authors), &b.Authors); err != nil {
+		return Book{}, fmt.Errorf("books: book %d has malformed authors: %w", b.ID, err)
+	}
+	if b.Authors == nil {
+		b.Authors = []string{}
+	}
+	return b, nil
+}
+
+// ByID returns the book with id, or ErrNotFound.
+func (s *Service) ByID(ctx context.Context, id int64) (Book, error) {
+	b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM books WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Book{}, ErrNotFound
+	}
+	if err != nil {
+		return Book{}, fmt.Errorf("books: get %d: %w", id, err)
+	}
+	return b, nil
+}
+
+// ByISBN returns the stored book with isbn, which may be an ISBN-10 or
+// ISBN-13. It never asks Open Library; use Lookup for that. An invalid
+// ISBN gives ErrInvalidISBN, and an unknown one ErrNotFound.
+func (s *Service) ByISBN(ctx context.Context, isbn string) (Book, error) {
+	isbn13, err := NormalizeISBN(isbn)
+	if err != nil {
+		return Book{}, err
+	}
+	b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM books WHERE isbn13 = $1`, isbn13))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Book{}, ErrNotFound
+	}
+	if err != nil {
+		return Book{}, fmt.Errorf("books: get isbn %s: %w", isbn13, err)
+	}
+	return b, nil
+}
+
+// Add validates nb and stores it as a new book. Text fields are trimmed
+// and empty authors dropped. A book with the same ISBN is never changed:
+// Add returns an *ExistsError naming it instead. Bad input gives a
+// *ValidationError.
+func (s *Service) Add(ctx context.Context, nb NewBook) (Book, error) {
+	b, err := s.validate(nb)
+	if err != nil {
+		return Book{}, err
+	}
+	authors, err := encodeAuthors(b.Authors)
+	if err != nil {
+		return Book{}, err
+	}
+	b.CreatedAt = s.now().UTC()
+
+	// ON CONFLICT DO NOTHING returns no row when the ISBN is taken, which
+	// also covers two lookups of the same new ISBN racing each other.
+	err = s.db.QueryRowContext(ctx, `
+		INSERT INTO books (isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (isbn13) DO NOTHING
+		RETURNING id`,
+		nullString(b.ISBN13), b.Title, authors, b.Publisher, nullInt(b.PublishedYear), nullInt(b.PageCount),
+		b.CoverURL, b.Source, b.CreatedAt,
+	).Scan(&b.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		existing, gerr := s.ByISBN(ctx, b.ISBN13)
+		if gerr != nil {
+			return Book{}, fmt.Errorf("books: isbn %s conflicts but can't be read: %w", b.ISBN13, gerr)
+		}
+		return Book{}, &ExistsError{ID: existing.ID}
+	}
+	if err != nil {
+		return Book{}, fmt.Errorf("books: insert: %w", err)
+	}
+	return b, nil
+}
+
+// validate checks nb and returns it as a Book, trimmed and normalized.
+func (s *Service) validate(nb NewBook) (Book, error) {
+	b := Book{
+		Title:         strings.TrimSpace(nb.Title),
+		Publisher:     strings.TrimSpace(nb.Publisher),
+		PublishedYear: nb.PublishedYear,
+		PageCount:     nb.PageCount,
+		CoverURL:      strings.TrimSpace(nb.CoverURL),
+		Source:        nb.Source,
+		Authors:       []string{},
+	}
+	if raw := strings.TrimSpace(nb.ISBN); raw != "" {
+		isbn, err := NormalizeISBN(raw)
+		if err != nil {
+			return Book{}, &ValidationError{"isbn", "must be a valid ISBN-10 or ISBN-13"}
+		}
+		b.ISBN13 = isbn
+	}
+	switch {
+	case b.Title == "":
+		return Book{}, &ValidationError{"title", "is required"}
+	case utf8.RuneCountInString(b.Title) > MaxTitleLen:
+		return Book{}, &ValidationError{"title", fmt.Sprintf("must be at most %d characters", MaxTitleLen)}
+	}
+	for _, a := range nb.Authors {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if utf8.RuneCountInString(a) > MaxAuthorLen {
+			return Book{}, &ValidationError{"authors", fmt.Sprintf("must each be at most %d characters", MaxAuthorLen)}
+		}
+		b.Authors = append(b.Authors, a)
+	}
+	if len(b.Authors) > MaxAuthors {
+		return Book{}, &ValidationError{"authors", fmt.Sprintf("can list at most %d names", MaxAuthors)}
+	}
+	if utf8.RuneCountInString(b.Publisher) > MaxPublisherLen {
+		return Book{}, &ValidationError{"publisher", fmt.Sprintf("must be at most %d characters", MaxPublisherLen)}
+	}
+	if maxYear := s.now().Year() + 1; b.PublishedYear < 0 || b.PublishedYear > maxYear {
+		return Book{}, &ValidationError{"published_year", fmt.Sprintf("must be a year from 1 to %d", maxYear)}
+	}
+	if b.PageCount < 0 || b.PageCount > MaxPageCount {
+		return Book{}, &ValidationError{"page_count", fmt.Sprintf("must be from 1 to %d", MaxPageCount)}
+	}
+	if b.CoverURL != "" && !strings.HasPrefix(b.CoverURL, coverPrefix) {
+		return Book{}, &ValidationError{"cover_url", "must be an Open Library cover"}
+	}
+	switch b.Source {
+	case SourceOpenLibrary, SourceManual, SourceGoodreads:
+	default:
+		return Book{}, &ValidationError{"source", "must be openlibrary, manual or goodreads"}
+	}
+	return b, nil
+}
+
+// encodeAuthors returns authors as a JSON array, without HTML escaping so
+// the stored text stays searchable.
+func encodeAuthors(authors []string) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(authors); err != nil {
+		return "", fmt.Errorf("books: encode authors: %w", err)
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
+// Lookup returns the book with isbn (an ISBN-10 or ISBN-13). A stored
+// book is returned as it is. Otherwise Lookup asks Open Library and
+// stores the result, and created is true. Errors are ErrInvalidISBN,
+// ErrNotFound (Open Library doesn't know it either) and ErrUnavailable.
+func (s *Service) Lookup(ctx context.Context, isbn string) (b Book, created bool, err error) {
+	isbn13, err := NormalizeISBN(isbn)
+	if err != nil {
+		return Book{}, false, err
+	}
+	b, err = s.ByISBN(ctx, isbn13)
+	if !errors.Is(err, ErrNotFound) {
+		return b, false, err
+	}
+	nb, err := s.ol.edition(ctx, isbn13)
+	if err != nil {
+		return Book{}, false, err
+	}
+	b, err = s.Add(ctx, nb)
+	var exists *ExistsError
+	if errors.As(err, &exists) {
+		// Another lookup stored it first.
+		b, err = s.ByID(ctx, exists.ID)
+		return b, false, err
+	}
+	if err != nil {
+		return Book{}, false, err
+	}
+	return b, true, nil
+}
+
+// Search returns stored books matching q, at most limit of them (zero
+// means DefaultSearchLimit; more than MaxSearchLimit is capped). A q that
+// is a valid ISBN matches that ISBN. Otherwise every word of q must
+// appear, ignoring ASCII case, in the title or an author's name; the
+// characters " [ ] , and \ separate words. Results are ordered by title.
+func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, error) {
+	limit = clampLimit(limit)
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return []Book{}, nil
+	}
+	var (
+		where []string
+		args  []any
+	)
+	if isbn, err := NormalizeISBN(q); err == nil {
+		where = append(where, "isbn13 = $1")
+		args = append(args, isbn)
+	} else {
+		// authors is JSON text, so JSON punctuation in a word would match
+		// the array syntax of every book rather than a name.
+		var words []string
+		for _, w := range strings.Fields(strings.Map(func(r rune) rune {
+			if strings.ContainsRune(`"[],\`, r) {
+				return ' '
+			}
+			return r
+		}, q)) {
+			if len(words) < maxSearchWords {
+				words = append(words, w)
+			}
+		}
+		if len(words) == 0 {
+			return []Book{}, nil
+		}
+		for _, w := range words {
+			args = append(args, "%"+escapeLike(asciiLower(w))+"%")
+			n := len(args)
+			where = append(where, fmt.Sprintf(`(lower(title) LIKE $%d ESCAPE '\' OR lower(authors) LIKE $%d ESCAPE '\')`, n, n))
+		}
+	}
+	args = append(args, limit)
+	query := `SELECT ` + bookColumns + ` FROM books WHERE ` + strings.Join(where, " AND ") +
+		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args))
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("books: search: %w", err)
+	}
+	defer rows.Close()
+	out := []Book{}
+	for rows.Next() {
+		b, err := scanBook(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("books: search: %w", err)
+	}
+	return out, nil
+}
+
+// SearchOpenLibrary searches Open Library for q and returns at most limit
+// results (clamped like Search). Results are not stored: each has an
+// ISBN, and Lookup on it stores that edition. Works with no ISBN are left
+// out, since they can't be looked up. It can fail with ErrUnavailable.
+func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([]Result, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return []Result{}, nil
+	}
+	return s.ol.search(ctx, q, clampLimit(limit))
+}
+
+func clampLimit(limit int) int {
+	switch {
+	case limit <= 0:
+		return DefaultSearchLimit
+	case limit > MaxSearchLimit:
+		return MaxSearchLimit
+	}
+	return limit
+}
+
+// escapeLike escapes LIKE's wildcards for use with ESCAPE '\'.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// asciiLower lowercases ASCII letters only, matching SQLite's lower(), so
+// a query and a column fold the same way.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
+}
+
+func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
+func nullInt(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: n != 0} }

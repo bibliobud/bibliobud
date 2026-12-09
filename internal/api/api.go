@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -19,16 +20,18 @@ const Prefix = "/api/v1"
 
 // API holds the dependencies shared by the JSON handlers.
 type API struct {
-	log  *slog.Logger
-	db   *sql.DB
-	auth *auth.Service
-	lib  *library.Service
+	log   *slog.Logger
+	db    *sql.DB
+	auth  *auth.Service
+	books *books.Service
+	lib   *library.Service
 }
 
 // New returns an API that logs to logger, stores data in db (which must
-// already be migrated) and signs users in with authSvc.
+// already be migrated) and signs users in with authSvc. Book metadata
+// comes from Open Library; tests swap in a fake by setting books.
 func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) *API {
-	return &API{log: logger, db: db, auth: authSvc, lib: library.New(db)}
+	return &API{log: logger, db: db, auth: authSvc, books: books.New(db, books.Options{}), lib: library.New(db)}
 }
 
 // publicRoutes are the routes that work without signing in. Every other

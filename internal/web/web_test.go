@@ -14,6 +14,8 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
@@ -21,6 +23,7 @@ type testEnv struct {
 	web   *Web
 	mux   *http.ServeMux
 	db    *sql.DB
+	ol    *bookstest.OpenLibrary // the fake Open Library the books service uses
 	user  auth.User
 	token string // user's session token
 }
@@ -35,11 +38,12 @@ func newTestEnv(t *testing.T) *testEnv {
 
 func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
 	t.Helper()
-	s, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, svc)
+	booksSvc, ol := bookstest.NewService(t, db)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), db, svc, booksSvc, templateFS, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &testEnv{web: s, mux: http.NewServeMux(), db: db}
+	e := &testEnv{web: s, mux: http.NewServeMux(), db: db, ol: ol}
 	s.Register(e.mux)
 	if withUser {
 		e.user, e.token = authtest.Login(t, db)
@@ -127,6 +131,10 @@ func TestTemplatesRender(t *testing.T) {
 		"settings": settingsData{Errors: errs, PasswordChanged: true},
 		"library":  sampleLibrary(),
 		"book":     sampleBook(),
+		"scan":     scanData{ISBN: "123", Errors: fieldErrors{"isbn": "bad"}, NotFound: true},
+		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
+		"search": searchData{Q: "q", Local: []books.Book{{ID: 1, Title: "T"}}, More: true, OpenLibrary: true,
+			Remote: []books.Result{{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}}}},
 	}
 	if len(s.pages) == 0 {
 		t.Fatal("no pages parsed")
@@ -294,7 +302,7 @@ func TestRenderErrorIsClean(t *testing.T) {
 			`{{define "title"}}Broken{{end}}{{define "content"}}<p>PARTIAL OUTPUT</p>{{.Data.Missing}}{{end}}`,
 		)},
 	}
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, tmpl, staticFS)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil, tmpl, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

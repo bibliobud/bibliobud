@@ -190,13 +190,48 @@ read-only queries outside transactions.
 
 ## Book metadata
 
-Lookup by ISBN goes: local `books` table, then Open Library. The result
-is stored permanently. Cover images are linked from
-`covers.openlibrary.org` by ISBN rather than downloaded. Requests send a
-descriptive `User-Agent` and use a short timeout. If Open Library is
-down, the user can still enter the book by hand.
+The code is `internal/books`.
 
-Search checks local books first, with a button to search Open Library.
+- **ISBNs** may be typed as ISBN-10 or ISBN-13, with spaces or hyphens.
+  Both check digits are verified, and an ISBN-13 must start with 978 or
+  979. They are stored as ISBN-13.
+- **Lookup by ISBN** goes: local `books` table, then Open Library's
+  `/api/books?bibkeys=ISBN:<13>,ISBN:<10>&jscmd=data`. Both forms are
+  asked for, because older editions are often filed under only the
+  ISBN-10. The result is stored permanently with source `openlibrary`.
+  Two lookups racing on the same new ISBN store it once
+  (`ON CONFLICT (isbn13) DO NOTHING`).
+- **Open Library data is trimmed to fit** rather than rejected. The year
+  is the first four-digit number in `publish_date`. A title has its
+  subtitle appended. Over-long text is shortened, and an out-of-range year
+  or page count is dropped.
+- **Covers** are linked, not downloaded: `cover_url` is the medium image
+  Open Library reports (`covers.openlibrary.org/b/id/…`), and empty when it
+  has none. A stored cover URL must be on `https://covers.openlibrary.org/`,
+  so manual entry can't add arbitrary image links (the API doesn't accept
+  one).
+- **Requests** send `User-Agent: BiblioBud/<version>
+  (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
+  names the project and never the person running it. Each has a 5 s
+  timeout and a 1 MiB response cap. A transport error, a timeout or a
+  non-404 error status means Open Library is unavailable, and the user can
+  still enter the book by hand.
+- **Manual entry** requires only a title. The limits are:
+  - title 500 characters;
+  - at most 50 authors of 200 characters each;
+  - publisher 200 characters;
+  - year 1 to next year;
+  - pages 1 to 100000.
+
+  An ISBN that is already stored is refused (books are never overwritten);
+  the web form then opens the stored book.
+- **Search** looks in local books first. Every word must appear, ignoring
+  ASCII case, in the title or an author's name; a query that is a valid
+  ISBN matches that ISBN. A button then searches Open Library
+  (`/search.json`, asking for each work's best-matching edition). Those
+  results are not stored: each shows one edition with its ISBN, and
+  picking it runs the ISBN lookup, which stores it. Works whose matching
+  edition has no ISBN are left out; add those by hand.
 
 ## Library
 
@@ -284,11 +319,33 @@ The code is `internal/auth`.
 ## Web UI
 
 Pages: library (filter by status, shelf or tag), book detail, scan, add
-book, shelves, tags, import, settings, login and signup.
+book, search, shelves, tags, import, settings, login and signup.
 
-Scanning uses the browser's `BarcodeDetector` API with the camera.
-Browsers without it, such as Safari, fall back to typing the ISBN. A
-small JS barcode library can be added later if that proves too limiting.
+Book pages:
+
+- `/scan` scans a barcode or takes a typed ISBN. `/scan?isbn=…` looks the
+  book up (and stores it), then redirects to the book's page. If neither
+  this server nor Open Library knows the ISBN, or Open Library is down, it
+  offers the add-book form prefilled with the ISBN.
+- `/books/new` (form) and `POST /books` add a book by hand.
+- `/books/{id}` is the book detail page: the book's facts, and the
+  library controls (see the library pages below). After the add-book
+  form, `?notice=added` or `?notice=exists` shows a banner.
+- `/search?q=` searches local books, with a "Search Open Library" button
+  (`&source=openlibrary`). Each Open Library result links to
+  `/scan?isbn=…`.
+
+`/books/new` is served by the `GET /books/{id}` handler. A separate
+`GET /books/new` route would clash in `ServeMux` with the method-less 405
+fallback for `/books/{id}`.
+
+Scanning uses the browser's `BarcodeDetector` API with the camera
+(`static/scan.js`, EAN-13 codes starting 978 or 979). Browsers without
+it, such as Safari and Firefox, fall back to typing the ISBN. So do pages
+served over plain HTTP from anywhere but localhost, because browsers only
+give the camera to secure contexts; put HTTPS in front to scan from a
+phone. The page says why the camera isn't offered. A small JS barcode
+library can be added later if that proves too limiting.
 
 HTMX handles in-place edits: status changes, shelf and tag toggles, and
 adding copies. Every page also works as a normal full-page load.
@@ -309,12 +366,10 @@ POST /books/{id}/copies/{copy_id}/delete      delete a copy
 ```
 
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
-use the `POST /books/{id}/library` form to add it. No other `GET
-/books/<literal>` route can be registered: `Register` adds a method-less
-405 pattern per path, and `/books/new` (any method) next to `GET
-/books/{id}` makes `ServeMux` panic, since neither is more specific. So
-the add-book form is served by the `{id}` handler when the segment is
-`new`, and search and lookup live at `/search` and `/scan`. A plain form POST redirects back to the book page (303). An HTMX
+use the `POST /books/{id}/library` form to add it. For the same reason
+as `/books/new` above, don't register any other `GET /books/<literal>`
+route: `ServeMux` panics at startup. A plain form POST redirects back to
+the book page (303). An HTMX
 POST gets the changed section (`entry` or `copies`) to swap in, or 422
 with the section showing its errors; the `htmx-config` meta tag tells
 HTMX to swap 422 responses. An unknown or non-canonical id is the 404
@@ -363,7 +418,7 @@ DELETE /session                      log out
 GET    /me
 
 GET    /books/isbn/{isbn}            look up (cache, then Open Library)
-GET    /books/search?q=
+GET    /books/search?q=&source=&limit=
 POST   /books                        manual entry
 
 GET    /library?status=&shelf=&tag=&cursor=&limit=
@@ -396,6 +451,23 @@ GET    /export                       full JSON export
   invalid_credentials`. It sets no cookie. `DELETE /session` ends the
   session the request used and returns `204`. `GET /me` returns `{"id",
   "username", "email", "created_at"}`, with `email` null when unset.
+- **Books.** A book is `{"id", "isbn13", "title", "authors", "publisher",
+  "published_year", "page_count", "cover_url", "source", "created_at"}`.
+  `isbn13`, `published_year` and `page_count` are null when unknown.
+  - `GET /books/isbn/{isbn}` takes either ISBN form and returns `200`
+    with the book. Errors: `400 invalid_isbn`, `404 not_found` (unknown to
+    Open Library too), `502 upstream_unavailable`.
+  - `GET /books/search` has `source` `local` (the default) or
+    `openlibrary`, and `limit` 1–50 (default 20). Results come as one page,
+    so `next_cursor` is null. Open Library results have `"id": null` and
+    `"created_at": null` and are not stored; look one up by `isbn13` to
+    store it. Errors: `400` `missing_query`, `invalid_source` or
+    `invalid_limit`; `502 upstream_unavailable`.
+  - `POST /books` takes `{"isbn", "title", "authors", "publisher",
+    "published_year", "page_count"}` (only `title` is required; unknown
+    fields are rejected) and returns `201` with the book. Errors: `400
+    invalid_request`, `422 invalid_book` (the message names the field),
+    `409 book_exists` (the message gives the stored id).
 - Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
   The status code carries the HTTP meaning, and `code` is a short,
   stable snake_case string.
@@ -406,10 +478,10 @@ GET    /export                       full JSON export
   otherwise); an empty body counts as `{}`. Unknown fields, trailing data
   and malformed JSON get `400 invalid_json`. A value that breaks a rule
   gets `422 invalid_field`, with the field named in the message.
-- **Library shapes.** An entry is `{"book": {"id", "isbn13", "title",
-  "authors", "publisher", "published_year", "page_count", "cover_url"},
-  "status", "rating", "started_on", "finished_on", "notes", "added_at",
-  "owned", "copy_count"}`; unknown or unset values are `null`. `GET
+- **Library shapes.** An entry is `{"book": {...}, "status", "rating",
+  "started_on", "finished_on", "notes", "added_at",
+  "owned", "copy_count"}`, where `book` has the shape above; unknown or
+  unset values are `null`. `GET
   /library/{book_id}` adds `"copies"`, `"shelves"` and `"tags"` (arrays;
   shelves and tags are `{"id", "name"}`). A copy is `{"id", "book_id",
   "format", "condition", "signed", "acquired_on", "notes"}`.
@@ -475,7 +547,11 @@ Library. No mocks of our own packages. `dbtest.Open(t)` (in
 cheapest bcrypt cost, `authtest.Login(t, db)` creates a fresh user and
 session and returns `(auth.User, token)`, and `authtest.Authorize(req,
 token)` or `authtest.AddCookie(req, token)` attaches the token as an API
-client or a browser would.
+client or a browser would. `internal/books/bookstest` is the fake Open
+Library: `bookstest.NewService(t, db)` returns a books service backed by
+an `httptest.Server`. Its `AddEdition`, `SetSearch` and `FailWith` set
+what it answers, and it counts requests. The api and web test helpers
+use it, so no test reaches the real network.
 
 CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry

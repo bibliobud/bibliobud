@@ -1,0 +1,64 @@
+{{/* Data is searchData. */}}
+{{define "title"}}{{with .Data.Q}}{{.}} · {{end}}Search{{end}}
+
+{{define "content"}}
+<section>
+  <h1>Search books</h1>
+  <form class="search-form" method="get" action="/search" role="search">
+    <label for="q" class="visually-hidden">Title, author or ISBN</label>
+    <input id="q" name="q" type="search" value="{{.Data.Q}}" placeholder="Title, author or ISBN" required>
+    <button type="submit">Search</button>
+  </form>
+
+  {{with .Data.Q}}
+  <h2>On this server</h2>
+  {{with $.Data.Local}}
+  <ul class="book-list">
+    {{range .}}
+    <li class="book-item">
+      {{template "bookcover" .}}
+      <div>
+        <a class="book-title" href="{{bookURL .ID}}">{{.Title}}</a>
+        {{template "bookbyline" .}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{if $.Data.More}}<p class="field-hint">Showing the first {{len .}} matches. Add words to narrow the search.</p>{{end}}
+  {{else}}
+  <p>No books here match “{{$.Data.Q}}”.</p>
+  {{end}}
+
+  {{if $.Data.OpenLibrary}}
+  <h2>On Open Library</h2>
+  {{if $.Data.Unavailable}}
+  <p class="notice" role="alert">Open Library can't be reached right now. Try again in a moment, or add the book by hand.</p>
+  {{else}}
+  {{with $.Data.Remote}}
+  <ul class="book-list">
+    {{range .}}
+    <li class="book-item">
+      {{template "bookcover" .}}
+      <div>
+        <span class="book-title">{{.Title}}</span>
+        {{template "bookbyline" .}}
+        <p class="book-isbn">ISBN {{.ISBN13}} · <a href="{{lookupURL .ISBN13}}">Add this edition</a></p>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p>Open Library has no editions with an ISBN that match “{{$.Data.Q}}”.</p>
+  {{end}}
+  {{end}}
+  {{else}}
+  <form method="get" action="/search">
+    <input type="hidden" name="q" value="{{$.Data.Q}}">
+    <input type="hidden" name="source" value="openlibrary">
+    <button type="submit" class="button-secondary">Search Open Library</button>
+  </form>
+  {{end}}
+  <p class="form-alt">Not finding it? <a href="/books/new">Add a book by hand</a> or <a href="/scan">scan a barcode</a>.</p>
+  {{end}}
+</section>
+{{end}}
