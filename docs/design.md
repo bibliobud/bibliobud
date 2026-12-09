@@ -223,7 +223,7 @@ The code is `internal/auth`.
   made in the browser, and API clients are for existing users.
 - **Sessions:** a random 32-byte token, hex-encoded (64 characters). Only
   its SHA-256 hash is stored. A session lasts 4 hours by default (the
-  `-session-lifetime` flag changes it) and slides: when it is used with
+  `--session-lifetime` flag changes it) and slides: when it is used with
   less than half its lifetime left, it is extended to a full lifetime
   again (and the cookie re-sent). So an idle session ends after one
   lifetime, an active one stays signed in, and renewal costs at most one
@@ -375,7 +375,11 @@ The directory for `BIBLIOBUD_DB` is created if it's missing.
 
 | Flag                 | Default | Meaning                                    |
 |----------------------|---------|--------------------------------------------|
-| `-session-lifetime`  | `4h`    | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
+| `--session-lifetime` | `4h`    | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
+
+Flags are written Unix-style, `--name value` or `--name=value`, in docs,
+help output and messages. Go's `flag` package also accepts a single
+dash, so `-name` works too.
 
 TLS is left to a reverse proxy.
 

@@ -45,6 +45,17 @@ func loadConfig(args []string) (config, error) {
 	fs := flag.NewFlagSet("bibliobud", flag.ContinueOnError)
 	fs.DurationVar(&c.SessionLifetime, "session-lifetime", auth.DefaultSessionLifetime,
 		"how long a login lasts without use, such as 30m, 4h or 720h; each use in its second half extends it again")
+	// The flag package accepts -name and --name alike; document the
+	// Unix-style --name.
+	fs.Usage = func() {
+		out := fs.Output()
+		fmt.Fprintf(out, "Usage: bibliobud [flags]\n\nFlags:\n")
+		fs.VisitAll(func(f *flag.Flag) {
+			typ, usage := flag.UnquoteUsage(f)
+			fmt.Fprintf(out, "  --%s %s\n\t%s (default %s)\n", f.Name, typ, usage, f.DefValue)
+		})
+		fmt.Fprintf(out, "\nOther settings come from BIBLIOBUD_* environment variables; see docs/design.md.\n")
+	}
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
@@ -52,7 +63,7 @@ func loadConfig(args []string) (config, error) {
 		return c, fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
 	if c.SessionLifetime < auth.MinSessionLifetime {
-		return c, fmt.Errorf("-session-lifetime must be at least %v, got %v", auth.MinSessionLifetime, c.SessionLifetime)
+		return c, fmt.Errorf("--session-lifetime must be at least %v, got %v", auth.MinSessionLifetime, c.SessionLifetime)
 	}
 	return c, nil
 }
