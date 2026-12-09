@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  # The main ruleset uses a merge queue; required checks must also run there.
+  merge_group:
   push:
     branches: [main]
 
