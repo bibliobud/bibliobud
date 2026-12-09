@@ -1,0 +1,147 @@
+// Command bibliobud runs the BiblioBud server.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/bibliobud/bibliobud/internal/api"
+)
+
+const shutdownTimeout = 10 * time.Second
+
+type config struct {
+	Addr   string
+	DB     string
+	Signup string
+}
+
+func loadConfig() (config, error) {
+	c := config{
+		Addr:   envOr("BIBLIOBUD_ADDR", ":8080"),
+		DB:     envOr("BIBLIOBUD_DB", "./data/bibliobud.db"),
+		Signup: envOr("BIBLIOBUD_SIGNUP", "closed"),
+	}
+	if c.Signup != "open" && c.Signup != "closed" {
+		return c, fmt.Errorf("BIBLIOBUD_SIGNUP must be \"open\" or \"closed\", got %q", c.Signup)
+	}
+	return c, nil
+}
+
+func envOr(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(logger); err != nil {
+		logger.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+// newHandler builds the full HTTP handler: routes, CSRF protection and
+// request logging.
+func newHandler(logger *slog.Logger) http.Handler {
+	a := api.New(logger)
+	mux := http.NewServeMux()
+	a.Register(mux)
+
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, api.Prefix+"/") {
+			a.DenyCrossOrigin(w, r)
+			return
+		}
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+	}))
+
+	return logRequests(logger, cop.Handler(mux))
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+
+	// No server-wide ReadTimeout or WriteTimeout: they would cut off large
+	// uploads (GoodReads import) and long responses (export). Handlers that
+	// need deadlines set them with http.ResponseController.
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           newHandler(logger),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errc := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup)
+		errc <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+
+	// Restore default signal handling so a second Ctrl+C kills the process.
+	stop()
+
+	logger.Info("shutting down", "timeout", shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("graceful shutdown incomplete; closing remaining connections", "err", err)
+		srv.Close()
+	}
+	logger.Info("stopped")
+	return nil
+}
+
+// statusRecorder captures the response status for logging.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		logger.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration", time.Since(start),
+		)
+	})
+}

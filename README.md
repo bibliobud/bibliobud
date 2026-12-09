@@ -20,6 +20,17 @@ Go standard library (`net/http`, `html/template`, `database/sql`, `embed`) · [H
 
 One module, one binary, no Node or asset build step.
 
+## Running locally
+
+Requires Go 1.27 or newer. `go.mod` pins the `go1.27.4` toolchain, so an older `go` command downloads it automatically.
+
+```sh
+go run ./cmd/bibliobud   # serves on :8080, JSON API under /api/v1
+go test ./...
+```
+
+Configuration is by environment variable; see [`docs/design.md`](docs/design.md#configuration).
+
 ## Documentation
 
 - [`docs/design.md`](docs/design.md) — goals, data model, API routes, and milestones.

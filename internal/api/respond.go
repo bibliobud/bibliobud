@@ -1,0 +1,90 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+)
+
+// errorBody is the shape of every error response:
+//
+//	{"error": {"code": "not_found", "message": "..."}}
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// list is the shape of every list response. Build it with newList.
+//
+// items is always an array, never null. next_cursor is an opaque string,
+// or null on the last page.
+type list[T any] struct {
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// newList returns a list response. An empty next means there are no more
+// pages.
+func newList[T any](items []T, next string) list[T] {
+	if items == nil {
+		items = []T{}
+	}
+	l := list[T]{Items: items}
+	if next != "" {
+		l.NextCursor = &next
+	}
+	return l
+}
+
+func (a *API) writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		a.log.Error("write json response", "err", err)
+	}
+}
+
+// writeError writes the standard error envelope. code is a short, stable
+// snake_case string; the status carries the HTTP meaning.
+func (a *API) writeError(w http.ResponseWriter, status int, code, message string) {
+	a.writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+}
+
+func (a *API) notImplemented(w http.ResponseWriter) {
+	a.writeError(w, http.StatusNotImplemented, "not_implemented", "this endpoint is not implemented yet")
+}
+
+func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
+	a.writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
+}
+
+func (a *API) methodNotAllowed(allow string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", allow)
+		a.writeError(w, http.StatusMethodNotAllowed, "method_not_allowed",
+			r.Method+" is not allowed here; allowed: "+allow)
+	}
+}
+
+// DenyCrossOrigin answers a request rejected by http.CrossOriginProtection.
+// Install it with CrossOriginProtection.SetDenyHandler for API paths.
+func (a *API) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {
+	a.writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request rejected")
+}
+
+// pathID parses the positive integer path value name, written in canonical
+// form (no sign, no leading zeros). On failure it writes a 400 invalid_id
+// response and returns false.
+func (a *API) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	raw := r.PathValue(name)
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		a.writeError(w, http.StatusBadRequest, "invalid_id", name+" must be a positive integer")
+		return 0, false
+	}
+	return id, true
+}

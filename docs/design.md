@@ -28,7 +28,7 @@ profiles, book clubs, importers other than GoodReads, OpenAPI.
 
 | Concern    | Choice                                                    |
 |------------|-----------------------------------------------------------|
-| Language   | Go (latest stable, 1.25 or newer)                         |
+| Language   | Go (latest stable, 1.27 or newer)                         |
 | HTTP       | `net/http` `ServeMux` with method and path patterns       |
 | CSRF       | `http.CrossOriginProtection`                              |
 | Templates  | `html/template`                                           |
@@ -165,7 +165,8 @@ GET    /export                       full JSON export
   The status code carries the HTTP meaning, and `code` is a short,
   stable snake_case string.
 - Lists return `{"items": [...], "next_cursor": "..."}`, where the cursor
-  is opaque.
+  is opaque. `items` is always an array, and `next_cursor` is `null` on
+  the last page.
 - Breaking changes go under `/api/v2`. Until a third-party client exists,
   documentation is the route list above plus request and response
   examples in handler tests.
