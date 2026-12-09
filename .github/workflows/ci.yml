@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Official Go image, pinned by digest. Bump together with the toolchain
+    # line in go.mod; the "toolchain" step fails if they drift.
+    container: golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -buildvcs=false
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: toolchain
+        run: |
+          want=$(sed -n 's/^toolchain //p' go.mod)
+          [ -n "$want" ] || want="go$(sed -n 's/^go //p' go.mod)"
+          have=$(go env GOVERSION)
+          if [ "$want" != "$have" ]; then
+            echo "go.mod wants $want but the CI image has $have; update the container image in ci.yml"
+            exit 1
+          fi
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "Files need gofmt:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+      - name: build
+        run: go build ./...
+
+      - name: test
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          apk add --no-cache gcc musl-dev
+          go test -race ./...
