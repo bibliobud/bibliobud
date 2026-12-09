@@ -132,6 +132,11 @@ func TestUsersUniqueIgnoringCase(t *testing.T) {
 	f.fails(q, "bob", "Alice@Example.com", now)
 	f.fails(q, "", "e@example.com", now)
 	f.exec(q, "bob", "bob@example.com", now)
+
+	// Email is optional: NULL for any number of users, but never blank.
+	f.exec(q, "carol", nil, now)
+	f.exec(q, "dave", nil, now)
+	f.fails(q, "erin", "", now)
 }
 
 func TestUserBooksChecks(t *testing.T) {
