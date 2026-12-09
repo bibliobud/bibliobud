@@ -1,0 +1,37 @@
+{{/* Data is scanData. */}}
+{{define "title"}}Scan a book{{end}}
+
+{{define "content"}}
+<section class="narrow-page">
+  <h1>Scan a book</h1>
+  <p>Point your camera at the barcode on the back cover, or type the ISBN.</p>
+
+  {{/* Hidden until scan.js finds a camera and a barcode detector. */}}
+  <div class="scanner" id="scanner" hidden>
+    <button type="button" id="scan-start">Start camera</button>
+    <button type="button" id="scan-stop" class="button-secondary" hidden>Stop camera</button>
+    <video id="scan-video" class="scan-video" muted playsinline hidden></video>
+  </div>
+  <p class="field-hint scan-status" id="scan-status" role="status"></p>
+
+  {{if .Data.NotFound}}
+  <div class="notice" role="alert">
+    <p>Open Library doesn't know ISBN <strong>{{.Data.ISBN}}</strong>.</p>
+    <p><a class="button" href="{{newBookURL .Data.ISBN}}">Add it by hand</a></p>
+  </div>
+  {{else if .Data.Unavailable}}
+  <div class="notice" role="alert">
+    <p>Open Library can't be reached right now, so ISBN <strong>{{.Data.ISBN}}</strong> couldn't be looked up. Try again in a moment, or enter the book yourself.</p>
+    <p><a class="button" href="{{newBookURL .Data.ISBN}}">Add it by hand</a></p>
+  </div>
+  {{end}}
+
+  <form class="stack" method="get" action="/scan" id="scan-form">
+    {{template "field" (field "isbn" "ISBN" "text" .Data.ISBN "off" .Data.Errors true)}}
+    <p class="field-hint">10 or 13 digits; hyphens and spaces are fine.</p>
+    <div><button type="submit">Look up</button></div>
+  </form>
+  <p class="form-alt">No barcode? <a href="/books/new">Add a book by hand</a> or <a href="/search">search</a>.</p>
+</section>
+<script src="{{asset "scan.js"}}" defer></script>
+{{end}}

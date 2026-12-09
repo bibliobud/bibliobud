@@ -76,6 +76,12 @@ func (s *Web) funcs() template.FuncMap {
 		"navlink": newNavLink,
 		// field builds the data for the "field" template.
 		"field": newFormField,
+		// Book helpers: a book page's path, the lookup and add-book links
+		// for an ISBN, and author names as one string.
+		"bookURL":    bookURL,
+		"lookupURL":  lookupURL,
+		"newBookURL": newBookURL,
+		"authors":    func(a []string) string { return strings.Join(a, ", ") },
 	}
 }
 

@@ -11,24 +11,29 @@ import (
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
 type testServer struct {
 	*httptest.Server
 	db    *sql.DB
-	token string // a signed-in user's bearer token
+	ol    *bookstest.OpenLibrary // the fake Open Library the books service uses
+	token string                 // a signed-in user's bearer token
 }
 
 func newServer(t *testing.T) *testServer {
 	t.Helper()
 	db := dbtest.Open(t)
+	booksSvc, ol := bookstest.NewService(t, db)
 	mux := http.NewServeMux()
-	New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, authtest.NewService(t, db)).Register(mux)
+	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, authtest.NewService(t, db))
+	a.books = booksSvc
+	a.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	_, token := authtest.Login(t, db)
-	return &testServer{Server: srv, db: db, token: token}
+	return &testServer{Server: srv, db: db, ol: ol, token: token}
 }
 
 // request sends a request with an optional JSON body, signed in with
@@ -79,10 +84,6 @@ func decodeError(t *testing.T, resp *http.Response) errorBody {
 // in, it answers 501 not_implemented; signed out, 401 unauthorized.
 func TestRoutes(t *testing.T) {
 	routes := []struct{ method, path string }{
-		{"GET", "/books/isbn/9780140328721"},
-		{"GET", "/books/search?q=dune"},
-		{"POST", "/books"},
-
 		{"GET", "/library"},
 		{"GET", "/library/1"},
 		{"PUT", "/library/1"},

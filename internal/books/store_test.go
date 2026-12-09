@@ -1,0 +1,293 @@
+package books_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/books/bookstest"
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+)
+
+const cover = "https://covers.openlibrary.org/b/id/123-M.jpg"
+
+func TestAddAndGet(t *testing.T) {
+	svc, _ := bookstest.NewService(t, dbtest.Open(t))
+	ctx := context.Background()
+
+	b, err := svc.Add(ctx, books.NewBook{
+		ISBN: "0-14-032872-6", Title: "  Fantastic Mr Fox ", Authors: []string{"Roald Dahl", " ", "Quentin <Blake>"},
+		Publisher: "Puffin", PublishedYear: 1988, PageCount: 96, Source: books.SourceManual,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ID == 0 || b.ISBN13 != "9780140328721" || b.Title != "Fantastic Mr Fox" || b.CreatedAt.IsZero() {
+		t.Errorf("Add returned %+v", b)
+	}
+	if want := []string{"Roald Dahl", "Quentin <Blake>"}; !reflect.DeepEqual(b.Authors, want) {
+		t.Errorf("authors = %q, want %q", b.Authors, want)
+	}
+
+	got, err := svc.ByID(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.CreatedAt, b.CreatedAt = time.Time{}, time.Time{}
+	if !reflect.DeepEqual(got, b) {
+		t.Errorf("ByID = %+v, want %+v", got, b)
+	}
+	if got, err := svc.ByISBN(ctx, "9780140328721"); err != nil || got.ID != b.ID {
+		t.Errorf("ByISBN = %+v, %v", got, err)
+	}
+	if _, err := svc.ByID(ctx, b.ID+1); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("ByID(unknown) err = %v", err)
+	}
+	if _, err := svc.ByISBN(ctx, "9780000000002"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("ByISBN(unknown) err = %v", err)
+	}
+
+	// Same ISBN again: never overwritten.
+	_, err = svc.Add(ctx, books.NewBook{ISBN: "9780140328721", Title: "Other", Source: books.SourceManual})
+	var exists *books.ExistsError
+	if !errors.As(err, &exists) || exists.ID != b.ID {
+		t.Errorf("duplicate Add err = %v, want ExistsError{%d}", err, b.ID)
+	}
+	if got, _ := svc.ByID(ctx, b.ID); got.Title != "Fantastic Mr Fox" {
+		t.Errorf("title changed to %q", got.Title)
+	}
+
+	// Books without an ISBN never collide, and unknown numbers are null.
+	for range 2 {
+		nb, err := svc.Add(ctx, books.NewBook{Title: "No ISBN", Source: books.SourceManual})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nb.ISBN13 != "" || nb.PublishedYear != 0 || nb.PageCount != 0 || len(nb.Authors) != 0 {
+			t.Errorf("no-ISBN book = %+v", nb)
+		}
+	}
+}
+
+func TestAddValidation(t *testing.T) {
+	svc, _ := bookstest.NewService(t, dbtest.Open(t))
+	ok := books.NewBook{Title: "T", Source: books.SourceManual}
+	tests := []struct {
+		field string
+		edit  func(*books.NewBook)
+	}{
+		{"isbn", func(b *books.NewBook) { b.ISBN = "123" }},
+		{"title", func(b *books.NewBook) { b.Title = "  " }},
+		{"title", func(b *books.NewBook) { b.Title = strings.Repeat("é", books.MaxTitleLen+1) }},
+		{"authors", func(b *books.NewBook) { b.Authors = []string{strings.Repeat("a", books.MaxAuthorLen+1)} }},
+		{"authors", func(b *books.NewBook) { b.Authors = make([]string, books.MaxAuthors+1); fill(b.Authors) }},
+		{"publisher", func(b *books.NewBook) { b.Publisher = strings.Repeat("p", books.MaxPublisherLen+1) }},
+		{"published_year", func(b *books.NewBook) { b.PublishedYear = -1 }},
+		{"published_year", func(b *books.NewBook) { b.PublishedYear = time.Now().Year() + 2 }},
+		{"page_count", func(b *books.NewBook) { b.PageCount = -5 }},
+		{"page_count", func(b *books.NewBook) { b.PageCount = books.MaxPageCount + 1 }},
+		{"cover_url", func(b *books.NewBook) { b.CoverURL = "https://evil.example/x.jpg" }},
+		{"source", func(b *books.NewBook) { b.Source = "amazon" }},
+	}
+	for _, tt := range tests {
+		nb := ok
+		tt.edit(&nb)
+		_, err := svc.Add(context.Background(), nb)
+		var verr *books.ValidationError
+		if !errors.As(err, &verr) || verr.Field != tt.field {
+			t.Errorf("%s: err = %v, want ValidationError on %s", tt.field, err, tt.field)
+		}
+	}
+	if _, err := svc.Add(context.Background(), ok); err != nil {
+		t.Errorf("valid book: %v", err)
+	}
+}
+
+func fill(s []string) {
+	for i := range s {
+		s[i] = "x"
+	}
+}
+
+func TestSearch(t *testing.T) {
+	svc, _ := bookstest.NewService(t, dbtest.Open(t))
+	ctx := context.Background()
+	add := func(isbn, title string, authors ...string) {
+		t.Helper()
+		if _, err := svc.Add(ctx, books.NewBook{ISBN: isbn, Title: title, Authors: authors, Source: books.SourceManual}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("9780140328721", "Fantastic Mr Fox", "Roald Dahl")
+	add("", "The BFG", "Roald Dahl")
+	add("", "Dune", "Frank Herbert")
+	add("", "100% Pure_Fun", "Anon")
+	add("", "100 Pure Fun", "Anon")
+	add("", "Äpfel und Birnen", "Ödön")
+
+	titles := func(q string) []string {
+		t.Helper()
+		bs, err := svc.Search(ctx, q, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, b := range bs {
+			out = append(out, b.Title)
+		}
+		return out
+	}
+	tests := []struct {
+		q    string
+		want []string
+	}{
+		{"dahl", []string{"Fantastic Mr Fox", "The BFG"}},
+		{"DAHL fox", []string{"Fantastic Mr Fox"}},
+		{"herbert dahl", []string{}},
+		{"0140328726", []string{"Fantastic Mr Fox"}},
+		{"978-0-14-032872-1", []string{"Fantastic Mr Fox"}},
+		{"100%", []string{"100% Pure_Fun"}},
+		{"pure_fun", []string{"100% Pure_Fun"}},
+		{"äpfel", []string{}}, // SQLite's lower() folds ASCII only
+		{"Äpfel", []string{"Äpfel und Birnen"}},
+		{"Ödön", []string{"Äpfel und Birnen"}},
+		{"   ", []string{}},
+		{`"`, []string{}},
+		{`[DAHL],`, []string{"Fantastic Mr Fox", "The BFG"}},
+	}
+	for _, tt := range tests {
+		if got := titles(tt.q); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Search(%q) = %q, want %q", tt.q, got, tt.want)
+		}
+	}
+	if bs, _ := svc.Search(ctx, "dahl", 1); len(bs) != 1 {
+		t.Errorf("limit 1 returned %d", len(bs))
+	}
+}
+
+func TestLookup(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ctx := context.Background()
+	// Filed under the ISBN-10 only, as older editions often are.
+	ol.AddEdition("0140328726", bookstest.Edition{
+		Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"}, Publisher: "Puffin",
+		PublishDate: "October 1, 1988", Pages: 96, Cover: cover,
+	})
+
+	b, created, err := svc.Lookup(ctx, "978-0140328721")
+	if err != nil || !created {
+		t.Fatalf("Lookup = %+v, %v, %v", b, created, err)
+	}
+	want := books.Book{
+		ID: b.ID, ISBN13: "9780140328721", Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"},
+		Publisher: "Puffin", PublishedYear: 1988, PageCount: 96, CoverURL: cover,
+		Source: books.SourceOpenLibrary, CreatedAt: b.CreatedAt,
+	}
+	if !reflect.DeepEqual(b, want) {
+		t.Errorf("Lookup = %+v\nwant %+v", b, want)
+	}
+	if ua, _ := ol.LastUserAgent.Load().(string); ua != books.UserAgent {
+		t.Errorf("User-Agent = %q", ua)
+	}
+
+	// The second lookup is local.
+	n := ol.Requests.Load()
+	again, created, err := svc.Lookup(ctx, "0140328726")
+	if err != nil || created || again.ID != b.ID {
+		t.Errorf("second Lookup = %+v, %v, %v", again, created, err)
+	}
+	if ol.Requests.Load() != n {
+		t.Error("second lookup asked Open Library")
+	}
+
+	if _, _, err := svc.Lookup(ctx, "9780000000002"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("unknown ISBN err = %v", err)
+	}
+	if _, _, err := svc.Lookup(ctx, "12345"); !errors.Is(err, books.ErrInvalidISBN) {
+		t.Errorf("bad ISBN err = %v", err)
+	}
+	ol.FailWith(http.StatusServiceUnavailable)
+	if _, _, err := svc.Lookup(ctx, "9780000000002"); !errors.Is(err, books.ErrUnavailable) {
+		t.Errorf("Open Library down err = %v", err)
+	}
+	// A stored book is still found while Open Library is down.
+	if _, _, err := svc.Lookup(ctx, "9780140328721"); err != nil {
+		t.Errorf("cached lookup while down: %v", err)
+	}
+}
+
+func TestLookupSanitizes(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.AddEdition("9780000000002", bookstest.Edition{
+		Title: strings.Repeat("t", books.MaxTitleLen+10), Authors: []string{" ", "A"},
+		PublishDate: "3021", Pages: -1, Cover: "http://elsewhere.example/c.jpg",
+	})
+	b, _, err := svc.Lookup(context.Background(), "9780000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Title) != books.MaxTitleLen || b.PublishedYear != 0 || b.PageCount != 0 || b.CoverURL != "" ||
+		!reflect.DeepEqual(b.Authors, []string{"A"}) {
+		t.Errorf("sanitized book = %+v", b)
+	}
+
+	ol.AddEdition("9780306406157", bookstest.Edition{Title: "  "})
+	if _, _, err := svc.Lookup(context.Background(), "9780306406157"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("untitled edition err = %v", err)
+	}
+}
+
+func TestLookupTimeout(t *testing.T) {
+	block := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-block:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(block) })
+	svc := books.New(dbtest.Open(t), books.Options{
+		OpenLibraryURL: srv.URL,
+		HTTPClient:     &http.Client{Timeout: 50 * time.Millisecond},
+	})
+	if _, _, err := svc.Lookup(context.Background(), "9780140328721"); !errors.Is(err, books.ErrUnavailable) {
+		t.Errorf("timeout err = %v", err)
+	}
+}
+
+func TestSearchOpenLibrary(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.SetSearch(
+		bookstest.SearchDoc{Title: "Fantastic Mr Fox", Authors: []string{"Roald Dahl"},
+			ISBNs: []string{"junk", "0140328726"}, Publisher: "Puffin", PublishDate: "Sep 01, 2009", CoverID: 42},
+		bookstest.SearchDoc{Title: "No ISBN"},
+		bookstest.SearchDoc{Title: "Duplicate", ISBNs: []string{"9780140328721"}},
+		bookstest.SearchDoc{Title: "Second", ISBNs: []string{"9780306406157"}},
+	)
+	got, err := svc.SearchOpenLibrary(context.Background(), "fox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []books.Result{
+		{ISBN13: "9780140328721", Title: "Fantastic Mr Fox", Authors: []string{"Roald Dahl"}, Publisher: "Puffin",
+			PublishedYear: 2009, CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg"},
+		{ISBN13: "9780306406157", Title: "Second"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SearchOpenLibrary = %+v\nwant %+v", got, want)
+	}
+	if got, _ := svc.SearchOpenLibrary(context.Background(), "fox", 1); len(got) != 1 {
+		t.Errorf("limit 1 returned %d", len(got))
+	}
+	ol.FailWith(http.StatusInternalServerError)
+	if _, err := svc.SearchOpenLibrary(context.Background(), "fox", 0); !errors.Is(err, books.ErrUnavailable) {
+		t.Errorf("down err = %v", err)
+	}
+}
