@@ -201,6 +201,10 @@ TLS is left to a reverse proxy.
 `httptest` for handlers, and an `httptest.Server` that stands in for Open
 Library. No mocks of our own packages.
 
+CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
+staticcheck, `go build` and `go test -race` on every PR and push to `main`,
+inside a digest-pinned `golang` Alpine image; actions are pinned by SHA.
+
 ## Milestones
 
 1. **Skeleton:** server, config, migrations, signup/login/logout, base layout.
