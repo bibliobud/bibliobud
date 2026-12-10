@@ -208,6 +208,11 @@ type queryer interface {
 // book doesn't exist. Every path that adds something to a book in a
 // library calls it first, inside its transaction: the anchor rule.
 func (s *Service) ensureEntry(ctx context.Context, tx *sql.Tx, userID, bookID int64) (bool, error) {
+	return s.ensureEntryAt(ctx, tx, userID, bookID, s.now())
+}
+
+// ensureEntryAt is ensureEntry with the added_at to give a new entry.
+func (s *Service) ensureEntryAt(ctx context.Context, tx *sql.Tx, userID, bookID int64, addedAt time.Time) (bool, error) {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM books WHERE id = $1)`, bookID).Scan(&exists); err != nil {
 		return false, fmt.Errorf("library: check book: %w", err)
@@ -218,7 +223,7 @@ func (s *Service) ensureEntry(ctx context.Context, tx *sql.Tx, userID, bookID in
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO user_books (user_id, book_id, added_at) VALUES ($1, $2, $3)
 		 ON CONFLICT (user_id, book_id) DO NOTHING`,
-		userID, bookID, s.now().UTC())
+		userID, bookID, addedAt.UTC())
 	if err != nil {
 		return false, fmt.Errorf("library: add entry: %w", err)
 	}

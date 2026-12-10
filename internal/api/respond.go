@@ -94,10 +94,6 @@ func (a *API) writeError(w http.ResponseWriter, status int, code, message string
 	a.writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
 }
 
-func (a *API) notImplemented(w http.ResponseWriter) {
-	a.writeError(w, http.StatusNotImplemented, "not_implemented", "this endpoint is not implemented yet")
-}
-
 func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
 	a.writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 }

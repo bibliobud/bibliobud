@@ -1,0 +1,52 @@
+{{/* Data is importData (internal/web/importing.go). */}}
+{{define "title"}}Import{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}
+<section class="import-page narrow-page">
+  <h1>Import</h1>
+
+  {{- with $d.Result}}
+  <div class="card import-result" role="status">
+    <h2>Imported from {{$d.Label}}</h2>
+    <dl class="account-facts">
+      <dt>Added to your library</dt><dd>{{.Created}}</dd>
+      <dt>Already there, updated</dt><dd>{{.Updated}}</dd>
+      <dt>Skipped</dt><dd>{{.Skipped}}</dd>
+      <dt>Failed</dt><dd>{{.Failed}}</dd>
+    </dl>
+    {{- if .Errors}}
+    <h3>Problems ({{.ErrorCount}})</h3>
+    {{- if gt .ErrorCount (len .Errors)}}<p class="field-hint">Showing the first {{len .Errors}}.</p>{{end}}
+    <table class="import-errors">
+      <thead><tr><th scope="col">Row</th><th scope="col">Problem</th></tr></thead>
+      <tbody>
+        {{- range .Errors}}
+        <tr><td>{{.Row}}</td><td>{{.Message}}</td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- end}}
+    <p><a href="/library">Go to your library</a></p>
+  </div>
+  {{- end}}
+
+  <form class="stack card" method="post" action="/import" enctype="multipart/form-data">
+    <h2>Import a library export</h2>
+    <p class="field-hint">Importing the same file again is safe: books already in your library are updated, never doubled.
+      Empty fields in the file never clear what you have.</p>
+    {{- with $d.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
+    <fieldset class="field">
+      <legend>From</legend>
+      {{- range $d.Sources}}
+      <label class="field-check"><input type="radio" name="source" value="{{.Name}}" required{{if eq .Name $d.Source}} checked{{end}}> {{.Label}}</label>
+      {{- end}}
+    </fieldset>
+    <div class="field">
+      <label for="file">CSV export</label>
+      <input id="file" name="file" type="file" accept=".csv,text/csv" required>
+    </div>
+    <div><button type="submit">Import</button></div>
+  </form>
+</section>
+{{end}}

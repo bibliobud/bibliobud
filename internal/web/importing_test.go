@@ -1,0 +1,90 @@
+package web
+
+import (
+	"bytes"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+// postImport posts the import form: source first, then the file.
+func (e *testEnv) postImport(t *testing.T, source, fileField, content string) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if source != "" {
+		mw.WriteField("source", source)
+	}
+	fw, _ := mw.CreateFormFile(fileField, "export.csv")
+	fw.Write([]byte(content))
+	mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/import", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range e.cookie() {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestImportPage(t *testing.T) {
+	e := newTestEnv(t)
+	rec := get(t, e.mux, "/import", e.cookie())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	for _, want := range []string{`enctype="multipart/form-data"`, `value="goodreads" required checked`, `value="hardcover"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if rec := get(t, e.mux, "/import", nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("signed out: status %d, want a redirect to login", rec.Code)
+	}
+
+	settings := get(t, e.mux, "/settings", e.cookie()).Body.String()
+	if !strings.Contains(settings, `href="/import"`) || !strings.Contains(settings, `href="/api/v1/export"`) {
+		t.Error("settings page lacks the import and export links")
+	}
+}
+
+func TestImportUpload(t *testing.T) {
+	e := newTestEnv(t)
+	csv, err := os.ReadFile("../importer/hardcover/testdata/hardcover.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := e.postImport(t, "hardcover", "file", string(csv))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, body)
+	}
+	for _, want := range []string{"Imported from Hardcover", "<dt>Added to your library</dt><dd>8</dd>",
+		"<dt>Skipped</dt><dd>1</dd>", "Problems (3)", "<td>9</td>", "Reading Soon"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("result lacks %q", want)
+		}
+	}
+	if rec := e.postImport(t, "hardcover", "file", string(csv)); !strings.Contains(rec.Body.String(), "<dt>Already there, updated</dt><dd>8</dd>") {
+		t.Error("second import did not update 8 entries")
+	}
+
+	for _, tc := range []struct {
+		name, source, field, content string
+		status                       int
+		want                         string
+	}{
+		{"no source", "", "file", string(csv), http.StatusUnprocessableEntity, "Choose where the file comes from."},
+		{"no file", "hardcover", "other", "x", http.StatusBadRequest, "Choose an export file to upload."},
+		{"wrong source", "goodreads", "file", string(csv), http.StatusUnprocessableEntity, "Can&#39;t import this file from Goodreads"},
+	} {
+		rec := e.postImport(t, tc.source, tc.field, tc.content)
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%s: status %d, want %d with %q", tc.name, rec.Code, tc.status, tc.want)
+		}
+	}
+}

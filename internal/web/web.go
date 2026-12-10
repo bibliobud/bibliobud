@@ -2,7 +2,7 @@
 // embedded templates, plus the embedded static files (CSS, HTMX).
 //
 // Handlers only parse requests and render responses; the rules and SQL
-// live in the auth, books and library packages.
+// live in the auth, books, library and importer packages.
 package web
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/importer"
 	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/routing"
 )
@@ -31,6 +32,7 @@ type Web struct {
 	auth   *auth.Service
 	books  *books.Service
 	lib    *library.Service
+	imp    *importer.Service
 	static *staticFiles
 	pages  map[string]*template.Template
 }
@@ -39,16 +41,16 @@ type Web struct {
 // template does not parse, so a broken template stops the server at
 // startup instead of on the first request. The handlers serve the given
 // services, which the caller builds once and shares with the API.
-func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service) (*Web, error) {
-	return newWeb(logger, authSvc, booksSvc, libSvc, templateFS, staticFS)
+func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service, imp *importer.Service) (*Web, error) {
+	return newWeb(logger, authSvc, booksSvc, libSvc, imp, templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service, imp *importer.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, auth: authSvc, books: booksSvc, lib: libSvc, static: sf}
+	s := &Web{log: logger, auth: authSvc, books: booksSvc, lib: libSvc, imp: imp, static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
@@ -86,6 +88,8 @@ func (s *Web) routes() []route {
 		{"GET", "/books/new", s.newBookPage, signedIn},
 		{"GET", "/books/{id}", s.bookPage, signedIn},
 		{"GET", "/settings", s.settingsPage, signedIn},
+		{"GET", "/import", s.importPage, signedIn},
+		{"POST", "/import", s.importUpload, signedIn},
 
 		// Library: edits on the book page (GET /books/{id} above).
 		{"GET", "/library", s.libraryPage, signedIn},

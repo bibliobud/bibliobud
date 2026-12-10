@@ -1,0 +1,233 @@
+package importer_test
+
+import (
+	"database/sql"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/books/bookstest"
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/importer"
+	"github.com/bibliobud/bibliobud/internal/importer/goodreads"
+	"github.com/bibliobud/bibliobud/internal/importer/hardcover"
+	"github.com/bibliobud/bibliobud/internal/library"
+)
+
+type fixture struct {
+	db    *sql.DB
+	books *books.Service
+	lib   *library.Service
+	imp   *importer.Service
+	uid   int64
+}
+
+func newFixture(t *testing.T, extra ...importer.Source) *fixture {
+	t.Helper()
+	db := dbtest.Open(t)
+	b, _ := bookstest.NewService(t, db)
+	lib := library.New(db)
+	u, _ := authtest.Login(t, db)
+	srcs := append([]importer.Source{goodreads.Source, hardcover.Source}, extra...)
+	return &fixture{db: db, books: b, lib: lib, imp: importer.New(b, lib, srcs...), uid: u.ID}
+}
+
+func (f *fixture) run(t *testing.T, source, path string) importer.Result {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	res, err := f.imp.Import(t.Context(), f.uid, source, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) count(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := f.db.QueryRowContext(t.Context(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (f *fixture) entry(t *testing.T, isbn string) library.Detail {
+	t.Helper()
+	b, err := f.books.ByISBN(t.Context(), isbn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.lib.Get(t.Context(), f.uid, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func checkCounts(t *testing.T, name string, res importer.Result, created, updated, skipped, failed, errs int) {
+	t.Helper()
+	if res.Created != created || res.Updated != updated || res.Skipped != skipped || res.Failed != failed ||
+		res.ErrorCount != errs || len(res.Errors) != errs {
+		t.Errorf("%s: created %d updated %d skipped %d failed %d errors %d (%+v); want %d %d %d %d %d",
+			name, res.Created, res.Updated, res.Skipped, res.Failed, res.ErrorCount, res.Errors,
+			created, updated, skipped, failed, errs)
+	}
+}
+
+const (
+	goodreadsCSV = "goodreads/testdata/goodreads.csv"
+	hardcoverCSV = "hardcover/testdata/hardcover.csv"
+)
+
+func TestImportBothSourcesTwice(t *testing.T) {
+	f := newFixture(t)
+
+	res := f.run(t, "hardcover", hardcoverCSV)
+	checkCounts(t, "hardcover", res, 8, 0, 1, 0, 3)
+	if res.Source != "hardcover" || res.Errors[0].Row != 9 || res.Errors[2].Row != 10 {
+		t.Errorf("errors not by row: %+v", res.Errors)
+	}
+	checkCounts(t, "hardcover again", f.run(t, "hardcover", hardcoverCSV), 0, 8, 1, 0, 3)
+
+	// Two Goodreads rows match books the Hardcover import stored.
+	checkCounts(t, "goodreads", f.run(t, "goodreads", goodreadsCSV), 4, 2, 0, 0, 2)
+	checkCounts(t, "goodreads again", f.run(t, "goodreads", goodreadsCSV), 0, 6, 0, 0, 2)
+
+	if n := f.count(t, `SELECT count(*) FROM books`); n != 12 {
+		t.Errorf("%d books, want 12", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM books WHERE source = 'hardcover'`); n != 8 {
+		t.Errorf("%d hardcover books, want 8", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM user_books WHERE user_id = $1`, f.uid); n != 12 {
+		t.Errorf("%d entries, want 12", n)
+	}
+	// Owned: Shared Shelf Story and Cloud Edition (Hardcover), The Gate of
+	// Stars (Goodreads; Shared Shelf Story already had its copy).
+	if n := f.count(t, `SELECT count(*) FROM copies WHERE user_id = $1`, f.uid); n != 3 {
+		t.Errorf("%d copies, want 3", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM shelves WHERE user_id = $1`, f.uid); n != 5 {
+		t.Errorf("%d shelves, want 5 (Favourites, Sci-Fi, Paused, did-not-finish, borrowed)", n)
+	}
+
+	shared := f.entry(t, "9780000000019")
+	if shared.Status != library.StatusRead || shared.Rating != 4 || shared.FinishedOn != "2022-12-31" ||
+		shared.StartedOn != "2022-12-01" || shared.Notes != "borrowed from Jo\n\nA fine read." {
+		t.Errorf("shared entry = %+v", shared.Entry)
+	}
+	if len(shared.Copies) != 1 || shared.Copies[0].Format != "hardcover" {
+		t.Errorf("shared copies = %+v", shared.Copies)
+	}
+	if len(shared.Tags) != 2 || len(shared.Shelves) != 2 {
+		t.Errorf("shared shelves %+v tags %+v", shared.Shelves, shared.Tags)
+	}
+
+	paused := f.entry(t, "0000000043")
+	if paused.Status != library.StatusReading || len(paused.Shelves) != 2 {
+		t.Errorf("paused = %+v %+v", paused.Entry, paused.Shelves)
+	}
+	if !paused.AddedAt.Equal(time.Date(2023, 5, 1, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("paused added_at = %v", paused.AddedAt)
+	}
+	if b, err := f.books.ByISBN(t.Context(), "9780000000088"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("ignored row stored a book: %+v, %v", b, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM books WHERE isbn13 IS NULL`); n != 4 {
+		t.Errorf("%d books without ISBN, want 4", n)
+	}
+}
+
+func TestImportRowFailures(t *testing.T) {
+	recs := []importer.Record{
+		{Row: 2, ISBN13: "9780000000019"},                                          // unknown ISBN, no title
+		{Row: 3, Title: "OK", Shelves: []string{"a\tb", strings.Repeat("x", 150)}}, // names cleaned
+		{Row: 4, Title: "Skip me", Skip: "status Ignored"},
+		{Row: 5, Title: strings.Repeat("T", 600), Notes: strings.Repeat("n", 20000)}, // trimmed to fit
+	}
+	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+	f := newFixture(t, src)
+	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCounts(t, "test", res, 2, 0, 1, 1, 1)
+	if res.Errors[0].Row != 2 || !strings.Contains(res.Errors[0].Message, "title") {
+		t.Errorf("errors = %+v", res.Errors)
+	}
+	if n := f.count(t, `SELECT count(*) FROM shelves WHERE name = 'a b' OR length(name) = 100`); n != 2 {
+		t.Errorf("%d cleaned shelves, want 2", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM user_books WHERE length(notes) = $1`, library.MaxNotes); n != 1 {
+		t.Errorf("notes not truncated")
+	}
+}
+
+func TestImportErrors(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.imp.Import(t.Context(), f.uid, "amazon", strings.NewReader("")); !errors.Is(err, importer.ErrUnknownSource) {
+		t.Errorf("unknown source: %v", err)
+	}
+	var fe *importer.FormatError
+	if _, err := f.imp.Import(t.Context(), f.uid, "hardcover", strings.NewReader("a,b\n")); !errors.As(err, &fe) {
+		t.Errorf("bad file: %v", err)
+	}
+	if _, ok := f.imp.Source("goodreads"); !ok || len(f.imp.Sources()) != 2 {
+		t.Errorf("sources = %+v", f.imp.Sources())
+	}
+}
+
+func TestTooManyRows(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Title,Author,Status,ISBN 10,ISBN 13\n")
+	for range importer.MaxRows + 1 {
+		b.WriteString("T,A,Read,,\n")
+	}
+	var fe *importer.FormatError
+	if _, _, err := hardcover.Parse(strings.NewReader(b.String())); !errors.As(err, &fe) {
+		t.Errorf("err = %v, want a FormatError", err)
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	for in, want := range map[string]int{"": 0, "0": 0, "0.0": 0, "0.5": 1, "1.4": 1, "2.5": 3, "4.5": 5, "5": 5} {
+		if got, err := importer.Rating(in); err != nil || got != want {
+			t.Errorf("Rating(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"x", "-1", "5.5", "NaN"} {
+		if _, err := importer.Rating(in); err == nil {
+			t.Errorf("Rating(%q) succeeded", in)
+		}
+	}
+	for in, want := range map[string]int{"2010-05-01": 2010, "May 1999": 1999, "12345": 0, "c. 850": 0, "": 0} {
+		if got := importer.Year(in); got != want {
+			t.Errorf("Year(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if got, err := importer.Date("d", "2024-03-01T10:00:00Z", time.DateOnly); err != nil || got != "2024-03-01" {
+		t.Errorf("Date = %q, %v", got, err)
+	}
+	if got := importer.SplitList(" a, B ;b,, c", ",;"); strings.Join(got, "|") != "a|B|c" {
+		t.Errorf("SplitList = %q", got)
+	}
+	for in, want := range map[string]string{"Mass Market Paperback": "paperback", "Kindle Edition": "ebook",
+		"Audible Audio": "audiobook", "Hardcover": "hardcover", "Book": "", "": ""} {
+		if got := importer.Format(in); got != want {
+			t.Errorf("Format(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := importer.Format("", "Ebook"); got != "ebook" {
+		t.Errorf("Format fallback = %q", got)
+	}
+}

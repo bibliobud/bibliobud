@@ -1,0 +1,170 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/importer"
+)
+
+// upload posts content as a multipart file field named field.
+func upload(t *testing.T, srv *testServer, path, field, content string) *http.Response {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile(field, "export.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Write([]byte(content))
+	mw.Close()
+	req, err := http.NewRequest("POST", srv.URL+Prefix+path, &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	authtest.Authorize(req, srv.token)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Example:
+//
+//	POST /api/v1/import/hardcover   (multipart/form-data, field "file")
+//	200 {"source":"hardcover","created":8,"updated":0,"skipped":1,"failed":0,"error_count":3,
+//	     "errors":[{"row":9,"message":"ignored status \"Reading Soon\": not a known Hardcover status"}, ...]}
+func TestImportAPI(t *testing.T) {
+	srv := newServer(t)
+	csv := readFile(t, "../importer/hardcover/testdata/hardcover.csv")
+
+	for i, want := range []importResultJSON{
+		{Source: "hardcover", Created: 8, Skipped: 1, ErrorCount: 3},
+		{Source: "hardcover", Updated: 8, Skipped: 1, ErrorCount: 3},
+	} {
+		resp := upload(t, srv, "/import/hardcover", "file", csv)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("run %d: status %d: %+v", i, resp.StatusCode, decodeError(t, resp))
+		}
+		var got importResultJSON
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Errors) != 3 || got.Errors[0].Row != 9 {
+			t.Errorf("run %d: errors = %+v", i, got.Errors)
+		}
+		got.Errors = nil
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("run %d: %+v, want %+v", i, got, want)
+		}
+	}
+
+	resp := upload(t, srv, "/import/goodreads", "file", readFile(t, "../importer/goodreads/testdata/goodreads.csv"))
+	var gr importResultJSON
+	json.NewDecoder(resp.Body).Decode(&gr)
+	if resp.StatusCode != http.StatusOK || gr.Created != 4 || gr.Updated != 2 {
+		t.Errorf("goodreads: %d %+v", resp.StatusCode, gr)
+	}
+}
+
+func TestImportAPIErrors(t *testing.T) {
+	srv := newServer(t)
+	for _, tc := range []struct {
+		name   string
+		resp   func() *http.Response
+		status int
+		code   string
+	}{
+		{"unknown source", func() *http.Response { return upload(t, srv, "/import/amazon", "file", "a") },
+			http.StatusNotFound, "unknown_source"},
+		{"not multipart", func() *http.Response {
+			return request(t, srv, "POST", Prefix+"/import/goodreads", srv.token, `{"file":"x"}`)
+		}, http.StatusBadRequest, "invalid_upload"},
+		{"wrong field", func() *http.Response { return upload(t, srv, "/import/goodreads", "csv", "a") },
+			http.StatusBadRequest, "invalid_upload"},
+		{"wrong columns", func() *http.Response {
+			return upload(t, srv, "/import/goodreads", "file", readFile(t, "../importer/hardcover/testdata/hardcover.csv"))
+		}, http.StatusUnprocessableEntity, "invalid_csv"},
+		{"too large", func() *http.Response {
+			return upload(t, srv, "/import/goodreads", "file", strings.Repeat("x", importer.MaxUpload+1))
+		}, http.StatusRequestEntityTooLarge, "request_too_large"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := tc.resp()
+			body := decodeError(t, resp)
+			if resp.StatusCode != tc.status || body.Error.Code != tc.code {
+				t.Errorf("status %d %+v, want %d %s", resp.StatusCode, body.Error, tc.status, tc.code)
+			}
+		})
+	}
+}
+
+// Example:
+//
+//	GET /api/v1/export
+//	200 Content-Disposition: attachment; filename="bibliobud-export-2026-12-09.json"
+//	{"format":"bibliobud","version":1,"exported_at":"...","user":{...},
+//	 "shelves":[{"id":1,"name":"Favourites","position":0,"book_count":1}, ...],
+//	 "tags":[...], "library":[{"book":{...},"status":"read",...,"copies":[...],"shelves":[...],"tags":[...]}]}
+func TestExportAPI(t *testing.T) {
+	srv := newServer(t)
+	upload(t, srv, "/import/hardcover", "file", readFile(t, "../importer/hardcover/testdata/hardcover.csv"))
+
+	resp := request(t, srv, "GET", Prefix+"/export", srv.token, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="bibliobud-export-`) {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	var ex exportJSON
+	if err := json.NewDecoder(resp.Body).Decode(&ex); err != nil {
+		t.Fatal(err)
+	}
+	if ex.Format != "bibliobud" || ex.Version != 1 || ex.User.Username == "" || ex.ExportedAt.IsZero() {
+		t.Errorf("header fields = %+v", ex)
+	}
+	if len(ex.Library) != 8 || len(ex.Shelves) != 3 || len(ex.Tags) != 2 {
+		t.Fatalf("%d entries, %d shelves, %d tags; want 8, 3, 2", len(ex.Library), len(ex.Shelves), len(ex.Tags))
+	}
+	first := ex.Library[0] // oldest added: Shared Shelf Story, 2022-11-02
+	if first.Book.Title != "Shared Shelf Story" || len(first.Copies) != 1 || len(first.Shelves) != 2 || len(first.Tags) != 2 {
+		t.Errorf("first = %+v", first)
+	}
+
+	// Empty library: arrays, not null.
+	_, token := authtest.Login(t, srv.db)
+	resp = request(t, srv, "GET", Prefix+"/export", token, "")
+	var raw map[string]json.RawMessage
+	json.NewDecoder(resp.Body).Decode(&raw)
+	for _, k := range []string{"shelves", "tags", "library"} {
+		if string(raw[k]) != "[]" {
+			t.Errorf("%s = %s, want []", k, raw[k])
+		}
+	}
+}
+
+func TestPortabilityNeedsLogin(t *testing.T) {
+	srv := newServer(t)
+	wantUnauthorized(t, request(t, srv, "GET", Prefix+"/export", "", ""))
+	wantUnauthorized(t, request(t, srv, "POST", Prefix+"/import/goodreads", "", ""))
+}

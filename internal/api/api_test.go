@@ -13,6 +13,9 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/importer"
+	"github.com/bibliobud/bibliobud/internal/importer/goodreads"
+	"github.com/bibliobud/bibliobud/internal/importer/hardcover"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -27,8 +30,10 @@ func newServer(t *testing.T) *testServer {
 	t.Helper()
 	db := dbtest.Open(t)
 	booksSvc, ol := bookstest.NewService(t, db)
+	lib := library.New(db)
+	imp := importer.New(booksSvc, lib, goodreads.Source, hardcover.Source)
 	mux := http.NewServeMux()
-	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), authtest.NewService(t, db), booksSvc, library.New(db))
+	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), authtest.NewService(t, db), booksSvc, lib, imp)
 	a.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -78,31 +83,6 @@ func decodeError(t *testing.T, resp *http.Response) errorBody {
 		}
 	}
 	return body
-}
-
-// TestRoutes covers every unimplemented route in docs/design.md: signed
-// in, it answers 501 not_implemented; signed out, 401 unauthorized.
-func TestRoutes(t *testing.T) {
-	routes := []struct{ method, path string }{
-		{"POST", "/import/goodreads"},
-		{"GET", "/export"},
-	}
-
-	srv := newServer(t)
-	for _, rt := range routes {
-		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
-			resp, body := do(t, srv, rt.method, Prefix+rt.path)
-			if resp.StatusCode != http.StatusNotImplemented {
-				t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotImplemented)
-			}
-			if body.Error.Code != "not_implemented" || body.Error.Message == "" {
-				t.Fatalf("error = %+v, want code not_implemented with a message", body.Error)
-			}
-
-			resp = request(t, srv, rt.method, Prefix+rt.path, "", "")
-			wantUnauthorized(t, resp)
-		})
-	}
 }
 
 func wantUnauthorized(t *testing.T, resp *http.Response) {

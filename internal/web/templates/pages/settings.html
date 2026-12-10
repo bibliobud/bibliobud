@@ -18,5 +18,11 @@
     {{template "field" (field "confirm_password" "Confirm new password" "password" "" "new-password" .Data.Errors true)}}
     <div><button type="submit">Change password</button></div>
   </form>
+
+  <h2>Your data</h2>
+  <ul class="data-links">
+    <li><a href="/import">Import</a> a library export from Goodreads or Hardcover.</li>
+    <li><a href="/api/v1/export" download>Export everything</a> as JSON: your library, copies, shelves and tags. Keep it as a backup.</li>
+  </ul>
 </section>
 {{end}}

@@ -100,6 +100,28 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 	if err := p.Validate(); err != nil {
 		return Entry{}, false, err
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Entry{}, false, fmt.Errorf("library: begin update: %w", err)
+	}
+	defer tx.Rollback()
+	created, err := s.ensureEntry(ctx, tx, userID, bookID)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	if err := applyPatch(ctx, tx, userID, bookID, p); err != nil {
+		return Entry{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Entry{}, false, fmt.Errorf("library: commit update: %w", err)
+	}
+	e, err := s.entry(ctx, s.db, userID, bookID)
+	return e, created, err
+}
+
+// applyPatch writes the set fields of p, already validated, to an entry
+// that exists, inside tx.
+func applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int64, p Patch) error {
 	var sets []string
 	var args []any
 	set := func(col string, v any) {
@@ -129,31 +151,17 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 	if p.Notes != nil {
 		set("notes", *p.Notes)
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Entry{}, false, fmt.Errorf("library: begin update: %w", err)
+	if len(sets) == 0 {
+		return nil
 	}
-	defer tx.Rollback()
-	created, err := s.ensureEntry(ctx, tx, userID, bookID)
-	if err != nil {
-		return Entry{}, false, err
+	n := len(args)
+	args = append(args, userID, bookID)
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE user_books SET `+strings.Join(sets, ", ")+
+			` WHERE user_id = $`+strconv.Itoa(n+1)+` AND book_id = $`+strconv.Itoa(n+2), args...); err != nil {
+		return fmt.Errorf("library: update entry: %w", err)
 	}
-	if len(sets) > 0 {
-		n := len(args)
-		args = append(args, userID, bookID)
-		_, err := tx.ExecContext(ctx,
-			`UPDATE user_books SET `+strings.Join(sets, ", ")+
-				` WHERE user_id = $`+strconv.Itoa(n+1)+` AND book_id = $`+strconv.Itoa(n+2), args...)
-		if err != nil {
-			return Entry{}, false, fmt.Errorf("library: update entry: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Entry{}, false, fmt.Errorf("library: commit update: %w", err)
-	}
-	e, err := s.entry(ctx, s.db, userID, bookID)
-	return e, created, err
+	return nil
 }
 
 // Get returns the user's entry for a book with its copies, shelves and
