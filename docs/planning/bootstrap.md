@@ -8,10 +8,10 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 
 | Task | Scope | State |
 |---|---|---|
-| N3 | Request read deadlines, server timeouts | #26 approved, awaiting CI and merge |
-| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | #25 (Docker, docs, migrations) and #28 (panic recovery, CSP) open; #28 merges main in after #26 |
+| N3 | Request read deadlines, server timeouts | Merged (#26) |
+| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | #25 merged (Docker, docs, migrations); #28 (panic recovery, CSP) open |
 | T10 otel | OpenTelemetry tracing and metrics; migrates T5b's counters. Needs approval for the OTel dependency | Pending: scope and dependency approval |
-| Reviewer cleanup | Two PRs after #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
+| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
 
 Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
 are in [`design.md`](../design.md).
@@ -25,7 +25,7 @@ are in [`design.md`](../design.md).
 | 3. Library | Entries, copies, shelves, tags, filters | #12, #17 | Passed |
 | 4. Portability | Goodreads and Hardcover import, JSON export | #24 | Passed |
 | T9a. Config and transport | Settings scheme, `--help`/`--version`, built-in TLS + HSTS, login rate limits, `--trusted-proxies` | #20–#23 | Reviewed |
-| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | in flight | — |
+| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | #25, #28 (open) | — |
 | T10. Telemetry | OpenTelemetry tracing + metrics | pending | — |
 
 Reviewer fixes merged along the way:
