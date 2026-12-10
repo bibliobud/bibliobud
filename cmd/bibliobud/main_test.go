@@ -12,6 +12,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/realip"
 )
@@ -65,7 +66,7 @@ func testHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil)
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil, deadline.Default)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestHandlerSharesOpenLibrary(t *testing.T) {
 	conn := dbtest.Open(t)
 	booksSvc, ol := bookstest.NewService(t, conn)
 	svc := services{auth: authtest.NewService(t, conn), books: booksSvc, lib: library.New(conn)}
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil)
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil, deadline.Default)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestHandlerTrustedProxies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, ps)
+		h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, ps, deadline.Default)
 		if err != nil {
 			t.Fatal(err)
 		}

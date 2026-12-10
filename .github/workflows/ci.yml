@@ -41,6 +41,15 @@ jobs:
             exit 1
           fi
 
+      - name: dockerfile image
+        run: |
+          ci=$(sed -n 's/^ *container: *//p' .github/workflows/ci.yml)
+          df=$(awk '$1 == "FROM" && $NF == "build" { print $(NF-2) }' Dockerfile)
+          if [ "$ci" != "$df" ]; then
+            echo "The Dockerfile build image ($df) differs from the CI container ($ci); use the same image and digest"
+            exit 1
+          fi
+
       - name: gofmt
         run: |
           out=$(gofmt -l .)
@@ -65,3 +74,19 @@ jobs:
         run: |
           apk add --no-cache gcc musl-dev
           go test -race ./...
+
+  docker:
+    name: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: build image
+        run: docker build --build-arg VERSION="ci-${GITHUB_SHA::12}" -t bibliobud:ci .
+
+      - name: smoke test
+        run: sh scripts/container-smoke.sh bibliobud:ci

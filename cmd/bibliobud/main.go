@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"flag"
@@ -20,6 +21,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/importer"
 	"github.com/bibliobud/bibliobud/internal/importer/goodreads"
 	"github.com/bibliobud/bibliobud/internal/importer/hardcover"
@@ -29,6 +31,13 @@ import (
 )
 
 const shutdownTimeout = 10 * time.Second
+
+// Connection limits; see "Timeouts" in docs/design.md.
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 120 * time.Second
+	maxHeaderBytes    = 64 << 10 // the default is 1 MiB
+)
 
 // statsInterval is how often Open Library traffic is logged, when there
 // was any.
@@ -79,11 +88,11 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	return services{auth: authSvc, books: booksSvc, lib: lib, imp: imp}, nil
 }
 
-// newHandler builds the full HTTP handler: routes, CSRF protection, HSTS,
-// request logging, and the client resolved behind trusted proxies. The
-// API owns /api/v1/; the web UI owns everything else, including the HTML
-// 404 for unknown paths.
-func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http.Handler, error) {
+// newHandler builds the full HTTP handler: routes, CSRF protection,
+// request body deadlines, HSTS, request logging, and the client resolved
+// behind trusted proxies. The API owns /api/v1/; the web UI owns
+// everything else, including the HTML 404 for unknown paths.
+func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limits deadline.Policy) (http.Handler, error) {
 	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	ui, err := web.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	if err != nil {
@@ -104,7 +113,7 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return proxies.Middleware(logRequests(logger, hsts(cop.Handler(mux)))), nil
+	return proxies.Middleware(logRequests(logger, hsts(deadline.Middleware(limits, cop.Handler(mux))))), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {
@@ -145,22 +154,12 @@ func run(logger *slog.Logger, cfg config) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(logger, svc, cfg.Proxies)
+	handler, err := newHandler(logger, svc, cfg.Proxies, deadline.Default)
 	if err != nil {
 		return err
 	}
 
-	// No server-wide ReadTimeout or WriteTimeout: they would cut off large
-	// uploads (GoodReads import) and long responses (export). Handlers that
-	// need deadlines set them with http.ResponseController.
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		ErrorLog:          log.New(serverLogWriter{logger}, "", 0),
-		TLSConfig:         tlsConfig,
-	}
+	srv := newServer(logger, cfg.Addr, handler, tlsConfig)
 
 	go logOpenLibraryStats(ctx, logger, svc.books)
 
@@ -197,6 +196,24 @@ func run(logger *slog.Logger, cfg config) error {
 	svc.books.LogStats(logger)
 	logger.Info("stopped")
 	return nil
+}
+
+// newServer returns the HTTP server for handler.
+//
+// No ReadTimeout or WriteTimeout: request bodies and large responses get
+// deadlines from internal/deadline, installed by newHandler, which lets
+// imports and the export have longer ones. WriteTimeout would also count
+// the time a handler works, cutting off a long import.
+func newServer(logger *slog.Logger, addr string, handler http.Handler, tlsConfig *tls.Config) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+		ErrorLog:          log.New(serverLogWriter{logger}, "", 0),
+		TLSConfig:         tlsConfig,
+	}
 }
 
 // logOpenLibraryStats logs Open Library traffic every statsInterval until
