@@ -1,0 +1,28 @@
+# Only the Go sources reach the build. Keep secrets, databases and local
+# state out of the build context.
+.git
+.github
+.claude
+.vscode
+.idea
+docs
+scripts
+data
+*.md
+
+# Databases, keys and build output, wherever they are
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/.env
+**/.env.*
+**/*.exe
+**/*.test
+**/*.out
+/bibliobud
+Dockerfile
+.dockerignore
