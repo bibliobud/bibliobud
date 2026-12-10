@@ -9,6 +9,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/deadline"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // maxJSONBody bounds JSON request bodies.
@@ -85,6 +86,17 @@ func newList[T any](items []T, next string) list[T] {
 	return l
 }
 
+// orNull returns nil for the zero value, else a pointer to v: for JSON
+// fields that are null when unknown, such as a book's isbn13 or an
+// entry's rating.
+func orNull[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
+}
+
 func (a *API) writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -149,13 +161,11 @@ func (a *API) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {
 	a.writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request rejected")
 }
 
-// pathID parses the positive integer path value name, written in canonical
-// form (no sign, no leading zeros). On failure it writes a 400 invalid_id
-// response and returns false.
+// pathID parses the id in path value name (see routing.ParseID). On
+// failure it writes a 400 invalid_id response and returns false.
 func (a *API) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
-	raw := r.PathValue(name)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+	id, ok := routing.ParseID(r.PathValue(name))
+	if !ok {
 		a.writeError(w, http.StatusBadRequest, "invalid_id", name+" must be a positive integer")
 		return 0, false
 	}

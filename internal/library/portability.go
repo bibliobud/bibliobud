@@ -26,17 +26,22 @@ type ImportEntry struct {
 	Copy *CopyInput
 }
 
-// Import applies in to the user's entry for a book in one transaction,
-// creating the entry first if needed (the anchor rule). It reports
-// whether it created the entry. It returns a *ValidationError for a bad
-// value (field "shelves" or "tags" for a bad name) and ErrBookNotFound.
-func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEntry) (bool, error) {
+// Validate returns the *ValidationError Import would return for in (field
+// "shelves" or "tags" for a bad name), or nil. Call it before storing
+// anything the entry depends on, such as a new book.
+func (in ImportEntry) Validate() error {
+	_, _, err := in.normalize()
+	return err
+}
+
+// normalize validates in and returns its shelf and tag names, normalized.
+func (in ImportEntry) normalize() (shelves, tags []string, err error) {
 	if err := in.Patch.Validate(); err != nil {
-		return false, err
+		return nil, nil, err
 	}
 	if in.Copy != nil {
 		if err := in.Copy.Validate(); err != nil {
-			return false, err
+			return nil, nil, err
 		}
 	}
 	names := func(field string, raw []string) ([]string, error) {
@@ -54,11 +59,21 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 		}
 		return out, nil
 	}
-	shelfNames, err := names("shelves", in.Shelves)
-	if err != nil {
-		return false, err
+	if shelves, err = names("shelves", in.Shelves); err != nil {
+		return nil, nil, err
 	}
-	tagNames, err := names("tags", in.Tags)
+	if tags, err = names("tags", in.Tags); err != nil {
+		return nil, nil, err
+	}
+	return shelves, tags, nil
+}
+
+// Import applies in to the user's entry for a book in one transaction,
+// creating the entry first if needed (the anchor rule). It reports
+// whether it created the entry. It returns ErrBookNotFound, or the
+// *ValidationError of in.Validate.
+func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEntry) (bool, error) {
+	shelfNames, tagNames, err := in.normalize()
 	if err != nil {
 		return false, err
 	}

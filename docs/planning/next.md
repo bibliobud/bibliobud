@@ -10,7 +10,7 @@ and everything is open to argument.
 
 Phase 2 starts when:
 
-- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is done: N3, T9, T10, the reviewer cleanup and the milestone 5 smoke test.
+- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is done: N3, T9, the reviewer cleanup and the milestone 5 smoke test.
 - The reviewer's pass on them is clean.
 - Milestone 5 is smoke-tested: build the container, then sign up, add a
   book, import and export.
@@ -25,9 +25,11 @@ task, L needs several tasks.
 | Item | Size | Notes |
 |---|---|---|
 | "Add a user" form + `POST /api/v1/users` when signups are closed | S | T9 left it out; with signups closed, the owner can't add users |
-| N4: orphan book on rejected import row | S | |
-| N5: dedupe web/API import handlers | S | Part of the reviewer cleanup (below) |
-| Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move; done, #29). Low: H3 `readEntryForm` (done, #29); H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |
+| ~~N4: orphan book on rejected import row~~ | S | **Done** (#30): `library.ImportEntry.Validate` runs before the book is stored |
+| ~~N5: dedupe web/API import handlers~~ | S | **Done** (#30): `importer.Service.ImportUpload` |
+| ~~Readability pass (reviewer, 892fbf0)~~ | M | **Done.** Medium: H1 merge the twin `api/shelves.go`/`api/tags.go` (#30, `api/collections.go`); H2 split `web/library.go` into library, bookpage and copies (#29). Low: H3 `readEntryForm` (#29); H4 one positive-ID parser (#30, `routing.ParseID`); H5 drop `optString`/`optInt` for `orNull` (#30) |
+| N2: per-login rate-limit table fails open (low, unowned) | S | When the table is full (10k keys) it stops tracking new logins, so an attacker with many addresses can fill it with junk logins and switch off the per-login limit for accounts not yet tracked; bcrypt still caps guess speed. Suggested fix: per-login buckets with LRU eviction |
+| Pre-#24 dev databases (low, unowned) | S | Databases created before #24 keep the old `books.source` CHECK, so Hardcover imports on them fail with a 500 until the DB is recreated. Fix: one line in CONTRIBUTING.md or the release notes |
 | Open Library "busy" message on rate limit | S | |
 | Session expiry visible to bearer clients | S | E.g. an `expires_at` refresh on `/me` |
 | `cmd/bibliobud` `run` tests | S | |
@@ -37,6 +39,7 @@ task, L needs several tasks.
 |---|---|---|
 | Backup/restore command (`bibliobud backup`, restore from JSON export) | M | Export exists; restore doesn't |
 | Release workflow: tagged image build | S–M | GitHub-owned SHA-pinned actions only; registry choice |
+| T10 OpenTelemetry tracing + metrics | M | New dependency, needs approval. Export settings follow the #20 scheme. Migrates T5b's counters |
 
 ### C. Product
 | Item | Size | Notes |
@@ -64,7 +67,7 @@ task, L needs several tasks.
 
 ## Proposed order (draft)
 
-1. Close out phase 1 (see bootstrap.md › Remaining work): N3, T9, T10, the reviewer cleanup.
+1. Close out phase 1 (see bootstrap.md › Remaining work): N3, T9, the reviewer cleanup.
 2. Tag v1.
 3. Theme A leftovers in one or two small PRs.
 4. Then the theme the maintainer picks in question 2.

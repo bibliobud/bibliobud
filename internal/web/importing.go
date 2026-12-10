@@ -1,13 +1,10 @@
 package web
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
-	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/importer"
 )
 
@@ -18,6 +15,7 @@ type importData struct {
 	Error   string // why the upload failed, or ""
 	Result  *importer.Result
 	Label   string // the imported source's label, with Result
+	Partial bool   // the import stopped part-way; Error says why
 }
 
 // importPage serves GET /import: the upload form.
@@ -42,49 +40,46 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 		data.Error = msg
 		s.render(w, r, status, "import", data)
 	}
-	tooLarge := fmt.Sprintf("The file is too large: the limit is %d MiB.", importer.MaxUpload>>20)
-	const tooSlow = "The upload took too long. Try again on a faster connection."
-
-	deadline.Upload(w, r)
-	r.Body = http.MaxBytesReader(w, r.Body, importer.MaxUpload)
-	var maxErr *http.MaxBytesError
-	up, err := importer.ReadUpload(r, "file")
-	if deadline.Expired(err) {
-		fail(http.StatusRequestTimeout, tooSlow)
-		return
+	up := s.imp.ImportUpload(w, r, u.ID, func(fields map[string]string) (importer.Source, bool) {
+		data.Source = fields["source"]
+		return s.imp.Source(data.Source)
+	})
+	// An import stopped part-way keeps the rows it applied: show them with
+	// the error.
+	const savedNote = " The rows counted above are saved; importing the file again is safe."
+	partial := up.Outcome != importer.Imported && up.Result.Applied() > 0
+	if partial {
+		data.Result, data.Label, data.Partial = &up.Result, up.Source.Label, true
 	}
-	if errors.As(err, &maxErr) {
-		fail(http.StatusRequestEntityTooLarge, tooLarge)
-		return
-	}
-	if err != nil {
-		fail(http.StatusBadRequest, "Choose an export file to upload.")
-		return
-	}
-	data.Source = up.Fields["source"]
-	src, ok := s.imp.Source(data.Source)
-	if !ok {
-		fail(http.StatusUnprocessableEntity, "Choose where the file comes from.")
-		return
-	}
-	res, err := s.imp.Import(r.Context(), u.ID, src.Name, up.File)
-	var format *importer.FormatError
-	switch {
-	case errors.Is(err, context.Canceled):
+	switch up.Outcome {
+	case importer.UploadCanceled:
 		return // the browser went away; rows applied so far stay
-	case deadline.Expired(err):
-		fail(http.StatusRequestTimeout, tooSlow)
-		return
-	case errors.As(err, &maxErr):
-		fail(http.StatusRequestEntityTooLarge, tooLarge)
-		return
-	case errors.As(err, &format):
-		fail(http.StatusUnprocessableEntity, "Can't import this file from "+src.Label+": "+format.Message)
-		return
-	case err != nil:
-		s.serverError(w, r, err)
-		return
+	case importer.UploadTimedOut:
+		msg := "The upload took too long. Try again on a faster connection."
+		if partial {
+			msg += savedNote
+		}
+		fail(http.StatusRequestTimeout, msg)
+	case importer.UploadTooLarge:
+		fail(http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("The file is too large: the limit is %d MiB.", importer.MaxUpload>>20))
+	case importer.UploadUnreadable:
+		fail(http.StatusBadRequest, "Choose an export file to upload.")
+	case importer.UploadNoSource:
+		fail(http.StatusUnprocessableEntity, "Choose where the file comes from.")
+	case importer.UploadBadFile:
+		fail(http.StatusUnprocessableEntity, "Can't import this file from "+up.Source.Label+": "+up.Err.Error())
+	case importer.UploadFailed:
+		if !partial {
+			s.serverError(w, r, up.Err)
+			return
+		}
+		s.log.Error("import stopped part-way", "rows_applied", up.Result.Applied(), "err", up.Err)
+		fail(http.StatusInternalServerError, "Something went wrong on our side part-way through the import."+savedNote)
+	case importer.Imported:
+		data.Result, data.Label = &up.Result, up.Source.Label
+		s.render(w, r, http.StatusOK, "import", data)
+	default:
+		s.serverError(w, r, fmt.Errorf("import upload: unexpected outcome %d", up.Outcome))
 	}
-	data.Result, data.Label = &res, src.Label
-	s.render(w, r, http.StatusOK, "import", data)
 }

@@ -149,8 +149,8 @@ func (s *Service) Source(name string) (Source, bool) {
 // library. It returns ErrUnknownSource, a *FormatError for a file it
 // can't read, or a database or context error. Problems with single rows
 // are reported in the Result, not as an error. Each row is committed on
-// its own, so after a context error the Result counts the rows applied
-// before it.
+// its own, so after a database or context error the Result still counts
+// the rows applied before it, which stay in the library.
 func (s *Service) Import(ctx context.Context, userID int64, source string, r io.Reader) (Result, error) {
 	src, ok := s.Source(source)
 	if !ok {
@@ -166,7 +166,7 @@ func (s *Service) Import(ctx context.Context, userID int64, source string, r io.
 	}
 	for _, rec := range recs {
 		if err := ctx.Err(); err != nil {
-			return res, err // rows so far are committed; say how many
+			return res.sorted(), err // rows so far are committed; say how many
 		}
 		if rec.Skip != "" {
 			res.Skipped++
@@ -179,15 +179,23 @@ func (s *Service) Import(ctx context.Context, userID int64, source string, r io.
 			res.Failed++
 			res.addError(rec.Row, rowErr.msg)
 		case err != nil:
-			return Result{}, err
+			return res.sorted(), err // as above: earlier rows stay
 		case created:
 			res.Created++
 		default:
 			res.Updated++
 		}
 	}
-	sortErrors(res.Errors)
-	return res, nil
+	return res.sorted(), nil
+}
+
+// Applied is how many rows the import committed to the library.
+func (r Result) Applied() int { return r.Created + r.Updated }
+
+// sorted orders r's errors by row, keeping each row's in the order found.
+func (r Result) sorted() Result {
+	slices.SortStableFunc(r.Errors, func(a, b RowError) int { return cmp.Compare(a.Row, b.Row) })
+	return r
 }
 
 // rowError fails one row without stopping the import.
@@ -198,11 +206,32 @@ func (e rowError) Error() string { return e.msg }
 // apply imports one record. Errors that concern only this row come back
 // as rowError; anything else stops the import.
 func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, res *Result) (bool, error) {
+	// Check the entry before the book: a row the library would reject
+	// must not leave a new book behind.
+	in := entryFor(rec)
+	if err := in.Validate(); err != nil {
+		return false, libraryRowError(err)
+	}
 	b, err := s.findOrAddBook(ctx, src, rec, res)
 	if err != nil {
 		return false, err
 	}
+	created, err := s.lib.Import(ctx, userID, b.ID, in)
+	return created, libraryRowError(err)
+}
 
+// libraryRowError turns a *library.ValidationError into a rowError and
+// returns any other error as it is.
+func libraryRowError(err error) error {
+	var ve *library.ValidationError
+	if errors.As(err, &ve) {
+		return rowError{ve.Field + ": " + ve.Message}
+	}
+	return err
+}
+
+// entryFor is what the import records in the library for rec.
+func entryFor(rec Record) library.ImportEntry {
 	var in library.ImportEntry
 	if rec.Status != library.StatusNone {
 		in.Patch.Status = &rec.Status
@@ -231,13 +260,7 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	if rec.Owned {
 		in.Copy = &library.CopyInput{Format: rec.Format}
 	}
-
-	created, err := s.lib.Import(ctx, userID, b.ID, in)
-	var ve *library.ValidationError
-	if errors.As(err, &ve) {
-		return false, rowError{ve.Field + ": " + ve.Message}
-	}
-	return created, err
+	return in
 }
 
 // findOrAddBook matches the record to a stored book by ISBN-13, then
@@ -320,9 +343,4 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return strings.TrimSpace(string([]rune(s)[:n]))
-}
-
-// sortErrors orders errors by row, keeping each row's in the order found.
-func sortErrors(errs []RowError) {
-	slices.SortStableFunc(errs, func(a, b RowError) int { return cmp.Compare(a.Row, b.Row) })
 }

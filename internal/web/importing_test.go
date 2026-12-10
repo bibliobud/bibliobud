@@ -88,3 +88,28 @@ func TestImportUpload(t *testing.T) {
 		}
 	}
 }
+
+// An import a database error stops part-way shows the rows it saved.
+func TestImportUploadPartial(t *testing.T) {
+	e := newTestEnv(t)
+	csv, err := os.ReadFile("../importer/hardcover/testdata/hardcover.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rows 2 and 3 import; the third book's insert fails.
+	if _, err := e.db.ExecContext(t.Context(), `CREATE TRIGGER boom BEFORE INSERT ON books
+		WHEN NEW.title = 'The Clockmaker''s Map' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.postImport(t, "hardcover", "file", string(csv))
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d: %s", rec.Code, body)
+	}
+	for _, want := range []string{"Partly imported from Hardcover", "<dt>Added to your library</dt><dd>2</dd>",
+		"importing the file again is safe"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}

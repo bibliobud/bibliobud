@@ -15,6 +15,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // entryForm holds the values of the entry form, to show them again with
@@ -100,12 +101,11 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 	}
 }
 
-// pathID parses the positive integer path value name in canonical form.
-// On failure it writes the 404 page and returns false.
+// pathID parses the id in path value name (see routing.ParseID). On
+// failure it writes the 404 page and returns false.
 func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
-	raw := r.PathValue(name)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+	id, ok := routing.ParseID(r.PathValue(name))
+	if !ok {
 		s.notFound(w, r)
 		return 0, false
 	}

@@ -29,8 +29,8 @@ type bookJSON struct {
 
 func newBookJSON(b books.Book) bookJSON {
 	j := bookJSON{
-		ID: &b.ID, ISBN13: optString(b.ISBN13), Title: b.Title, Authors: b.Authors,
-		Publisher: b.Publisher, PublishedYear: optInt(b.PublishedYear), PageCount: optInt(b.PageCount),
+		ID: &b.ID, ISBN13: orNull(b.ISBN13), Title: b.Title, Authors: b.Authors,
+		Publisher: b.Publisher, PublishedYear: orNull(b.PublishedYear), PageCount: orNull(b.PageCount),
 		CoverURL: b.CoverURL, Source: b.Source, CreatedAt: &b.CreatedAt,
 	}
 	if j.Authors == nil {
@@ -41,27 +41,13 @@ func newBookJSON(b books.Book) bookJSON {
 
 func newResultJSON(r books.Result) bookJSON {
 	j := bookJSON{
-		ISBN13: optString(r.ISBN13), Title: r.Title, Authors: r.Authors, Publisher: r.Publisher,
-		PublishedYear: optInt(r.PublishedYear), CoverURL: r.CoverURL, Source: books.SourceOpenLibrary,
+		ISBN13: orNull(r.ISBN13), Title: r.Title, Authors: r.Authors, Publisher: r.Publisher,
+		PublishedYear: orNull(r.PublishedYear), CoverURL: r.CoverURL, Source: books.SourceOpenLibrary,
 	}
 	if j.Authors == nil {
 		j.Authors = []string{}
 	}
 	return j
-}
-
-func optString(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func optInt(n int) *int {
-	if n == 0 {
-		return nil
-	}
-	return &n
 }
 
 // lookupISBN handles GET /books/isbn/{isbn}: the stored book, or else
