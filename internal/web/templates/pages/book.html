@@ -32,6 +32,7 @@
 
   {{- if .Data.InLibrary}}
   {{template "entry" .}}
+  {{template "shelves-tags" .}}
   {{template "copies" .}}
   <section class="card danger-zone">
     <h2>Remove from library</h2>
@@ -99,6 +100,41 @@
     <div class="field-wide"><button type="submit">Save</button></div>
   </form>
 </section>
+{{- end}}
+
+{{/* Shelf and tag toggles and the "new shelf"/"new tag" boxes. HTMX swaps it after an edit. */}}
+{{define "shelves-tags"}}
+{{- $d := .Data}}{{$id := $d.Book.ID}}
+<section id="shelves-tags" class="card">
+  <h2>Shelves and tags</h2>
+  {{- template "collection-toggles" (toggleSet $id "shelves" "Shelves" "shelf" $d.ShelfToggles $d.NewShelf $d.ShelfError)}}
+  {{- template "collection-toggles" (toggleSet $id "tags" "Tags" "tag" $d.TagToggles $d.NewTag $d.TagError)}}
+</section>
+{{- end}}
+
+{{/* One group of toggles. Its data is a toggleSet (internal/web/shelves.go). */}}
+{{define "collection-toggles"}}
+<div class="collection-toggles">
+  <fieldset class="status-buttons">
+    <legend>{{.Legend}}</legend>
+    {{- range .Toggles}}
+    <form method="post" action="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}"
+          hx-post="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}" hx-target="#shelves-tags" hx-swap="outerHTML">
+      <button type="submit" name="on" value="{{if .On}}0{{else}}1{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Name}}</button>
+    </form>
+    {{- else}}
+    <p class="field-hint">None yet.</p>
+    {{- end}}
+  </fieldset>
+  <form method="post" action="/books/{{.BookID}}/{{.Path}}" class="inline-form"
+        hx-post="/books/{{.BookID}}/{{.Path}}" hx-target="#shelves-tags" hx-swap="outerHTML">
+    <label for="new-{{.Singular}}" class="visually-hidden">New {{.Singular}}</label>
+    <input id="new-{{.Singular}}" name="name" type="text" maxlength="100" required placeholder="New {{.Singular}}" value="{{.NewName}}"
+      {{- with .Error}} aria-invalid="true" aria-describedby="new-{{$.Singular}}-error"{{end}}>
+    <button type="submit" class="button-secondary">Add</button>
+  </form>
+  {{- with .Error}}<p class="field-error" id="new-{{$.Singular}}-error">{{.}}</p>{{end}}
+</div>
 {{- end}}
 
 {{/* The copies list and the "add a copy" form. HTMX swaps it after an edit. */}}

@@ -103,6 +103,14 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 		a.writeError(w, http.StatusNotFound, "not_in_library", "this book is not in your library")
 	case errors.Is(err, library.ErrCopyNotFound):
 		a.writeError(w, http.StatusNotFound, "copy_not_found", "you have no copy with this id")
+	case errors.Is(err, library.ErrShelfNotFound):
+		a.writeError(w, http.StatusNotFound, "shelf_not_found", "you have no shelf with this id")
+	case errors.Is(err, library.ErrTagNotFound):
+		a.writeError(w, http.StatusNotFound, "tag_not_found", "you have no tag with this id")
+	case errors.Is(err, library.ErrShelfExists):
+		a.writeError(w, http.StatusConflict, "shelf_exists", "you already have a shelf with this name (ignoring case)")
+	case errors.Is(err, library.ErrTagExists):
+		a.writeError(w, http.StatusConflict, "tag_exists", "you already have a tag with this name (ignoring case)")
 	case errors.Is(err, library.ErrInvalidCursor):
 		a.writeError(w, http.StatusBadRequest, "invalid_cursor", "cursor must be a next_cursor value from a previous page")
 	default:
@@ -118,17 +126,31 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 //	{"items": [{"book": {...}, "status": "reading", ...}], "next_cursor": "MjAy..."}
 //
 // Entries come newest first. status is wanted, reading, read, dnf, or
-// none for entries without a status. limit is 1 to 200 (default 50).
-// Pass next_cursor back as cursor for the next page; it is null on the
-// last page.
+// none for entries without a status. shelf and tag are ids of your shelf
+// and tag; filters combine (AND). limit is 1 to 200 (default 50). Pass
+// next_cursor back as cursor for the next page, with the same filters; it
+// is null on the last page.
+//
+//	GET /api/v1/library?shelf=3&tag=5&status=read
 func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	q := r.URL.Query()
-	if q.Has("shelf") || q.Has("tag") {
-		a.writeError(w, http.StatusNotImplemented, "not_implemented", "filtering by shelf or tag is not implemented yet")
-		return
-	}
 	opts := library.ListOptions{Status: q.Get("status"), Cursor: q.Get("cursor")}
+	for _, f := range []struct {
+		name string
+		dst  *int64
+	}{{"shelf", &opts.Shelf}, {"tag", &opts.Tag}} {
+		if !q.Has(f.name) {
+			continue
+		}
+		raw := q.Get(f.name)
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+			a.writeError(w, http.StatusBadRequest, "invalid_"+f.name, f.name+" must be a positive integer id")
+			return
+		}
+		*f.dst = id
+	}
 	// "status=" with no value is a mistake, not "all".
 	if q.Has("status") && opts.Status == "" {
 		a.writeError(w, http.StatusBadRequest, "invalid_status", "status must be wanted, reading, read, dnf or none")

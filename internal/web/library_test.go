@@ -20,7 +20,10 @@ func sampleLibrary() libraryData {
 			Book:   library.Book{ID: 1, Title: "Dune", Authors: []string{"Frank Herbert"}, CoverURL: "https://covers.example/1.jpg"},
 			Status: library.StatusRead, Rating: 4, CopyCount: 1,
 		}},
-		Older: "/library?cursor=x",
+		Filter:  libraryFilter{Status: "read", Shelf: 2, Tag: 3},
+		Shelves: []collectionItem{{ID: 2, Name: "SF"}},
+		Tags:    []collectionItem{{ID: 3, Name: "fav"}},
+		Older:   "/library?cursor=x",
 	}
 }
 
@@ -38,6 +41,8 @@ func sampleBook() bookData {
 		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
 		EntryForm: entryForm{Rating: "3"}, EntryErrors: errs,
 		CopyViews: []copyView{cv}, NewCopy: newCopyView(0, copyForm{}),
+		ShelfToggles: []collectionToggle{{ID: 2, Name: "SF", On: true}, {ID: 3, Name: "Later"}},
+		NewShelf:     "x", ShelfError: "bad", NewTag: "y", TagError: "bad",
 	}
 }
 

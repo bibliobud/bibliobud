@@ -237,8 +237,6 @@ func TestListLibrary(t *testing.T) {
 	} {
 		wantError(t, request(t, srv, "GET", Prefix+"/library?"+tc.query, srv.token, ""), 400, tc.code)
 	}
-	wantError(t, request(t, srv, "GET", Prefix+"/library?shelf=1", srv.token, ""), 501, "not_implemented")
-	wantError(t, request(t, srv, "GET", Prefix+"/library?tag=1", srv.token, ""), 501, "not_implemented")
 }
 
 func TestLibraryRoutesNeedSignIn(t *testing.T) {

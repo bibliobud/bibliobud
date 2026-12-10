@@ -10,6 +10,38 @@
       {{- end}}
     </ul>
   </nav>
+  {{- $f := .Data.Filter}}
+  {{- if or .Data.Shelves .Data.Tags}}
+  <form method="get" action="/library" class="filter-form">
+    {{- with $f.Status}}<input type="hidden" name="status" value="{{.}}">{{end}}
+    {{- with .Data.Shelves}}
+    <div class="field">
+      <label for="filter-shelf">Shelf</label>
+      <select id="filter-shelf" name="shelf">
+        <option value="">Any shelf</option>
+        {{- range .}}
+        <option value="{{.ID}}"{{if eq .ID $f.Shelf}} selected{{end}}>{{.Name}}</option>
+        {{- end}}
+      </select>
+    </div>
+    {{- end}}
+    {{- with .Data.Tags}}
+    <div class="field">
+      <label for="filter-tag">Tag</label>
+      <select id="filter-tag" name="tag">
+        <option value="">Any tag</option>
+        {{- range .}}
+        <option value="{{.ID}}"{{if eq .ID $f.Tag}} selected{{end}}>{{.Name}}</option>
+        {{- end}}
+      </select>
+    </div>
+    {{- end}}
+    <div class="filter-actions">
+      <button type="submit" class="button-secondary">Filter</button>
+      {{- if or $f.Shelf $f.Tag}}<a href="{{$f.ClearHref}}">Clear</a>{{end}}
+    </div>
+  </form>
+  {{- end}}
 
   {{- if .Data.Items}}
   <ul class="library-list">

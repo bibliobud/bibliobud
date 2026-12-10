@@ -25,6 +25,7 @@ var fieldLabels = map[string]string{
 	"notes":       "Notes",
 	"format":      "Format",
 	"condition":   "Condition",
+	"name":        "Name", // shelves and tags
 }
 
 // fieldSentence turns a validation message, written without the field

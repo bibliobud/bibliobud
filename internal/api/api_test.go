@@ -84,20 +84,6 @@ func decodeError(t *testing.T, resp *http.Response) errorBody {
 // in, it answers 501 not_implemented; signed out, 401 unauthorized.
 func TestRoutes(t *testing.T) {
 	routes := []struct{ method, path string }{
-		{"GET", "/shelves"},
-		{"POST", "/shelves"},
-		{"PATCH", "/shelves/1"},
-		{"DELETE", "/shelves/1"},
-		{"PUT", "/shelves/1/books/2"},
-		{"DELETE", "/shelves/1/books/2"},
-
-		{"GET", "/tags"},
-		{"POST", "/tags"},
-		{"PATCH", "/tags/1"},
-		{"DELETE", "/tags/1"},
-		{"PUT", "/library/1/tags/2"},
-		{"DELETE", "/library/1/tags/2"},
-
 		{"POST", "/import/goodreads"},
 		{"GET", "/export"},
 	}
