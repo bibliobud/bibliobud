@@ -268,6 +268,27 @@ func TestGetOutcomes(t *testing.T) {
 	}
 }
 
+func TestNewInterval(t *testing.T) {
+	tests := []struct {
+		name string
+		opts Options
+		want time.Duration
+	}{
+		{"anonymous", Options{}, anonymousInterval},
+		{"contact", Options{Contact: "admin@example.org"}, identifiedInterval},
+		{"explicit wins", Options{Contact: "admin@example.org", RequestInterval: time.Millisecond}, time.Millisecond},
+	}
+	for _, tt := range tests {
+		s, err := New(nil, tt.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.ol.state.limiter.interval; got != tt.want {
+			t.Errorf("%s: interval = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestTooManyRequestsZeroRetryAfter(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "0")

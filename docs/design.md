@@ -254,8 +254,9 @@ Every request goes through `openLibrary.get`:
     whoever runs the server.
   - A request waits at most 2 s for its turn. Past that it fails at once
     as unavailable.
-  - The web UI and the API share one limiter: state is per Open Library
-    URL, per process.
+  - The limiter, negative cache and metrics belong to a `books.Service`.
+    `main` builds one per process and hands it to both the web UI and the
+    API, so they share one budget.
 - **Backoff.**
   - A 429 stops all requests for its `Retry-After`: seconds or an
     HTTP-date, 60 s if missing or zero, capped at 10 min.
@@ -275,9 +276,8 @@ Every request goes through `openLibrary.get`:
       `rate_limited` or `cached_not_found`;
     - upstream latency, as a count, total, max and buckets from 100 ms to 5 s;
     - time spent waiting in the limiter.
-  - They are published as the `expvar` `openlibrary` but not served: there's
-    no `/debug/vars`, since it would leak `cmdline` and memstats, and there's
-    no admin role.
+  - They stay in memory (`Service.OpenLibraryStats`) and aren't served:
+    there's no admin role. No `expvar` until T10 adds an exporter.
   - The server logs a summary every 15 min when there was traffic, and at
     shutdown.
   - OpenTelemetry tracing and metrics: T10 `otel`.

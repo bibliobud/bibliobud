@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -129,11 +132,50 @@ func TestHandlerCrossOrigin(t *testing.T) {
 
 func testHandler(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), dbtest.Open(t), config{Signup: "closed"})
+	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// TestHandlerSharesOpenLibrary checks that the web UI and the API use one
+// books.Service, so Open Library's limit covers the whole process: a 429
+// seen by a web search stops the API from asking too.
+func TestHandlerSharesOpenLibrary(t *testing.T) {
+	conn := dbtest.Open(t)
+	booksSvc, ol := bookstest.NewService(t, conn)
+	svc := services{auth: authtest.NewService(t, conn), books: booksSvc, lib: library.New(conn)}
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token := authtest.Login(t, conn)
+	ol.FailWithRetryAfter(http.StatusTooManyRequests, "60")
+
+	req := httptest.NewRequest("GET", "/search?q=fox&source=openlibrary", nil)
+	authtest.AddCookie(req, token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || ol.Requests.Load() != 1 {
+		t.Fatalf("web search: status %d, %d upstream requests; want 200, 1", rec.Code, ol.Requests.Load())
+	}
+
+	ol.FailWith(0)
+	req = httptest.NewRequest("GET", "/api/v1/books/search?q=fox&source=openlibrary", nil)
+	authtest.Authorize(req, token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("API search during the web's backoff: status %d, want 502", rec.Code)
+	}
+	if n := ol.Requests.Load(); n != 1 {
+		t.Errorf("upstream requests = %d; the API ignored the web's backoff", n)
+	}
 }
 
 // TestHandlerRouting checks that the web UI and the API share the mux

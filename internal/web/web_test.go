@@ -17,6 +17,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 type testEnv struct {
@@ -39,7 +40,7 @@ func newTestEnv(t *testing.T) *testEnv {
 func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
 	t.Helper()
 	booksSvc, ol := bookstest.NewService(t, db)
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), db, svc, booksSvc, templateFS, staticFS)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, booksSvc, library.New(db), templateFS, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

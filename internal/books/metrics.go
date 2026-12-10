@@ -2,7 +2,6 @@ package books
 
 import (
 	"errors"
-	"expvar"
 	"log/slog"
 	"maps"
 	"slices"
@@ -162,63 +161,32 @@ func (s Snapshot) total() int64 {
 	return n
 }
 
-// OpenLibraryStats returns the counters of the Open Library client this
-// Service uses. Services with the same Open Library URL share a client.
+// OpenLibraryStats returns this Service's Open Library counters.
 func (s *Service) OpenLibraryStats() Snapshot { return s.ol.state.metrics.snapshot() }
 
-// LogStats logs one summary line for each Open Library client that made
+// LogStats logs one summary line of Open Library traffic, if there were
 // requests since the last call. The counts are totals since start.
-func LogStats(logger *slog.Logger) {
-	registryMu.Lock()
-	bases := slices.Sorted(maps.Keys(registry))
-	states := make([]*olState, len(bases))
-	for i, b := range bases {
-		states[i] = registry[b]
+func (s *Service) LogStats(logger *slog.Logger) {
+	m := s.ol.state.metrics
+	snap := m.snapshot()
+	total := snap.total()
+	m.mu.Lock()
+	changed := total != m.logged
+	m.logged = total
+	m.mu.Unlock()
+	if !changed {
+		return
 	}
-	registryMu.Unlock()
-
-	for i, st := range states {
-		snap := st.metrics.snapshot()
-		total := snap.total()
-		st.metrics.mu.Lock()
-		changed := total != st.metrics.logged
-		st.metrics.logged = total
-		st.metrics.mu.Unlock()
-		if !changed {
-			continue
-		}
-		attrs := []any{"base", bases[i], "total", total}
-		for _, k := range slices.Sorted(maps.Keys(snap.Requests)) {
-			attrs = append(attrs, k, snap.Requests[k])
-		}
-		for _, ep := range slices.Sorted(maps.Keys(snap.Latency)) {
-			d := snap.Latency[ep]
-			attrs = append(attrs,
-				ep+".latency_avg_ms", int64(d.TotalMS/float64(max(d.Count, 1))),
-				ep+".latency_max_ms", int64(d.MaxMS))
-		}
-		attrs = append(attrs, "limiter_wait_max_ms", int64(snap.LimiterWait.MaxMS))
-		logger.Info("open library traffic since start", attrs...)
+	attrs := []any{"base", s.ol.base, "total", total}
+	for _, k := range slices.Sorted(maps.Keys(snap.Requests)) {
+		attrs = append(attrs, k, snap.Requests[k])
 	}
-}
-
-var publishOnce sync.Once
-
-// publishExpvar exposes every client's Snapshot as the expvar
-// "openlibrary", keyed by base URL. The server doesn't serve /debug/vars;
-// this keeps the values ready for an exporter. Importing expvar registers
-// /debug/vars (with cmdline and memstats) on http.DefaultServeMux, so the
-// server must never serve DefaultServeMux.
-func publishExpvar() {
-	publishOnce.Do(func() {
-		expvar.Publish("openlibrary", expvar.Func(func() any {
-			registryMu.Lock()
-			defer registryMu.Unlock()
-			out := make(map[string]Snapshot, len(registry))
-			for base, st := range registry {
-				out[base] = st.metrics.snapshot()
-			}
-			return out
-		}))
-	})
+	for _, ep := range slices.Sorted(maps.Keys(snap.Latency)) {
+		d := snap.Latency[ep]
+		attrs = append(attrs,
+			ep+".latency_avg_ms", int64(d.TotalMS/float64(max(d.Count, 1))),
+			ep+".latency_max_ms", int64(d.MaxMS))
+	}
+	attrs = append(attrs, "limiter_wait_max_ms", int64(snap.LimiterWait.MaxMS))
+	logger.Info("open library traffic since start", attrs...)
 }

@@ -6,7 +6,6 @@
 package web
 
 import (
-	"database/sql"
 	"embed"
 	"html/template"
 	"io/fs"
@@ -38,18 +37,18 @@ type Web struct {
 
 // New loads the static files and parses every template. It fails if any
 // template does not parse, so a broken template stops the server at
-// startup instead of on the first request. Data is stored in db (which must
-// already be migrated), and users sign in with authSvc.
-func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) (*Web, error) {
-	return newWeb(logger, db, authSvc, books.New(db, books.Options{}), templateFS, staticFS)
+// startup instead of on the first request. The handlers serve the given
+// services, which the caller builds once and shares with the API.
+func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service) (*Web, error) {
+	return newWeb(logger, authSvc, booksSvc, libSvc, templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, db *sql.DB, authSvc *auth.Service, booksSvc *books.Service, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, auth: authSvc, books: booksSvc, lib: library.New(db), static: sf}
+	s := &Web{log: logger, auth: authSvc, books: booksSvc, lib: libSvc, static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
