@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
@@ -75,12 +76,22 @@ func (a *API) updateTag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req tagRequest
+	// Like PATCH /shelves/{id}: a null name is a type error, not "".
+	var req struct {
+		Name json.RawMessage `json:"name"`
+	}
 	if !a.decodeJSON(w, r, &req) {
 		return
 	}
+	var name string
+	if req.Name != nil {
+		if err := decodeField(req.Name, &name); err != nil {
+			a.writeError(w, http.StatusBadRequest, "invalid_json", "name has the wrong type")
+			return
+		}
+	}
 	u, _ := auth.UserFrom(r.Context())
-	t, err := a.lib.RenameTag(r.Context(), u.ID, id, req.Name)
+	t, err := a.lib.RenameTag(r.Context(), u.ID, id, name)
 	if err != nil {
 		a.libraryError(w, r, err)
 		return

@@ -120,6 +120,8 @@ func TestTagsAPI(t *testing.T) {
 		t.Fatalf("renamed = %+v", tag)
 	}
 	wantError(t, request(t, srv, "PATCH", path, srv.token, `{}`), 422, "invalid_field")
+	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"name": null}`), 400, "invalid_json")
+	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"name": 5}`), 400, "invalid_json")
 
 	for range 2 {
 		decode(t, request(t, srv, "DELETE", linkPath, srv.token, ""), http.StatusNoContent, nil)

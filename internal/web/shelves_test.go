@@ -120,8 +120,14 @@ func TestLibraryShelfTagFilter(t *testing.T) {
 	lib := library.New(e.db)
 	dune := e.insertBook(t, "Dune")
 	emma := e.insertBook(t, "Emma")
-	sh, _ := lib.AddToShelfNamed(t.Context(), e.user.ID, dune, "SF")
-	tag, _ := lib.TagBookNamed(t.Context(), e.user.ID, emma, "fav")
+	sh, err := lib.AddToShelfNamed(t.Context(), e.user.ID, dune, "SF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := lib.TagBookNamed(t.Context(), e.user.ID, emma, "fav")
+	if err != nil {
+		t.Fatal(err)
+	}
 	read := library.StatusRead
 	if _, _, err := lib.Update(t.Context(), e.user.ID, emma, library.Patch{Status: &read}); err != nil {
 		t.Fatal(err)

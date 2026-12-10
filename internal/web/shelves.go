@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/library"
@@ -110,7 +111,7 @@ func (k *collectionKind) nameError(err error, name string) string {
 	case errors.As(err, &verr):
 		return libraryMessage(verr)
 	case errors.Is(err, k.exists):
-		return "You already have a " + k.Singular + " called “" + name + "”."
+		return "You already have a " + k.Singular + " called “" + strings.TrimSpace(name) + "”."
 	}
 	return ""
 }

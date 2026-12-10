@@ -174,8 +174,8 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	}
 
 	// Removing the entry removes its links; the shelf and tag stay.
-	sh2, _ := s.AddToShelfNamed(ctx, uid, bid, "keep")
-	tag2, _ := s.TagBookNamed(ctx, uid, bid, "keep")
+	sh2 := must[Shelf](t)(s.AddToShelfNamed(ctx, uid, bid, "keep"))
+	tag2 := must[Tag](t)(s.TagBookNamed(ctx, uid, bid, "keep"))
 	if err := s.Remove(ctx, uid, bid); err != nil {
 		t.Fatal(err)
 	}
@@ -222,8 +222,8 @@ func TestCrossUser(t *testing.T) {
 	ctx := t.Context()
 	other, _ := authtest.Login(t, db)
 	bid := insertBook(t, db, "Dune")
-	sh, _ := s.CreateShelf(ctx, uid, ShelfInput{Name: "Mine"})
-	tag, _ := s.CreateTag(ctx, uid, "mine")
+	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "Mine"}))
+	tag := must[Tag](t)(s.CreateTag(ctx, uid, "mine"))
 
 	// Same names are fine for another user.
 	if _, err := s.CreateShelf(ctx, other.ID, ShelfInput{Name: "Mine"}); err != nil {
@@ -264,8 +264,8 @@ func TestCrossUser(t *testing.T) {
 func TestListShelfTagFilters(t *testing.T) {
 	s, db, uid := newService(t)
 	ctx := t.Context()
-	sh, _ := s.CreateShelf(ctx, uid, ShelfInput{Name: "SF"})
-	tag, _ := s.CreateTag(ctx, uid, "fav")
+	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "SF"}))
+	tag := must[Tag](t)(s.CreateTag(ctx, uid, "fav"))
 	var ids []int64
 	for i := range 6 {
 		bid := insertBook(t, db, "Book "+string(rune('A'+i)))
@@ -334,5 +334,16 @@ func TestListShelfTagFilters(t *testing.T) {
 	}
 	if _, _, err := s.List(ctx, uid, ListOptions{Tag: 9999}); !errors.Is(err, ErrTagNotFound) {
 		t.Fatalf("unknown tag = %v", err)
+	}
+}
+
+// must returns a function that fails t on a non-nil error and returns v.
+func must[T any](t *testing.T) func(T, error) T {
+	return func(v T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
 	}
 }
