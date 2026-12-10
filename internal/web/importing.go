@@ -43,8 +43,7 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, status, "import", data)
 	}
 	tooLarge := fmt.Sprintf("The file is too large: the limit is %d MiB.", importer.MaxUpload>>20)
-
-	tooSlow := "The upload took too long. Try again on a faster connection."
+	const tooSlow = "The upload took too long. Try again on a faster connection."
 
 	deadline.Upload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, importer.MaxUpload)
