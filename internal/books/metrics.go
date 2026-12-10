@@ -142,6 +142,24 @@ func (m *metrics) observeWait(d time.Duration) {
 func (m *metrics) snapshot() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.snapshotLocked()
+}
+
+// sinceLog returns a snapshot and whether its total changed since the
+// last call, under one hold of mu, so concurrent callers can't both
+// report the same change.
+func (m *metrics) sinceLog() (Snapshot, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.snapshotLocked()
+	total := s.total()
+	changed := total != m.logged
+	m.logged = total
+	return s, changed
+}
+
+// snapshotLocked is snapshot with mu already held.
+func (m *metrics) snapshotLocked() Snapshot {
 	s := Snapshot{Requests: maps.Clone(m.requests), Latency: map[string]Durations{}, LimiterWait: m.wait.snapshot()}
 	for ep, d := range m.latency {
 		s.Latency[ep] = d.snapshot()
@@ -167,17 +185,11 @@ func (s *Service) OpenLibraryStats() Snapshot { return s.ol.state.metrics.snapsh
 // LogStats logs one summary line of Open Library traffic, if there were
 // requests since the last call. The counts are totals since start.
 func (s *Service) LogStats(logger *slog.Logger) {
-	m := s.ol.state.metrics
-	snap := m.snapshot()
-	total := snap.total()
-	m.mu.Lock()
-	changed := total != m.logged
-	m.logged = total
-	m.mu.Unlock()
+	snap, changed := s.ol.state.metrics.sinceLog()
 	if !changed {
 		return
 	}
-	attrs := []any{"base", s.ol.base, "total", total}
+	attrs := []any{"base", s.ol.base, "total", snap.total()}
 	for _, k := range slices.Sorted(maps.Keys(snap.Requests)) {
 		attrs = append(attrs, k, snap.Requests[k])
 	}
