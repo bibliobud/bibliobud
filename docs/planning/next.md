@@ -10,7 +10,7 @@ and everything is open to argument.
 
 Phase 2 starts when:
 
-- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is done: N3, T9, T10, the reviewer cleanup and the milestone 5 smoke test.
+- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is done: N3, T9, the reviewer cleanup and the milestone 5 smoke test.
 - The reviewer's pass on them is clean.
 - Milestone 5 is smoke-tested: build the container, then sign up, add a
   book, import and export.
@@ -39,6 +39,7 @@ task, L needs several tasks.
 |---|---|---|
 | Backup/restore command (`bibliobud backup`, restore from JSON export) | M | Export exists; restore doesn't |
 | Release workflow: tagged image build | S–M | GitHub-owned SHA-pinned actions only; registry choice |
+| T10 OpenTelemetry tracing + metrics | M | New dependency, needs approval. Export settings follow the #20 scheme. Migrates T5b's counters |
 
 ### C. Product
 | Item | Size | Notes |
@@ -66,7 +67,7 @@ task, L needs several tasks.
 
 ## Proposed order (draft)
 
-1. Close out phase 1 (see bootstrap.md › Remaining work): N3, T9, T10, the reviewer cleanup.
+1. Close out phase 1 (see bootstrap.md › Remaining work): N3, T9, the reviewer cleanup.
 2. Tag v1.
 3. Theme A leftovers in one or two small PRs.
 4. Then the theme the maintainer picks in question 2.
