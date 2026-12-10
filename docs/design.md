@@ -180,10 +180,15 @@ key's child columns.
 **Migrations.** Files are `NNNN_name.sql`, embedded and applied in order at
 startup. Each one runs in its own transaction and is recorded in
 `schema_migrations`. A binary refuses to start on a database that has a
-migration it doesn't know. Once a release has shipped, never edit a
-migration; add a new one. Until then `0001_init.sql` may still be edited,
-and development databases are deleted and recreated (the runner can't
-tell that an applied migration changed). Foreign keys stay on while
+migration it doesn't know.
+
+**Migrations are append-only, from v1 (T9) on.** Never edit or delete
+a merged migration; add a new numbered file. The runner can't tell
+that an applied migration changed, so an edit would leave existing
+databases with a different schema than new ones. `TestShippedMigrations`
+(`internal/db/migrate_test.go`) pins every file's SHA-256 (with line
+endings normalized to LF). Editing a file fails it, and a new file must
+be added to its list. Foreign keys stay on while
 migrations run, and SQLite ignores `PRAGMA foreign_keys` inside a
 transaction. So a migration that rebuilds a
 table (create the new table, copy the rows, drop the old one, rename) has to
@@ -793,9 +798,10 @@ Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
 dash, so `-name` works too.
 
+The container image sets `BIBLIOBUD_DB=/data/bibliobud.db` and
+`BIBLIOBUD_ADDR=:8080` (see "Container image").
+
 Room for later settings, none implemented yet:
-- **Docker (T9):** the image sets `ENV BIBLIOBUD_DB=/data/bibliobud.db`
-  (and `BIBLIOBUD_ADDR` if needed); no code change.
 - **OpenTelemetry (T10):** the SDK's standard `OTEL_*` variables
   (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, …) are honoured as
   they are, not mirrored as `BIBLIOBUD_*` settings, so existing collector
@@ -876,7 +882,37 @@ The code is `internal/realip`; one middleware, outermost in
 
 Automatic certificates (Let's Encrypt via
 `golang.org/x/crypto/acme/autocert`, with a `:80` listener for
-challenges and redirects) are planned for the Ship milestone.
+challenges and redirects) are deferred past v1. Caddy in front does
+this already, and built-in TLS covers installs without a proxy. Adding
+it would mean a second listener, a certificate cache in `/data`, and
+port 80 inside containers.
+
+## Container image
+
+`Dockerfile`, with `.dockerignore` keeping everything but the Go sources
+out of the build context. User docs are in `docs/self-hosting.md`.
+
+- **Build stage:** the same `golang:<ver>-alpine` image and digest as the
+  CI container (a CI step compares them). It runs with `GOTOOLCHAIN=local`
+  and `CGO_ENABLED=0` (modernc SQLite needs no cgo), using `-trimpath
+  -ldflags "-s -w -X main.version=$VERSION"`; the `VERSION` build arg
+  defaults to `dev`. It builds on the host platform and cross-compiles
+  for the target, so multi-platform builds need no emulation.
+- **Final stage:** `gcr.io/distroless/static-debian13:nonroot`, pinned
+  by digest. It has CA certificates (for Open Library), tzdata and user
+  65532, and no shell. Scratch would need all three copied in by hand.
+  The image runs as 65532:65532. `/data` is a volume, created owned by
+  65532 so a new named volume is writable; a bind mount must be chowned
+  on the host.
+- Defaults: `BIBLIOBUD_DB=/data/bibliobud.db`, `BIBLIOBUD_ADDR=:8080`,
+  `EXPOSE 8080`. No `HEALTHCHECK`: there's no shell, curl or health
+  endpoint.
+- No image is published yet; users build from a checkout.
+- `scripts/container-smoke.sh IMAGE` checks `--version`, the user and the
+  volume. It then runs the image on a new volume, signs up, adds a book,
+  imports the Goodreads fixture and exports, restarts the container and
+  checks that the data survived. With `SMOKE_URL` set, it runs only the
+  HTTP steps against a server that is already running.
 
 ## Testing
 
@@ -900,7 +936,11 @@ invented rows; never commit a real export.
 CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry
 and push to `main`, inside a digest-pinned `golang` Alpine image; actions are
-pinned by SHA. `CI / test` is a required check on `main`.
+pinned by SHA. It also checks that the image matches go.mod's toolchain
+and the Dockerfile's build stage. `CI / test` is a required check on
+`main`. `CI / docker` builds the image and runs the container smoke test
+on the runner's Docker; it isn't required unless the maintainer makes it
+so.
 
 ## Milestones
 
