@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 )
 
 // maxJSONBody bounds JSON request bodies.
@@ -15,9 +16,9 @@ const maxJSONBody = 64 << 10
 
 // decodeJSON reads a JSON object of at most maxJSONBody bytes into v,
 // rejecting unknown fields and trailing data. An empty body is an empty
-// object. On failure it writes a 413 request_too_large or 400
-// invalid_json response and returns false. Every route with a JSON body
-// uses it.
+// object. On failure it writes a 408 request_timeout, 413
+// request_too_large or 400 invalid_json response and returns false.
+// Every route with a JSON body uses it.
 func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
 	dec.DisallowUnknownFields()
@@ -32,6 +33,10 @@ func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 				err = errors.New("unexpected data after the JSON object")
 			}
 		}
+	}
+	if deadline.Expired(err) {
+		a.requestTimeout(w)
+		return false
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
@@ -111,6 +116,13 @@ func (a *API) methodNotAllowed(allow string) http.HandlerFunc {
 func (a *API) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	a.log.Error("api handler failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	a.writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong on our side")
+}
+
+// requestTimeout writes 408 request_timeout, for a body that didn't
+// arrive in time (see internal/deadline). net/http closes the connection
+// after it.
+func (a *API) requestTimeout(w http.ResponseWriter) {
+	a.writeError(w, http.StatusRequestTimeout, "request_timeout", "the request body took too long to arrive")
 }
 
 // unauthorized writes 401 unauthorized.
