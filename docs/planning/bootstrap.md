@@ -9,7 +9,7 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 | Task | Scope | State |
 |---|---|---|
 | N3 | Request read deadlines, server timeouts | #26 approved, awaiting CI and merge |
-| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | In progress |
+| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | #25 (Docker, docs, migrations) and #28 (panic recovery, CSP) open; #28 merges main in after #26 |
 | T10 otel | OpenTelemetry tracing and metrics; migrates T5b's counters. Needs approval for the OTel dependency | Pending: scope and dependency approval |
 | Reviewer cleanup | Two PRs after #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
 
