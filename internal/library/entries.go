@@ -232,6 +232,12 @@ type ListOptions struct {
 	// Status keeps only entries with this status: one of Statuses, or
 	// StatusFilterNone for entries without one. "" keeps every entry.
 	Status string
+	// Shelf keeps only entries on the user's shelf with this id; 0 keeps
+	// every entry.
+	Shelf int64
+	// Tag keeps only entries with the user's tag with this id; 0 keeps
+	// every entry.
+	Tag int64
 	// Cursor is the next value from the previous page, or "" for the
 	// first page.
 	Cursor string
@@ -241,8 +247,9 @@ type ListOptions struct {
 
 // List returns one page of the user's library, newest first, and the
 // cursor for the next page ("" on the last page). It returns a
-// *ValidationError for a bad status or limit and ErrInvalidCursor for a
-// cursor it did not make.
+// *ValidationError for a bad status or limit, ErrInvalidCursor for a
+// cursor it did not make, and ErrShelfNotFound or ErrTagNotFound for a
+// filter naming a shelf or tag the user doesn't have.
 func (s *Service) List(ctx context.Context, userID int64, opts ListOptions) ([]Entry, string, error) {
 	limit := opts.Limit
 	if limit == 0 {
@@ -266,6 +273,23 @@ func (s *Service) List(ctx context.Context, userID int64, opts ListOptions) ([]E
 		where = append(where, "ub.status = "+arg(st))
 	default:
 		return nil, "", &ValidationError{"status", "must be wanted, reading, read, dnf or none"}
+	}
+	for _, f := range []struct {
+		k  *kind
+		id int64
+	}{{shelfKind, opts.Shelf}, {tagKind, opts.Tag}} {
+		if f.id == 0 {
+			continue
+		}
+		ok, err := f.k.owned(ctx, s.db, userID, f.id)
+		if err != nil {
+			return nil, "", err
+		}
+		if !ok {
+			return nil, "", f.k.notFound
+		}
+		where = append(where, "EXISTS (SELECT 1 FROM "+f.k.link+" l WHERE l."+f.k.col+" = "+arg(f.id)+
+			" AND l.user_id = ub.user_id AND l.book_id = ub.book_id)")
 	}
 	if opts.Cursor != "" {
 		c, err := decodeCursor(opts.Cursor)

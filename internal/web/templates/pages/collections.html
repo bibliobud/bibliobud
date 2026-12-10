@@ -1,0 +1,44 @@
+{{/* The shelves page and the tags page. Data is collectionsData (internal/web/shelves.go). */}}
+{{define "title"}}{{.Data.Kind.Title}}{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}{{$k := $d.Kind}}
+<section class="collections-page narrow-page">
+  <h1>{{$k.Title}}</h1>
+  {{- if $d.Rows}}
+  <ul class="collection-list">
+    {{- range $row := $d.Rows}}
+    <li class="collection">
+      <p class="collection-head">
+        <a href="{{$d.LibraryHref .ID}}">{{.Name}}</a>
+        <span class="badge">{{.BookCount}} {{if eq .BookCount 1}}book{{else}}books{{end}}</span>
+      </p>
+      <form method="post" action="{{$k.Base}}/{{.ID}}" class="inline-form">
+        <label for="{{$k.Param}}-{{.ID}}-name" class="visually-hidden">New name for {{.Name}}</label>
+        <input id="{{$k.Param}}-{{.ID}}-name" name="name" type="text" maxlength="100" required value="{{.Form}}"
+          {{- with .Error}} aria-invalid="true" aria-describedby="{{$k.Param}}-{{$row.ID}}-error"{{end}}>
+        <button type="submit" class="button-secondary">Rename</button>
+        <button type="submit" class="button-secondary" form="delete-{{$k.Param}}-{{.ID}}">Delete</button>
+      </form>
+      {{- with .Error}}<p class="field-error" id="{{$k.Param}}-{{$row.ID}}-error">{{.}}</p>{{end}}
+      <form id="delete-{{$k.Param}}-{{.ID}}" method="post" action="{{$k.Base}}/{{.ID}}/delete"
+            hx-post="{{$k.Base}}/{{.ID}}/delete" hx-confirm="Delete the {{$k.Singular}} “{{.Name}}”? Its books stay in your library."></form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="empty">You have no {{$k.Plural}} yet.</p>
+  {{- end}}
+
+  <form method="post" action="{{$k.Base}}" class="card">
+    <h2>New {{$k.Singular}}</h2>
+    <div class="inline-form">
+      <label for="new-{{$k.Param}}" class="visually-hidden">Name</label>
+      <input id="new-{{$k.Param}}" name="name" type="text" maxlength="100" required value="{{$d.NewName}}"
+        {{- with $d.NewError}} aria-invalid="true" aria-describedby="new-{{$k.Param}}-error"{{end}}>
+      <button type="submit">Add {{$k.Singular}}</button>
+    </div>
+    {{- with $d.NewError}}<p class="field-error" id="new-{{$k.Param}}-error">{{.}}</p>{{end}}
+  </form>
+</section>
+{{end}}

@@ -86,6 +86,8 @@ func (s *Web) funcs() template.FuncMap {
 		"lookupURL":  lookupURL,
 		"newBookURL": newBookURL,
 		"authors":    func(a []string) string { return strings.Join(a, ", ") },
+		// toggleSet builds the data for the "collection-toggles" template.
+		"toggleSet": newToggleSet,
 	}
 }
 
