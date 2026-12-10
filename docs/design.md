@@ -541,6 +541,41 @@ off (`historyCacheSize: 0` in a `htmx-config` meta tag), because it
 keeps pages in `localStorage`, which outlives logout; history restores
 fetch the page from the server instead.
 
+**Content-Security-Policy.** Every response (pages, static files, API,
+errors) carries:
+
+```
+default-src 'none'; script-src 'self'; style-src 'self';
+img-src 'self' https://covers.openlibrary.org https://archive.org https://*.archive.org;
+connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+```
+
+- There is no inline script, `style=` attribute or `hx-on` anywhere. The
+  only scripts are `/static/htmx.min.js` and `/static/scan.js`.
+- Covers need the archive.org hosts: `covers.openlibrary.org` redirects
+  to `archive.org` and then to an `iaNNN.us.archive.org` host, and CSP
+  checks every hop.
+- The camera stream is a `srcObject`, not a URL, so it needs no
+  `media-src`.
+- `frame-ancestors 'none'` blocks framing (clickjacking).
+- The `htmx-config` meta tag sets three keys so htmx fits the policy:
+  - `includeIndicatorStyles: false`: htmx would inject a `<style>` element
+    for `.htmx-indicator`; `app.css` styles it instead.
+  - `allowEval: false`: htmx would use `Function()` for `hx-on` and
+    trigger filters, which we don't use.
+  - `allowScriptTags: false`: swapped-in HTML never runs scripts.
+- A page that needs another source adds it here and in
+  `cmd/bibliobud/middleware.go` in the same change.
+
+**Panics.** A middleware in `cmd/bibliobud` recovers handler panics. It
+logs the value and stack at error level and answers 500: the JSON
+`internal_error` under `/api/v1/`, the HTML error page (or fragment for
+HTMX) elsewhere. Headers the handler had set are dropped; those of the
+outer middleware (HSTS, CSP) stay. If the response had already started
+(a write or a flush), it re-panics with `http.ErrAbortHandler`, which
+cuts the connection instead of ending a truncated response as if it
+were complete. `http.ErrAbortHandler` itself passes through.
+
 Static files in `internal/web/static` are served from memory under
 `/static/`. Templates link them with `{{asset "app.css"}}`, which adds
 `?v=<content hash>`. A request with the current hash is cached for a

@@ -157,3 +157,12 @@ func (s *Web) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {
 			"This request came from another site, so it was blocked.")
 	}), s.serverError).ServeHTTP(w, r)
 }
+
+// InternalError writes the HTML 500 page without logging; for callers
+// that have logged the cause, such as panic recovery. It doesn't look up
+// the session, so the nav shows no user: the session store may be what
+// failed.
+func (s *Web) InternalError(w http.ResponseWriter, r *http.Request) {
+	s.renderError(w, r, http.StatusInternalServerError,
+		"Something went wrong on our side. Try again in a moment.")
+}
