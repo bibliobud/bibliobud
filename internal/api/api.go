@@ -8,11 +8,11 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // Prefix is the path prefix for every route in this version of the API.
@@ -101,44 +101,22 @@ func (a *API) routes() []route {
 // Every route goes through the auth middleware; all but publicRoutes also
 // require a signed-in user. The 404 and 405 fallbacks need no session.
 func (a *API) Register(mux *http.ServeMux) {
-	routes := a.routes()
-	for _, rt := range routes {
+	var patterns []string
+	for _, rt := range a.routes() {
 		var h http.Handler = rt.handler
 		if !publicRoutes[rt.method+" "+rt.path] {
 			h = a.requireUser(h)
 		}
-		mux.Handle(rt.method+" "+Prefix+rt.path, a.auth.Middleware(h, a.serverError))
+		p := rt.method + " " + Prefix + rt.path
+		mux.Handle(p, a.auth.Middleware(h, a.serverError))
+		patterns = append(patterns, p)
 	}
 
-	// A method-less pattern is less specific than "METHOD /path", so it
-	// only catches the methods no route handles.
-	for _, p := range allowedMethods(routes) {
-		mux.HandleFunc(Prefix+p.path, a.methodNotAllowed(strings.Join(p.methods, ", ")))
-	}
-	mux.HandleFunc(Prefix+"/", a.notFound)
-}
-
-type pathMethods struct {
-	path    string
-	methods []string
-}
-
-// allowedMethods groups routes by path, in first-seen order. GET implies
-// HEAD, as it does in ServeMux.
-func allowedMethods(routes []route) []pathMethods {
-	var out []pathMethods
-	index := map[string]int{}
-	for _, rt := range routes {
-		i, ok := index[rt.path]
-		if !ok {
-			i = len(out)
-			index[rt.path] = i
-			out = append(out, pathMethods{path: rt.path})
+	mux.HandleFunc(Prefix+"/", func(w http.ResponseWriter, r *http.Request) {
+		if allow := routing.Allowed(mux, r, patterns); allow != "" {
+			a.methodNotAllowed(allow)(w, r)
+			return
 		}
-		out[i].methods = append(out[i].methods, rt.method)
-		if rt.method == http.MethodGet {
-			out[i].methods = append(out[i].methods, http.MethodHead)
-		}
-	}
-	return out
+		a.notFound(w, r)
+	})
 }

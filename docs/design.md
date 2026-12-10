@@ -384,10 +384,6 @@ Book pages:
   (`&source=openlibrary`). Each Open Library result links to
   `/scan?isbn=…`.
 
-`/books/new` is served by the `GET /books/{id}` handler. A separate
-`GET /books/new` route would clash in `ServeMux` with the method-less 405
-fallback for `/books/{id}`.
-
 Scanning uses the browser's `BarcodeDetector` API with the camera
 (`static/scan.js`, EAN-13 codes starting 978 or 979). Browsers without
 it, such as Safari and Firefox, fall back to typing the ISBN. So do pages
@@ -415,11 +411,8 @@ POST /books/{id}/copies/{copy_id}/delete      delete a copy
 ```
 
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
-use the `POST /books/{id}/library` form to add it. For the same reason
-as `/books/new` above, don't register any other `GET /books/<literal>`
-route: `ServeMux` panics at startup. A plain form POST redirects back to
-the book page (303). An HTMX
-POST gets the changed section (`entry` or `copies`) to swap in, or 422
+use the `POST /books/{id}/library` form to add it. A plain form POST
+redirects back to the book page (303). An HTMX POST gets the changed section (`entry` or `copies`) to swap in, or 422
 with the section showing its errors; the `htmx-config` meta tag tells
 HTMX to swap 422 responses. An unknown or non-canonical id is the 404
 page.
@@ -435,7 +428,11 @@ boosted or a history restore) gets just the page's `<title>` and
 Pages render into a buffer first, so a template error gives a clean 500
 page. Unknown paths outside `/api/v1` get the HTML 404 page, and a known
 path with the wrong method gets the HTML 405 page with an `Allow` header.
-Pages are sent with `Cache-Control: no-store`: they carry per-user data
+Both come from the catch-all `/` handler, which asks the `ServeMux`
+whether the path matches a route under another method
+(`internal/routing`); no method-less patterns are registered, so a literal
+path beside a wildcard (`/books/new`, `/books/{id}`) is fine. The API does
+the same under `/api/v1/`. Pages are sent with `Cache-Control: no-store`: they carry per-user data
 and have no validators, and this keeps signed-in pages out of the disk and
 back/forward caches after logout.
 

@@ -12,11 +12,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 //go:embed templates
@@ -84,13 +84,11 @@ func (s *Web) routes() []route {
 		{"GET", "/scan", s.scanPage, signedIn},
 		{"GET", "/search", s.searchPage, signedIn},
 		{"POST", "/books", s.createBook, signedIn},
-		{"GET", "/books/{id}", s.bookPage, signedIn}, // and /books/new
+		{"GET", "/books/new", s.newBookPage, signedIn},
+		{"GET", "/books/{id}", s.bookPage, signedIn},
 		{"GET", "/settings", s.settingsPage, signedIn},
 
-		// Library: edits on the book page (GET /books/{id} above). Don't
-		// add another GET /books/<literal>: with the method-less 405
-		// pattern in Register, it and GET /books/{id} conflict and ServeMux
-		// panics, so /books/new is served by bookPage.
+		// Library: edits on the book page (GET /books/{id} above).
 		{"GET", "/library", s.libraryPage, signedIn},
 		{"POST", "/books/{id}/library", s.addToLibrary, signedIn},
 		{"POST", "/books/{id}/library/delete", s.removeFromLibrary, signedIn},
@@ -105,16 +103,14 @@ func (s *Web) routes() []route {
 	}
 }
 
-// Register adds the HTML routes to mux. A registered path requested with
-// another method gets the HTML 405 page with an Allow header. The
-// catch-all "/" answers every path no more specific pattern claims with
-// the HTML 404 page; longer prefixes such as /api/v1/ keep their own
+// Register adds the HTML routes to mux. The catch-all "/" answers every
+// path no more specific pattern claims: a route's path requested with
+// another method gets the HTML 405 page with an Allow header, anything
+// else the HTML 404 page. Longer prefixes such as /api/v1/ keep their own
 // handlers.
 func (s *Web) Register(mux *http.ServeMux) {
-	routes := s.routes()
-	allow := map[string][]string{}
-	var paths []string
-	for _, rt := range routes {
+	var patterns []string
+	for _, rt := range s.routes() {
 		var h http.Handler = rt.handler
 		switch rt.access {
 		case signedIn:
@@ -122,22 +118,17 @@ func (s *Web) Register(mux *http.ServeMux) {
 		case public:
 			h = s.auth.Middleware(h, s.serverError)
 		}
-		mux.Handle(rt.method+" "+rt.path, h)
-
-		if _, ok := allow[rt.path]; !ok {
-			paths = append(paths, rt.path)
-		}
-		allow[rt.path] = append(allow[rt.path], rt.method)
-		if rt.method == http.MethodGet {
-			allow[rt.path] = append(allow[rt.path], http.MethodHead)
-		}
+		p := rt.method + " " + rt.path
+		mux.Handle(p, h)
+		patterns = append(patterns, p)
 	}
-	// A method-less pattern is less specific than "METHOD /path", so it
-	// only catches the methods no route handles.
-	for _, p := range paths {
-		mux.Handle(p, s.auth.Middleware(s.methodNotAllowed(strings.Join(allow[p], ", ")), s.serverError))
-	}
-	mux.Handle("/", s.auth.Middleware(http.HandlerFunc(s.notFound), s.serverError))
+	mux.Handle("/", s.auth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if allow := routing.Allowed(mux, r, patterns); allow != "" {
+			s.methodNotAllowed(allow).ServeHTTP(w, r)
+			return
+		}
+		s.notFound(w, r)
+	}), s.serverError))
 }
 
 // DenyCrossOrigin answers a request rejected by http.CrossOriginProtection

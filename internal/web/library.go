@@ -187,15 +187,7 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
 // library, its status, rating, dates, notes and copies. ?notice=added or
 // exists shows a banner after the add-book form.
-//
-// It also serves GET /books/new, the add-book form: a separate
-// "GET /books/new" route would clash in ServeMux with the method-less 405
-// fallback for /books/{id}.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("id") == "new" {
-		s.newBookPage(w, r)
-		return
-	}
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
 		return

@@ -236,6 +236,8 @@ func TestMethodNotAllowed(t *testing.T) {
 		{"DELETE", "/", "GET, HEAD"},
 		{"POST", "/settings", "GET, HEAD"},
 		{"POST", "/static/app.css", "GET, HEAD"},
+		{"POST", "/books/new", "GET, HEAD"},
+		{"PUT", "/books/1", "GET, HEAD"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
