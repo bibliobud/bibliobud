@@ -14,7 +14,6 @@ package deadline
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"time"
@@ -70,12 +69,8 @@ func Download(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Expired reports whether err comes from a read or write deadline
-// passing.
+// Expired reports whether err comes from a connection's read or write
+// deadline passing. A context deadline doesn't count.
 func Expired(err error) bool {
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return true
-	}
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
+	return errors.Is(err, os.ErrDeadlineExceeded)
 }

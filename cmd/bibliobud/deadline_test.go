@@ -24,7 +24,7 @@ import (
 
 // shortLimits makes the deadline tests fast. Assertions allow slack
 // above it, so a slow machine doesn't make them flaky.
-var shortLimits = deadline.Policy{Body: 50 * time.Millisecond, Transfer: 300 * time.Millisecond}
+var shortLimits = deadline.Policy{Body: 50 * time.Millisecond, Transfer: time.Second}
 
 const slack = 5 * time.Second
 

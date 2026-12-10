@@ -2,6 +2,7 @@ package deadline
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -15,7 +16,7 @@ import (
 
 // testPolicy is short so the tests are fast. Assertions allow generous
 // slack above it, so a slow machine doesn't make them flaky.
-var testPolicy = Policy{Body: 50 * time.Millisecond, Transfer: 300 * time.Millisecond}
+var testPolicy = Policy{Body: 50 * time.Millisecond, Transfer: time.Second}
 
 // slack bounds how long past a deadline a test waits for its effect.
 const slack = 5 * time.Second
@@ -220,7 +221,7 @@ func TestHelpersWithoutMiddleware(t *testing.T) {
 }
 
 func TestExpired(t *testing.T) {
-	if Expired(nil) || Expired(io.EOF) {
+	if Expired(nil) || Expired(io.EOF) || Expired(context.DeadlineExceeded) {
 		t.Error("Expired reports non-timeout errors")
 	}
 	if !Expired(os.ErrDeadlineExceeded) || !Expired(&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}) {
