@@ -17,6 +17,7 @@ func TestLoadConfig(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "")
 		t.Setenv("BIBLIOBUD_DB", "")
+		t.Setenv("BIBLIOBUD_OPENLIBRARY_CONTACT", "")
 		t.Setenv("BIBLIOBUD_SIGNUP", "")
 		c, err := loadConfig(nil)
 		if err != nil {
@@ -32,11 +33,13 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("BIBLIOBUD_ADDR", "127.0.0.1:9000")
 		t.Setenv("BIBLIOBUD_DB", "/data/b.db")
 		t.Setenv("BIBLIOBUD_SIGNUP", "open")
+		t.Setenv("BIBLIOBUD_OPENLIBRARY_CONTACT", " admin@example.org ")
 		c, err := loadConfig([]string{"--session-lifetime", "90m"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open", SessionLifetime: 90 * time.Minute}
+		want := config{Addr: "127.0.0.1:9000", DB: "/data/b.db", Signup: "open", SessionLifetime: 90 * time.Minute,
+			OpenLibraryContact: "admin@example.org"}
 		if c != want {
 			t.Fatalf("got %+v, want %+v", c, want)
 		}
@@ -62,6 +65,11 @@ func TestLoadConfig(t *testing.T) {
 			t.Fatal("expected an error for BIBLIOBUD_SIGNUP=maybe")
 		}
 		t.Setenv("BIBLIOBUD_SIGNUP", "")
+		t.Setenv("BIBLIOBUD_OPENLIBRARY_CONTACT", "Admin <admin@example.org>")
+		if _, err := loadConfig(nil); err == nil {
+			t.Fatal("expected an error for a contact that is not a bare address")
+		}
+		t.Setenv("BIBLIOBUD_OPENLIBRARY_CONTACT", "")
 		for _, args := range [][]string{
 			{"--session-lifetime", "4"},    // no unit
 			{"--session-lifetime", "10s"},  // too short

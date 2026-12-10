@@ -18,13 +18,29 @@ const (
 	maxSearchWords     = 10
 )
 
-const bookColumns = `id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at`
+// columnNames are the books columns in the order Scan reads them.
+var columnNames = []string{"id", "isbn13", "title", "authors", "publisher",
+	"published_year", "page_count", "cover_url", "source", "created_at"}
 
-type scanner interface {
-	Scan(dest ...any) error
+// Columns returns the books columns Scan reads, comma-separated, each
+// qualified with alias ("b" gives "b.id, b.isbn13, ..."). An empty alias
+// leaves them unqualified. alias goes into the SQL as it is, so it must be
+// a constant identifier, never user input.
+func Columns(alias string) string {
+	if alias == "" {
+		return strings.Join(columnNames, ", ")
+	}
+	cols := make([]string, len(columnNames))
+	for i, c := range columnNames {
+		cols[i] = alias + "." + c
+	}
+	return strings.Join(cols, ", ")
 }
 
-func scanBook(row scanner) (Book, error) {
+// Scan reads a books row selected with Columns, followed by extra
+// destinations for any columns after it. It decodes the nullable fields
+// and the authors JSON. row is typically a *sql.Row or *sql.Rows.
+func Scan(row interface{ Scan(dest ...any) error }, extra ...any) (Book, error) {
 	var (
 		b       Book
 		isbn    sql.NullString
@@ -32,7 +48,8 @@ func scanBook(row scanner) (Book, error) {
 		year    sql.NullInt64
 		pages   sql.NullInt64
 	)
-	if err := row.Scan(&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt); err != nil {
+	dest := append([]any{&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		return Book{}, err
 	}
 	b.ISBN13 = isbn.String
@@ -49,7 +66,7 @@ func scanBook(row scanner) (Book, error) {
 
 // ByID returns the book with id, or ErrNotFound.
 func (s *Service) ByID(ctx context.Context, id int64) (Book, error) {
-	b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM books WHERE id = $1`, id))
+	b, err := Scan(s.db.QueryRowContext(ctx, `SELECT `+Columns("")+` FROM books WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Book{}, ErrNotFound
 	}
@@ -67,7 +84,7 @@ func (s *Service) ByISBN(ctx context.Context, isbn string) (Book, error) {
 	if err != nil {
 		return Book{}, err
 	}
-	b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM books WHERE isbn13 = $1`, isbn13))
+	b, err := Scan(s.db.QueryRowContext(ctx, `SELECT `+Columns("")+` FROM books WHERE isbn13 = $1`, isbn13))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Book{}, ErrNotFound
 	}
@@ -256,7 +273,7 @@ func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, erro
 		}
 	}
 	args = append(args, limit)
-	query := `SELECT ` + bookColumns + ` FROM books WHERE ` + strings.Join(where, " AND ") +
+	query := `SELECT ` + Columns("") + ` FROM books WHERE ` + strings.Join(where, " AND ") +
 		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args))
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -265,9 +282,9 @@ func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, erro
 	defer rows.Close()
 	out := []Book{}
 	for rows.Next() {
-		b, err := scanBook(rows)
+		b, err := Scan(rows)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("books: search: %w", err)
 		}
 		out = append(out, b)
 	}
