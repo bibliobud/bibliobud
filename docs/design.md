@@ -62,6 +62,7 @@ internal/
   api/               JSON handlers under /api/v1
   routing/           405 Allow lookup shared by web and api
   realip/            client address and scheme behind trusted proxies
+  deadline/          request body and large-transfer deadlines
 ```
 
 `web` and `api` call into `auth`, `books`, `library` and `importer`.
@@ -180,10 +181,15 @@ key's child columns.
 **Migrations.** Files are `NNNN_name.sql`, embedded and applied in order at
 startup. Each one runs in its own transaction and is recorded in
 `schema_migrations`. A binary refuses to start on a database that has a
-migration it doesn't know. Once a release has shipped, never edit a
-migration; add a new one. Until then `0001_init.sql` may still be edited,
-and development databases are deleted and recreated (the runner can't
-tell that an applied migration changed). Foreign keys stay on while
+migration it doesn't know.
+
+**Migrations are append-only, from v1 (T9) on.** Never edit or delete
+a merged migration; add a new numbered file. The runner can't tell
+that an applied migration changed, so an edit would leave existing
+databases with a different schema than new ones. `TestShippedMigrations`
+(`internal/db/migrate_test.go`) pins every file's SHA-256 (with line
+endings normalized to LF). Editing a file fails it, and a new file must
+be added to its list. Foreign keys stay on while
 migrations run, and SQLite ignores `PRAGMA foreign_keys` inside a
 transaction. So a migration that rebuilds a
 table (create the new table, copy the rows, drop the old one, rename) has to
@@ -697,7 +703,8 @@ GET    /export                       full JSON export
   all, and answers `200 {"source", "created", "updated", "skipped",
   "failed", "error_count", "errors": [{"row", "message"}]}` (see
   "Import"). Errors: `404 unknown_source`, `400 invalid_upload` (not
-  multipart, or no `file` field), `413 request_too_large`, `422
+  multipart, or no `file` field), `408 request_timeout` (the upload took
+  over 5 minutes; see "Timeouts"), `413 request_too_large`, `422
   invalid_csv` (not CSV, a required column missing, or over 50 000 rows;
   the message says which).
 - **Export.** `GET /export` answers `200` with `Content-Disposition:
@@ -705,7 +712,8 @@ GET    /export                       full JSON export
   `{"format": "bibliobud", "version": 1, "exported_at", "user", "shelves",
   "tags", "library"}`: `user` is the `/me` shape, shelves and tags the
   shapes above, and `library` every entry in the `GET /library/{book_id}`
-  shape (with copies, shelves and tags), oldest first.
+  shape (with copies, shelves and tags), oldest first. The client has 5
+  minutes to receive it (see "Timeouts").
 
 ## Import
 
@@ -828,9 +836,10 @@ Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
 dash, so `-name` works too.
 
+The container image sets `BIBLIOBUD_DB=/data/bibliobud.db` and
+`BIBLIOBUD_ADDR=:8080` (see "Container image").
+
 Room for later settings, none implemented yet:
-- **Docker (T9):** the image sets `ENV BIBLIOBUD_DB=/data/bibliobud.db`
-  (and `BIBLIOBUD_ADDR` if needed); no code change.
 - **OpenTelemetry (T10):** the SDK's standard `OTEL_*` variables
   (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, …) are honoured as
   they are, not mirrored as `BIBLIOBUD_*` settings, so existing collector
@@ -911,7 +920,65 @@ The code is `internal/realip`; one middleware, outermost in
 
 Automatic certificates (Let's Encrypt via
 `golang.org/x/crypto/acme/autocert`, with a `:80` listener for
-challenges and redirects) are planned for the Ship milestone.
+challenges and redirects) are deferred past v1. Caddy in front does
+this already, and built-in TLS covers installs without a proxy. Adding
+it would mean a second listener, a certificate cache in `/data`, and
+port 80 inside containers.
+
+## Container image
+
+`Dockerfile`, with `.dockerignore` keeping everything but the Go sources
+out of the build context. User docs are in `docs/self-hosting.md`.
+
+- **Build stage:** the same `golang:<ver>-alpine` image and digest as the
+  CI container (a CI step compares them). It runs with `GOTOOLCHAIN=local`
+  and `CGO_ENABLED=0` (modernc SQLite needs no cgo), using `-trimpath
+  -ldflags "-s -w -X main.version=$VERSION"`; the `VERSION` build arg
+  defaults to `dev`. It builds on the host platform and cross-compiles
+  for the target, so multi-platform builds need no emulation.
+- **Final stage:** `gcr.io/distroless/static-debian13:nonroot`, pinned
+  by digest. It has CA certificates (for Open Library), tzdata and user
+  65532, and no shell. Scratch would need all three copied in by hand.
+  The image runs as 65532:65532. `/data` is a volume, created owned by
+  65532 so a new named volume is writable; a bind mount must be chowned
+  on the host.
+- Defaults: `BIBLIOBUD_DB=/data/bibliobud.db`, `BIBLIOBUD_ADDR=:8080`,
+  `EXPOSE 8080`. No `HEALTHCHECK`: there's no shell, curl or health
+  endpoint.
+- No image is published yet; users build from a checkout.
+- `scripts/container-smoke.sh IMAGE` checks `--version`, the user and the
+  volume. It then runs the image on a new volume, signs up, adds a book,
+  imports the Goodreads fixture and exports, restarts the container and
+  checks that the data survived. With `SMOKE_URL` set, it runs only the
+  HTTP steps against a server that is already running.
+
+### Timeouts
+
+A client must not hold a connection open by sending slowly. The
+server settings are in `cmd/bibliobud` (`newServer`). The body and
+transfer deadlines are in `internal/deadline`: one middleware plus two
+helpers, set with `http.ResponseController`.
+
+| Limit | Value | Applies to |
+|---|---|---|
+| `ReadHeaderTimeout` | 10 s | request line and headers |
+| `MaxHeaderBytes` | 64 KiB | headers; over it, `431` |
+| `IdleTimeout` | 120 s | a kept-alive connection between requests |
+| Body deadline | 30 s | every request body, from when the handler chain starts. Forms and JSON are at most 64 KiB, which takes about 9 s at 56 kbit/s. |
+| Upload deadline | 5 min | an import's body, from when the handler has checked the caller. 16 MiB takes 5 min at about 450 kbit/s. |
+| Download deadline | 5 min | writing the export |
+
+- **No server-wide `ReadTimeout` or `WriteTimeout`.**
+  - One value can't suit both a login and an import.
+  - `WriteTimeout` also counts the time the handler works, so it would cut off a long import.
+  - With the middleware, unauthenticated routes (`POST /login`, `POST /api/v1/session`) get only the 30 s window. Imports extend their deadline only after authentication.
+- **Handlers are not limited.** net/http clears the read deadline once the body has been read. It clears the write deadline after each response. So a deadline bounds only the client's transfer, not the handler's work, and doesn't carry over to the next request on the connection.
+- **On expiry:**
+  - the API answers `408 request_timeout`;
+  - the web import page answers `408` with the form and a message;
+  - other web forms answer `400` ("could not be read");
+  - net/http then closes the connection.
+- **Not configurable.** The values are generous constants. A TLS reverse proxy usually buffers request bodies, so these limits matter most when BiblioBud is exposed directly. If one needs tuning, it becomes a setting under the scheme above.
 
 ## Testing
 
@@ -935,7 +1002,11 @@ invented rows; never commit a real export.
 CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry
 and push to `main`, inside a digest-pinned `golang` Alpine image; actions are
-pinned by SHA. `CI / test` is a required check on `main`.
+pinned by SHA. It also checks that the image matches go.mod's toolchain
+and the Dockerfile's build stage. `CI / test` is a required check on
+`main`. `CI / docker` builds the image and runs the container smoke test
+on the runner's Docker; it isn't required unless the maintainer makes it
+so.
 
 ## Milestones
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/api"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 )
 
 // contentSecurityPolicy allows only our own scripts, styles, requests and
@@ -33,12 +34,22 @@ func csp(next http.Handler) http.Handler {
 	})
 }
 
-// wrap adds the per-request middleware around h, outermost first: request
-// logging, the security headers (HSTS, CSP), then panic recovery. Recovery
-// sits inside the logger, so the log records its 500, and inside the
-// security headers, so its 500 keeps them.
-func wrap(logger *slog.Logger, apiError, webError http.HandlerFunc, h http.Handler) http.Handler {
-	return logRequests(logger, hsts(csp(recoverPanics(logger, apiError, webError, h))))
+// wrap adds the per-request middleware around h (the CSRF-protected
+// routes), outermost first:
+//   - request logging;
+//   - the security headers (HSTS, CSP);
+//   - request deadlines (limits);
+//   - panic recovery.
+//
+// Recovery sits inside the logger, so the log records its 500. It sits
+// inside the security headers, so its 500 keeps them. It sits inside the
+// deadlines, so a panic still gets the request's deadlines. Its writer
+// implements Unwrap, so deadline.Upload and Download reach the
+// connection through it.
+func wrap(logger *slog.Logger, limits deadline.Policy, apiError, webError http.HandlerFunc, h http.Handler) http.Handler {
+	h = recoverPanics(logger, apiError, webError, h)
+	h = deadline.Middleware(limits, h)
+	return logRequests(logger, hsts(csp(h)))
 }
 
 // recoverPanics turns a handler panic into a 500: JSON for paths under

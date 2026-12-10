@@ -12,6 +12,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/api"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
 
@@ -33,7 +34,7 @@ func panicHandler(t *testing.T, pre func(w http.ResponseWriter), v any) http.Han
 		pre(w)
 		panic(v)
 	})
-	return wrap(logger, a.InternalError, ui.InternalError, inner)
+	return wrap(logger, deadline.Default, a.InternalError, ui.InternalError, inner)
 }
 
 func setHeaders(w http.ResponseWriter) {

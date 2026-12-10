@@ -1,0 +1,278 @@
+# Self-hosting BiblioBud
+
+BiblioBud is one binary with one SQLite file. Run it as a container or
+straight from a binary; either way it needs no other service. It talks to
+the internet only to look books up on Open Library.
+
+- [Docker](#docker)
+- [Docker Compose](#docker-compose)
+- [HTTPS](#https): reverse proxy or built-in TLS
+- [Backups](#backups)
+- [Upgrades](#upgrades)
+- [Settings](#settings)
+
+## Docker
+
+No image is published yet, so build one from a checkout:
+
+```sh
+docker build --build-arg VERSION=$(git describe --tags --always) -t bibliobud:local .
+docker run -d --name bibliobud --restart unless-stopped \
+  -p 8080:8080 -v bibliobud-data:/data bibliobud:local
+```
+
+Open <http://localhost:8080> and sign up: the first account can always
+sign up. After that, signups are closed unless you set
+`BIBLIOBUD_SIGNUP=open`.
+
+The image:
+- is a static Go binary on `gcr.io/distroless/static` (no shell), with
+  every base image pinned by digest;
+- runs as the non-root user 65532;
+- keeps its database at `/data/bibliobud.db` (`BIBLIOBUD_DB`) and listens
+  on `:8080` (`BIBLIOBUD_ADDR`). Mount a volume on `/data`, or you lose
+  your library with the container.
+
+`VERSION` only labels the build (`--version` and the startup log). It
+defaults to `dev`.
+
+**Bind mounts.** To keep the data in a host directory instead of a named
+volume, which makes backups plain file copies, give the directory to user
+65532 first:
+
+```sh
+mkdir -p /srv/bibliobud && sudo chown 65532:65532 /srv/bibliobud
+docker run -d --name bibliobud --restart unless-stopped \
+  -p 8080:8080 -v /srv/bibliobud:/data bibliobud:local
+```
+
+Rootless Docker and Podman map user ids differently. There, use a named
+volume, or chown the directory to the mapped id (`podman unshare chown
+65532:65532 /srv/bibliobud`).
+
+On startup the server warns that it is serving plain HTTP on a network
+address. That's expected inside a container. Put HTTPS in front before
+you log in from another machine (see [HTTPS](#https)).
+
+Logs go to stderr: `docker logs bibliobud`.
+
+## Docker Compose
+
+BiblioBud behind Caddy, which gets and renews Let's Encrypt certificates
+by itself. Only Caddy publishes ports; BiblioBud is reachable only on the
+compose network.
+
+`compose.yaml`:
+
+```yaml
+services:
+  bibliobud:
+    build: .            # a checkout of this repository
+    image: bibliobud:local
+    restart: unless-stopped
+    stop_grace_period: 30s   # the server waits up to 10 s for requests
+    environment:
+      # Believe X-Forwarded-For and -Proto from Caddy only (see below).
+      BIBLIOBUD_TRUSTED_PROXIES: 172.30.0.10
+    volumes:
+      - bibliobud-data:/data
+    networks: [web]
+
+  caddy:
+    image: caddy:2      # pin a digest: caddy:2@sha256:…
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      web:
+        ipv4_address: 172.30.0.10
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  bibliobud-data:
+  caddy-data:
+```
+
+`Caddyfile`:
+
+```
+books.example.com {
+	reverse_proxy bibliobud:8080
+}
+```
+
+Then run `docker compose up -d --build`.
+
+## HTTPS
+
+Passwords and session tokens must not cross a network in plain text. Use
+one of the two setups below. Phones also need HTTPS to scan barcodes:
+browsers only give the camera to secure pages.
+
+### Behind a reverse proxy (recommended)
+
+The proxy terminates TLS and forwards plain HTTP to BiblioBud. BiblioBud
+believes the proxy's `X-Forwarded-For` (client address, used for login
+rate limits) and `X-Forwarded-Proto` (whether the request was HTTPS, used
+for `Secure` cookies) only from addresses in `--trusted-proxies` /
+`BIBLIOBUD_TRUSTED_PROXIES`.
+
+- **Proxy on the same host as a plain binary:** listen on loopback
+  (`--addr 127.0.0.1:8080`). The default, `127.0.0.0/8,::1`, already
+  trusts it.
+- **Proxy on the host, BiblioBud in a container:** the proxy's
+  connections reach the container from the Docker network's gateway
+  (`172.17.0.1` on the default bridge), not loopback. Publish the port
+  on loopback only, and trust the gateway:
+
+  ```sh
+  docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'   # e.g. 172.17.0.1
+  docker run -d --name bibliobud --restart unless-stopped \
+    -p 127.0.0.1:8080:8080 -v bibliobud-data:/data \
+    -e BIBLIOBUD_TRUSTED_PROXIES=172.17.0.1 bibliobud:local
+  ```
+
+  This is safe only while the port is published on `127.0.0.1` alone.
+  Published on every interface, remote clients also arrive from the
+  gateway and could forge their address. Alternatively, run with
+  `--network host -e BIBLIOBUD_ADDR=127.0.0.1:8080`, where the proxy is
+  plain loopback and the default applies.
+- **Proxy in another container or on another host:** list the proxy's
+  address (as in the compose example, which gives Caddy a fixed address
+  for this). Unlisted, every client shares the proxy's login rate-limit
+  bucket, and cookies lose `Secure`.
+- **Trust only the proxy itself, never a range that also holds clients.**
+  A trusted client can forge its address. Avoid trusting a whole Docker
+  subnet: when a container's port is published, Docker's port forwarding
+  can make remote clients arrive from the network's gateway address,
+  which is inside the subnet.
+- With a proxy in front, don't also publish BiblioBud's port. Otherwise
+  clients can bypass the proxy over plain HTTP.
+- IPv4 proxies need IPv4 entries; `::/0` matches no IPv4 peer.
+  `BIBLIOBUD_TRUSTED_PROXIES=none` trusts nobody.
+
+Caddy sets both headers by default. nginx must set them, or the client's
+own headers pass through and are believed:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name books.example.com;
+    # ssl_certificate … ;
+
+    client_max_body_size 16m;   # imports are up to 16 MiB
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+The proxy owns HTTP-to-HTTPS redirects and HSTS.
+
+### Built-in TLS
+
+Without a proxy, BiblioBud can serve HTTPS itself from a PEM certificate
+and key. It also sends HSTS.
+
+```sh
+docker run -d --name bibliobud --restart unless-stopped \
+  -p 8443:8443 -v bibliobud-data:/data \
+  -v /etc/bibliobud/tls:/tls:ro \
+  -e BIBLIOBUD_ADDR=:8443 \
+  -e BIBLIOBUD_TLS_CERT=/tls/fullchain.pem \
+  -e BIBLIOBUD_TLS_KEY=/tls/privkey.pem \
+  bibliobud:local
+```
+
+User 65532 must be able to read the key. A renewed certificate takes
+effect on restart. There is no HTTP-to-HTTPS redirect and no automatic
+certificate (ACME) support; for those, use Caddy.
+
+## Backups
+
+Back up the SQLite database. The JSON export is a useful extra, not a
+replacement.
+
+### The database file
+
+The database runs in WAL mode. While the server runs, recent writes may
+sit in `bibliobud.db-wal`, so **never copy `bibliobud.db` alone from a
+running server**. Two safe ways:
+
+**Stop, copy, start.** A clean stop folds the WAL back into the main
+file. The server takes up to 10 s to finish in-flight requests, and
+`docker stop` kills it after 10 s by default, so give it longer.
+
+```sh
+docker stop -t 30 bibliobud
+docker cp bibliobud:/data/. ./bibliobud-backup-$(date +%F)/   # works on a stopped container
+docker start bibliobud
+```
+
+With a bind mount, copy the directory (`/srv/bibliobud`) instead. Copy any
+`-wal` and `-shm` files with it.
+
+**Live, with SQLite's backup API.** This copies a consistent snapshot
+without stopping the server. It needs the `sqlite3` command on the host
+and the database on a bind mount (or the volume's directory, from
+`docker volume inspect -f '{{.Mountpoint}}' bibliobud-data`, as root):
+
+```sh
+sudo sqlite3 /srv/bibliobud/bibliobud.db ".backup '/backups/bibliobud-$(date +%F).db'"
+```
+
+The result is a single self-contained file. Check it with `sqlite3
+<file> "PRAGMA integrity_check"`.
+
+**Restore.** Stop the server. Replace `bibliobud.db` with the backup,
+delete any `bibliobud.db-wal` and `bibliobud.db-shm` next to it, make the
+files owned by 65532, then start the server. Restoring is easiest with a
+bind mount. For a named volume, copy the backup into a fresh bind-mounted
+directory and run from that.
+
+### JSON export
+
+Each user can download their whole library from **Settings → Export everything**,
+or from `GET /api/v1/export` with a token. It holds that user's library,
+copies, shelves and tags. It doesn't hold their password or other users,
+and there is no JSON import yet. Keep it as a readable, portable copy
+alongside the database backup.
+
+## Upgrades
+
+1. Back up the database (above).
+2. Get the new version: `git pull`, then `docker build` (or `docker
+   compose build`).
+3. Recreate the container on the same volume: `docker stop -t 30
+   bibliobud && docker rm bibliobud` and the same `docker run`, or
+   `docker compose up -d`.
+
+Database migrations run at startup, forward only. Watch `docker logs`
+for `database ready … schema_version=N`. An older binary refuses to
+start on a database that a newer one migrated, so to roll back, restore
+the backup taken before the upgrade.
+
+## Settings
+
+Every setting is a flag and a `BIBLIOBUD_*` environment variable (flag
+over variable over default). In a container, use the variables. Run
+`docker run --rm bibliobud:local --help` for the full list with
+defaults. The meaning of each is in
+[design.md → Configuration](design.md#configuration). The image changes
+only two defaults: `BIBLIOBUD_DB=/data/bibliobud.db` and
+`BIBLIOBUD_ADDR=:8080`.
+
+A misspelled `BIBLIOBUD_*` variable is logged as a warning at startup.
+An invalid value stops the server with exit status 2 and a message
+naming the variable.

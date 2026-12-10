@@ -1,7 +1,11 @@
 package db
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,5 +196,43 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 		})
+	}
+}
+
+// shippedMigrations pins the SHA-256 of every merged migration, with line
+// endings normalized to LF. Migrations are append-only (docs/design.md,
+// "Migrations"): never change an entry here to make the test pass. A new
+// migration gets a new entry.
+var shippedMigrations = map[string]string{
+	"0001_init.sql": "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
+}
+
+func TestShippedMigrations(t *testing.T) {
+	files, err := fs.Glob(migrationFS, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, path := range files {
+		name := strings.TrimPrefix(path, "migrations/")
+		seen[name] = true
+		b, err := fs.ReadFile(migrationFS, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
+		got := hex.EncodeToString(sum[:])
+		want, ok := shippedMigrations[name]
+		switch {
+		case !ok:
+			t.Errorf("%s is not pinned: add %q: %q to shippedMigrations", name, name, got)
+		case got != want:
+			t.Errorf("%s changed (sha256 %s, pinned %s): shipped migrations are never edited; revert it and add a new migration", name, got, want)
+		}
+	}
+	for name := range shippedMigrations {
+		if !seen[name] {
+			t.Errorf("%s was deleted: shipped migrations are never removed", name)
+		}
 	}
 }

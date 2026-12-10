@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/importer"
 )
 
@@ -42,9 +43,14 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("no import source %q; sources are %s", name, strings.Join(names, ", ")))
 		return
 	}
+	deadline.Upload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, importer.MaxUpload)
 	var tooLarge *http.MaxBytesError
 	up, err := importer.ReadUpload(r, "file")
+	if deadline.Expired(err) {
+		a.requestTimeout(w)
+		return
+	}
 	if errors.As(err, &tooLarge) {
 		a.uploadTooLarge(w)
 		return
@@ -60,6 +66,9 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return // the client went away; rows applied so far stay
+	case deadline.Expired(err):
+		a.requestTimeout(w)
+		return
 	case errors.As(err, &tooLarge):
 		a.uploadTooLarge(w)
 		return
@@ -121,5 +130,6 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition",
 		`attachment; filename="bibliobud-export-`+now.Format(time.DateOnly)+`.json"`)
+	deadline.Download(w, r)
 	a.writeJSON(w, http.StatusOK, out)
 }
