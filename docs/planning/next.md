@@ -27,7 +27,7 @@ task, L needs several tasks.
 | "Add a user" form + `POST /api/v1/users` when signups are closed | S | T9 left it out; with signups closed, the owner can't add users |
 | N4: orphan book on rejected import row | S | |
 | N5: dedupe web/API import handlers | S | Part of the reviewer cleanup (below) |
-| Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move; done, web PR). Low: H3 `readEntryForm` (done, web PR); H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |
+| Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move; done, #29). Low: H3 `readEntryForm` (done, #29); H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |
 | Open Library "busy" message on rate limit | S | |
 | Session expiry visible to bearer clients | S | E.g. an `expires_at` refresh on `/me` |
 | `cmd/bibliobud` `run` tests | S | |
