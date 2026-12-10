@@ -2,9 +2,9 @@ package web
 
 import "net/http"
 
-// home serves GET /. It is a placeholder until the library page exists.
+// home serves GET /: the library is the home page.
 func (s *Web) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "home", nil)
+	http.Redirect(w, r, "/library", http.StatusSeeOther)
 }
 
 // notFound serves every path no other route matches.

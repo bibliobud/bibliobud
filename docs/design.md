@@ -94,7 +94,8 @@ Rules:
   wants to record about a book goes on their own rows (`user_books`,
   `copies`, shelves, tags).
 - **`user_books` is the anchor.** A book is "in your library" when this
-  row exists. Adding a copy, shelf or tag creates it if it's missing.
+  row exists. Adding a copy, shelf or tag creates it if it's missing, as
+  does setting a status, rating, date or notes.
 - **`status`** is one of `wanted`, `reading`, `read`, `dnf`, or null.
 - **Owned is derived.** You own a book when at least one `copies` row
   exists for it. There is no "owned" status.
@@ -232,6 +233,35 @@ The code is `internal/books`.
   picking it runs the ISBN lookup, which stores it. Works whose matching
   edition has no ISBN are left out; add those by hand.
 
+## Library
+
+The code is `internal/library`. It owns `user_books` and `copies`, reads
+the shelves and tags on an entry, and only reads `books`.
+
+- **Anchoring.** Every write that adds something to a book (status,
+  rating, dates, notes, a copy, and later a shelf or tag) first creates
+  the `user_books` row if it's missing, in the same `IMMEDIATE`
+  transaction, with `INSERT … ON CONFLICT DO NOTHING`. It checks that the
+  book exists first and fails with "book not found" otherwise, so a
+  mistyped id never anchors anything. Deleting the last copy leaves the
+  entry; the book is just no longer owned.
+- **Validation** (in Go): `rating` 1–5; dates are real `YYYY-MM-DD` dates;
+  notes (entry and copy) at most 10 000 characters. `finished_on` may be
+  before `started_on` (rereads and imported data do that).
+- **Copies.** `format` is `hardcover`, `paperback`, `ebook`, `audiobook`,
+  `other` or `""` (not set). `condition` is `new`, `like_new`,
+  `very_good`, `good`, `fair`, `poor` or `""`. E-books and audiobooks
+  count: you own a book when you have any copy of it.
+- **Listing.** The library is listed newest first, by
+  `(added_at, book_id)` descending; `book_id` breaks ties. Paging is by
+  keyset, not offset, so adding or removing books between pages never
+  skips or repeats one. The cursor is base64url of
+  `<added_at RFC 3339 UTC>|<book_id>`; clients treat it as opaque. The next
+  page is `WHERE (added_at, book_id) < (cursor)`, a row-value comparison
+  that SQLite and PostgreSQL both support. It is not signed: a forged
+  cursor can only page through the caller's own rows. Page size is 1–200,
+  default 50. The status filter takes a status or `none` (no status).
+
 ## Auth
 
 The code is `internal/auth`.
@@ -298,8 +328,9 @@ Book pages:
   this server nor Open Library knows the ISBN, or Open Library is down, it
   offers the add-book form prefilled with the ISBN.
 - `/books/new` (form) and `POST /books` add a book by hand.
-- `/books/{id}` is the book detail page. It is read-only so far; the
-  library controls are added there.
+- `/books/{id}` is the book detail page: the book's facts, and the
+  library controls (see the library pages below). After the add-book
+  form, `?notice=added` or `?notice=exists` shows a banner.
 - `/search?q=` searches local books, with a "Search Open Library" button
   (`&source=openlibrary`). Each Open Library result links to
   `/scan?isbn=…`.
@@ -318,6 +349,31 @@ library can be added later if that proves too limiting.
 
 HTMX handles in-place edits: status changes, shelf and tag toggles, and
 adding copies. Every page also works as a normal full-page load.
+
+Library pages (all need a signed-in user; `GET /` redirects to
+`/library`):
+
+```
+GET  /library?status=&cursor=                 the library, newest first
+GET  /books/{id}                              book detail; entry and copies if in the library
+POST /books/{id}/library                      add to library
+POST /books/{id}/library/delete               remove from library
+POST /books/{id}/entry                        set the posted fields of status, rating,
+                                              started_on, finished_on, notes
+POST /books/{id}/copies                       add a copy
+POST /books/{id}/copies/{copy_id}             edit a copy (the form posts every field)
+POST /books/{id}/copies/{copy_id}/delete      delete a copy
+```
+
+Other pages that show a book (scan, add, search) link to `/books/{id}` and
+use the `POST /books/{id}/library` form to add it. For the same reason
+as `/books/new` above, don't register any other `GET /books/<literal>`
+route: `ServeMux` panics at startup. A plain form POST redirects back to
+the book page (303). An HTMX
+POST gets the changed section (`entry` or `copies`) to swap in, or 422
+with the section showing its errors; the `htmx-config` meta tag tells
+HTMX to swap 422 responses. An unknown or non-canonical id is the 404
+page.
 
 Templates live in `internal/web/templates`: `layout.html` (the document
 shell, plus shared blocks), optional `partials/*.html`, and one file per
@@ -367,11 +423,11 @@ POST   /books                        manual entry
 
 GET    /library?status=&shelf=&tag=&cursor=&limit=
 GET    /library/{book_id}            entry with copies, shelves, tags
-PUT    /library/{book_id}            set status, rating, dates, notes
-DELETE /library/{book_id}
+PUT    /library/{book_id}            add if missing; replace status, rating, dates, notes
+DELETE /library/{book_id}            hard delete, with copies, shelf entries, tags
 
-POST   /library/{book_id}/copies
-PATCH  /copies/{id}
+POST   /library/{book_id}/copies     add a copy (adds the book if missing)
+PATCH  /copies/{id}                  change the fields present
 DELETE /copies/{id}
 
 GET    /shelves                      POST /shelves
@@ -418,6 +474,30 @@ GET    /export                       full JSON export
 - Lists return `{"items": [...], "next_cursor": "..."}`, where the cursor
   is opaque. `items` is always an array, and `next_cursor` is `null` on
   the last page.
+- JSON request bodies are at most 64 KiB (`413 request_too_large`
+  otherwise); an empty body counts as `{}`. Unknown fields, trailing data
+  and malformed JSON get `400 invalid_json`. A value that breaks a rule
+  gets `422 invalid_field`, with the field named in the message.
+- **Library shapes.** An entry is `{"book": {...}, "status", "rating",
+  "started_on", "finished_on", "notes", "added_at",
+  "owned", "copy_count"}`, where `book` has the shape above; unknown or
+  unset values are `null`. `GET
+  /library/{book_id}` adds `"copies"`, `"shelves"` and `"tags"` (arrays;
+  shelves and tags are `{"id", "name"}`). A copy is `{"id", "book_id",
+  "format", "condition", "signed", "acquired_on", "notes"}`.
+- `PUT /library/{book_id}` is a full replace of the five editable fields:
+  an omitted or `null` field is cleared (`""` and `0` are rejected; send
+  `null`). It answers `201` when it added the book, else `200`, with the
+  entry. `PATCH /copies/{id}` changes only the fields present;
+  `"acquired_on": null` clears the date.
+- `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
+  `none`), `cursor` and `limit` (1–200, default 50). Bad values get `400`
+  `invalid_status`, `invalid_cursor` or `invalid_limit`. `shelf` and `tag`
+  answer `501` until shelves and tags exist.
+- Library errors: `404 book_not_found` (no such book), `404
+  not_in_library` (the book isn't in your library) and `404
+  copy_not_found` (no such copy of yours; other users' copies look the
+  same).
 - Breaking changes go under `/api/v2`. Until a third-party client exists,
   documentation is the route list above plus request and response
   examples in handler tests.

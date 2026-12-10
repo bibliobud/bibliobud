@@ -1,26 +1,178 @@
-{{/*
-  Data is bookData. Read-only for now: books are shared and never
-  edited. The library controls (status, copies, shelves, tags) go here.
-*/}}
+{{/* Data is bookData (internal/web/library.go). */}}
 {{define "title"}}{{.Data.Book.Title}}{{end}}
 
 {{define "content"}}
-{{with .Data.Book}}
-{{if eq $.Data.Notice "added"}}<p class="notice" role="status">Book added.</p>
-{{else if eq $.Data.Notice "exists"}}<p class="notice" role="status">A book with that ISBN was already here, so nothing was added. This is it.</p>{{end}}
-<article class="book-detail">
-  {{if .CoverURL}}<img class="book-detail-cover" src="{{.CoverURL}}" alt="Cover of {{.Title}}" width="180" height="270">{{end}}
-  <div>
-    <h1>{{.Title}}</h1>
-    {{with .Authors}}<p class="book-authors">{{authors .}}</p>{{end}}
-    <dl class="book-facts">
-      {{with .Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
-      {{with .PublishedYear}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
-      {{with .PageCount}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
-      {{with .ISBN13}}<dt>ISBN</dt><dd>{{.}}</dd>{{end}}
-      <dt>Source</dt><dd>{{if eq .Source "openlibrary"}}Open Library{{else if eq .Source "goodreads"}}GoodReads import{{else}}Added by hand{{end}}</dd>
-    </dl>
-  </div>
+{{- $b := .Data.Book}}
+{{- if eq .Data.Notice "added"}}
+<p class="notice" role="status">Book added.</p>
+{{- else if eq .Data.Notice "exists"}}
+<p class="notice" role="status">A book with that ISBN was already here, so nothing was added. This is it.</p>
+{{- end}}
+<article class="book-page">
+  <header class="book-head">
+    {{- if $b.CoverURL}}
+    <img class="cover cover-large" src="{{$b.CoverURL}}" alt="" width="120" height="180">
+    {{- else}}
+    <span class="cover cover-large cover-blank" aria-hidden="true"></span>
+    {{- end}}
+    <div>
+      <h1>{{$b.Title}}</h1>
+      {{- with $b.Authors}}
+      <p class="book-authors">by {{authors .}}</p>
+      {{- end}}
+      <dl class="book-facts">
+        {{- with $b.Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
+        {{- with $b.PublishedYear}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
+        {{- with $b.PageCount}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
+        {{- with $b.ISBN13}}<dt>ISBN</dt><dd>{{.}}</dd>{{end}}
+        <dt>Source</dt><dd>{{if eq $b.Source "openlibrary"}}Open Library{{else if eq $b.Source "goodreads"}}GoodReads import{{else}}Added by hand{{end}}</dd>
+      </dl>
+    </div>
+  </header>
+
+  {{- if .Data.InLibrary}}
+  {{template "entry" .}}
+  {{template "copies" .}}
+  <section class="card danger-zone">
+    <h2>Remove from library</h2>
+    <p>This also deletes your copies, shelf entries and tags for this book.</p>
+    <form method="post" action="/books/{{$b.ID}}/library/delete"
+          hx-post="/books/{{$b.ID}}/library/delete" hx-confirm="Remove “{{$b.Title}}” from your library?">
+      <button type="submit" class="button-danger">Remove from library</button>
+    </form>
+  </section>
+  {{- else}}
+  <section class="card">
+    <p>This book is not in your library.</p>
+    <form method="post" action="/books/{{$b.ID}}/library">
+      <button type="submit">Add to library</button>
+    </form>
+  </section>
+  {{- end}}
 </article>
 {{end}}
-{{end}}
+
+{{/* The status, rating, dates and notes. HTMX swaps it after an edit. */}}
+{{define "entry"}}
+{{- $d := .Data}}{{$id := $d.Book.ID}}
+<section id="entry" class="card">
+  <h2>Reading</h2>
+  <form method="post" action="/books/{{$id}}/entry"
+        hx-post="/books/{{$id}}/entry" hx-target="#entry" hx-swap="outerHTML">
+    <fieldset class="status-buttons">
+      <legend>Status</legend>
+      {{- range $d.Statuses}}
+      <button type="submit" name="status" value="{{.}}" aria-pressed="{{if eq . $d.Entry.Status}}true{{else}}false{{end}}">{{.Label}}</button>
+      {{- end}}
+      <button type="submit" name="status" value="" aria-pressed="{{if $d.Entry.Status}}false{{else}}true{{end}}">No status</button>
+    </fieldset>
+    {{- with index $d.EntryErrors "status"}}<p class="field-error">{{.}}</p>{{end}}
+  </form>
+
+  <form method="post" action="/books/{{$id}}/entry" class="entry-details"
+        hx-post="/books/{{$id}}/entry" hx-target="#entry" hx-swap="outerHTML">
+    <div class="field">
+      <label for="rating">Rating</label>
+      <select id="rating" name="rating"{{with index $d.EntryErrors "rating"}} aria-invalid="true" aria-describedby="rating-error"{{end}}>
+        <option value="">No rating</option>
+        {{- range $d.Ratings}}
+        <option value="{{.}}"{{if eq (print .) $d.EntryForm.Rating}} selected{{end}}>{{stars .}}</option>
+        {{- end}}
+      </select>
+      {{- with index $d.EntryErrors "rating"}}<p class="field-error" id="rating-error">{{.}}</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="started_on">Started</label>
+      <input id="started_on" name="started_on" type="date" value="{{$d.EntryForm.StartedOn}}"{{with index $d.EntryErrors "started_on"}} aria-invalid="true" aria-describedby="started_on-error"{{end}}>
+      {{- with index $d.EntryErrors "started_on"}}<p class="field-error" id="started_on-error">{{.}}</p>{{end}}
+    </div>
+    <div class="field">
+      <label for="finished_on">Finished</label>
+      <input id="finished_on" name="finished_on" type="date" value="{{$d.EntryForm.FinishedOn}}"{{with index $d.EntryErrors "finished_on"}} aria-invalid="true" aria-describedby="finished_on-error"{{end}}>
+      {{- with index $d.EntryErrors "finished_on"}}<p class="field-error" id="finished_on-error">{{.}}</p>{{end}}
+    </div>
+    <div class="field field-wide">
+      <label for="notes">Notes</label>
+      <textarea id="notes" name="notes" rows="4" maxlength="10000"{{with index $d.EntryErrors "notes"}} aria-invalid="true" aria-describedby="notes-error"{{end}}>{{$d.EntryForm.Notes}}</textarea>
+      {{- with index $d.EntryErrors "notes"}}<p class="field-error" id="notes-error">{{.}}</p>{{end}}
+    </div>
+    <div class="field-wide"><button type="submit">Save</button></div>
+  </form>
+</section>
+{{- end}}
+
+{{/* The copies list and the "add a copy" form. HTMX swaps it after an edit. */}}
+{{define "copies"}}
+{{- $d := .Data}}{{$id := $d.Book.ID}}
+<section id="copies" class="card">
+  <h2>Copies you own{{with $d.Entry.Copies}} <span class="badge owned">{{len .}}</span>{{end}}</h2>
+  {{- if $d.CopyViews}}
+  <ul class="copy-list">
+    {{- range $d.CopyViews}}
+    <li class="copy">
+      <form method="post" action="/books/{{$id}}/copies/{{.ID}}"
+            hx-post="/books/{{$id}}/copies/{{.ID}}" hx-target="#copies" hx-swap="outerHTML">
+        {{template "copy-fields" .}}
+        <div class="copy-actions">
+          <button type="submit">Save</button>
+          <button type="submit" class="button-secondary" form="delete-copy-{{.ID}}">Delete</button>
+        </div>
+      </form>
+      <form id="delete-copy-{{.ID}}" method="post" action="/books/{{$id}}/copies/{{.ID}}/delete"
+            hx-post="/books/{{$id}}/copies/{{.ID}}/delete" hx-target="#copies" hx-swap="outerHTML"
+            hx-confirm="Delete this copy?"></form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p>You haven't recorded a copy. A book is “owned” when you have at least one.</p>
+  {{- end}}
+  <details class="add-copy"{{if or (not $d.CopyViews) $d.NewCopy.Errors}} open{{end}}>
+    <summary>Add a copy</summary>
+    <form method="post" action="/books/{{$id}}/copies"
+          hx-post="/books/{{$id}}/copies" hx-target="#copies" hx-swap="outerHTML">
+      {{template "copy-fields" $d.NewCopy}}
+      <div class="copy-actions"><button type="submit">Add copy</button></div>
+    </form>
+  </details>
+</section>
+{{- end}}
+
+{{/* The fields of one copy form. Its data is a copyView. */}}
+{{define "copy-fields"}}
+<div class="copy-fields">
+  <div class="field">
+    <label for="{{.Prefix}}-format">Format</label>
+    <select id="{{.Prefix}}-format" name="format">
+      <option value="">Not set</option>
+      {{- range .Formats}}
+      <option value="{{.}}"{{if eq . $.Form.Format}} selected{{end}}>{{label .}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="{{.Prefix}}-condition">Condition</label>
+    <select id="{{.Prefix}}-condition" name="condition">
+      <option value="">Not set</option>
+      {{- range .Conditions}}
+      <option value="{{.}}"{{if eq . $.Form.Condition}} selected{{end}}>{{label .}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="{{.Prefix}}-acquired_on">Acquired</label>
+    <input id="{{.Prefix}}-acquired_on" name="acquired_on" type="date" value="{{.Form.AcquiredOn}}">
+  </div>
+  <div class="field field-check">
+    <input id="{{.Prefix}}-signed" name="signed" type="checkbox" value="1"{{if .Form.Signed}} checked{{end}}>
+    <label for="{{.Prefix}}-signed">Signed</label>
+  </div>
+  <div class="field field-wide">
+    <label for="{{.Prefix}}-notes">Notes</label>
+    <input id="{{.Prefix}}-notes" name="notes" type="text" maxlength="10000" value="{{.Form.Notes}}">
+  </div>
+  {{- range .Errors}}
+  <p class="field-error field-wide">{{.}}</p>
+  {{- end}}
+</div>
+{{- end}}

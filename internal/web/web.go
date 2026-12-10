@@ -16,6 +16,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 //go:embed templates
@@ -30,6 +31,7 @@ type Web struct {
 	log    *slog.Logger
 	auth   *auth.Service
 	books  *books.Service
+	lib    *library.Service
 	static *staticFiles
 	pages  map[string]*template.Template
 }
@@ -39,15 +41,15 @@ type Web struct {
 // startup instead of on the first request. Data is stored in db (which must
 // already be migrated), and users sign in with authSvc.
 func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) (*Web, error) {
-	return newWeb(logger, authSvc, books.New(db, books.Options{}), templateFS, staticFS)
+	return newWeb(logger, db, authSvc, books.New(db, books.Options{}), templateFS, staticFS)
 }
 
-func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, templates, static fs.FS) (*Web, error) {
+func newWeb(logger *slog.Logger, db *sql.DB, authSvc *auth.Service, booksSvc *books.Service, templates, static fs.FS) (*Web, error) {
 	sf, err := loadStatic(static, "static")
 	if err != nil {
 		return nil, err
 	}
-	s := &Web{log: logger, auth: authSvc, books: booksSvc, static: sf}
+	s := &Web{log: logger, auth: authSvc, books: booksSvc, lib: library.New(db), static: sf}
 	s.pages, err = parseTemplates(templates, "templates", s.funcs())
 	if err != nil {
 		return nil, err
@@ -84,6 +86,19 @@ func (s *Web) routes() []route {
 		{"POST", "/books", s.createBook, signedIn},
 		{"GET", "/books/{id}", s.bookPage, signedIn}, // and /books/new
 		{"GET", "/settings", s.settingsPage, signedIn},
+
+		// Library: edits on the book page (GET /books/{id} above). Don't
+		// add another GET /books/<literal>: with the method-less 405
+		// pattern in Register, it and GET /books/{id} conflict and ServeMux
+		// panics, so /books/new is served by bookPage.
+		{"GET", "/library", s.libraryPage, signedIn},
+		{"POST", "/books/{id}/library", s.addToLibrary, signedIn},
+		{"POST", "/books/{id}/library/delete", s.removeFromLibrary, signedIn},
+		{"POST", "/books/{id}/entry", s.updateEntry, signedIn},
+		{"POST", "/books/{id}/copies", s.addCopy, signedIn},
+		{"POST", "/books/{id}/copies/{copy_id}", s.updateCopy, signedIn},
+		{"POST", "/books/{id}/copies/{copy_id}/delete", s.deleteCopy, signedIn},
+
 		{"POST", "/settings/password", s.changePassword, signedIn},
 		{"GET", "/static/{path...}", s.serveStatic, asset},
 		{"GET", "/favicon.ico", s.favicon, asset},
