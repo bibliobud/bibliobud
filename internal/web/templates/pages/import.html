@@ -8,7 +8,7 @@
 
   {{- with $d.Result}}
   <div class="card import-result" role="status">
-    <h2>Imported from {{$d.Label}}</h2>
+    <h2>{{if $d.Partial}}Partly imported{{else}}Imported{{end}} from {{$d.Label}}</h2>
     <dl class="account-facts">
       <dt>Added to your library</dt><dd>{{.Created}}</dd>
       <dt>Already there, updated</dt><dd>{{.Updated}}</dd>

@@ -198,6 +198,34 @@ func TestImportRejectedRowStoresNoBook(t *testing.T) {
 	}
 }
 
+// A database error stops the import, but the Result still counts the rows
+// committed before it, and they stay in the library.
+func TestImportDatabaseErrorKeepsCounts(t *testing.T) {
+	recs := []importer.Record{
+		{Row: 2, Title: "Saved", ISBN13: "not an isbn"},
+		{Row: 3, Title: "Boom"},
+		{Row: 4, Title: "Never reached"},
+	}
+	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+	f := newFixture(t, src)
+	if _, err := f.db.ExecContext(t.Context(), `CREATE TRIGGER boom BEFORE INSERT ON books
+		WHEN NEW.title = 'Boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v, want the trigger's", err)
+	}
+	checkCounts(t, "test", res, 1, 0, 0, 0, 1) // row 2's ignored ISBN
+	if res.Source != "test" || res.Applied() != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM user_books WHERE user_id = $1`, f.uid); n != 1 {
+		t.Errorf("%d entries, want 1", n)
+	}
+}
+
 func TestImportErrors(t *testing.T) {
 	f := newFixture(t)
 	if _, err := f.imp.Import(t.Context(), f.uid, "amazon", strings.NewReader("")); !errors.Is(err, importer.ErrUnknownSource) {

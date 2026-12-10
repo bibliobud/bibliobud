@@ -28,7 +28,9 @@ type importResultJSON struct {
 
 // importLibrary handles POST /import/{source}: a multipart/form-data
 // upload with the export in the "file" field. It answers 200 with the
-// counts and row errors; problems with single rows don't fail it.
+// counts and row errors; problems with single rows don't fail it. Rows
+// are committed one at a time, so after a 408 or 500 the rows applied
+// before it stay; importing the file again is safe.
 func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	name := r.PathValue("source")
@@ -61,7 +63,7 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_csv", up.Err.Error())
 		return
 	case importer.UploadFailed:
-		a.serverError(w, r, up.Err)
+		a.serverError(w, r, fmt.Errorf("import stopped after %d rows applied: %w", up.Result.Applied(), up.Err))
 		return
 	case importer.Imported:
 	default:

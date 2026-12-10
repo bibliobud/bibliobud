@@ -746,6 +746,12 @@ registered in `cmd/bibliobud` (`newServices`).
   only if the user has no copy of the book yet.
 - **Idempotent.** Importing the same file again creates nothing new and
   reports every row as updated.
+- **Stopped part-way.** Rows are committed one at a time, so an import cut
+  short (by a database error, the upload deadline, or the client leaving)
+  keeps the rows already applied. The web page shows those counts with
+  the error and says that importing the file again is safe. The API
+  answers with the error alone (its error shape has no counts); the
+  client re-imports the file.
 - **Counts.** `created` (new entries), `updated` (entries already there),
   `skipped` (rows the source marks as not to import), `failed` (rows that
   couldn't be imported). `errors` lists up to 1000 problems by row;

@@ -28,6 +28,8 @@ task, L needs several tasks.
 | ~~N4: orphan book on rejected import row~~ | S | **Done** (api cleanup PR): `library.ImportEntry.Validate` runs before the book is stored |
 | ~~N5: dedupe web/API import handlers~~ | S | **Done** (api cleanup PR): `importer.Service.ImportUpload` |
 | Readability pass (reviewer, 892fbf0) | M | Medium: ~~H1 merge the twin `api/shelves.go`/`api/tags.go`~~ (**done**, `api/collections.go`); H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move). Low: H3 `readEntryForm`; H4 one positive-ID parser; ~~H5 drop `optString`/`optInt` for `orNull`~~ (**done**). Runs after N3 as two PRs: web (H2, H3) and api (H1, H5, N4, N5); H4 goes to whichever lands second |
+| N2: per-login rate-limit table fails open (low, unowned) | S | When the table is full (10k keys) it stops tracking new logins, so an attacker with many addresses can fill it with junk logins and switch off the per-login limit for accounts not yet tracked; bcrypt still caps guess speed. Suggested fix: per-login buckets with LRU eviction |
+| Pre-#24 dev databases (low, unowned) | S | Databases created before #24 keep the old `books.source` CHECK, so Hardcover imports on them fail with a 500 until the DB is recreated. Fix: one line in CONTRIBUTING.md or the release notes |
 | Open Library "busy" message on rate limit | S | |
 | Session expiry visible to bearer clients | S | E.g. an `expires_at` refresh on `/me` |
 | `cmd/bibliobud` `run` tests | S | |

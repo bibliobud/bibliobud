@@ -15,6 +15,7 @@ type importData struct {
 	Error   string // why the upload failed, or ""
 	Result  *importer.Result
 	Label   string // the imported source's label, with Result
+	Partial bool   // the import stopped part-way; Error says why
 }
 
 // importPage serves GET /import: the upload form.
@@ -43,11 +44,22 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 		data.Source = fields["source"]
 		return s.imp.Source(data.Source)
 	})
+	// An import stopped part-way keeps the rows it applied: show them with
+	// the error.
+	const savedNote = " The rows counted above are saved; importing the file again is safe."
+	partial := up.Outcome != importer.Imported && up.Result.Applied() > 0
+	if partial {
+		data.Result, data.Label, data.Partial = &up.Result, up.Source.Label, true
+	}
 	switch up.Outcome {
 	case importer.UploadCanceled:
 		return // the browser went away; rows applied so far stay
 	case importer.UploadTimedOut:
-		fail(http.StatusRequestTimeout, "The upload took too long. Try again on a faster connection.")
+		msg := "The upload took too long. Try again on a faster connection."
+		if partial {
+			msg += savedNote
+		}
+		fail(http.StatusRequestTimeout, msg)
 	case importer.UploadTooLarge:
 		fail(http.StatusRequestEntityTooLarge,
 			fmt.Sprintf("The file is too large: the limit is %d MiB.", importer.MaxUpload>>20))
@@ -58,7 +70,12 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 	case importer.UploadBadFile:
 		fail(http.StatusUnprocessableEntity, "Can't import this file from "+up.Source.Label+": "+up.Err.Error())
 	case importer.UploadFailed:
-		s.serverError(w, r, up.Err)
+		if !partial {
+			s.serverError(w, r, up.Err)
+			return
+		}
+		s.log.Error("import stopped part-way", "rows_applied", up.Result.Applied(), "err", up.Err)
+		fail(http.StatusInternalServerError, "Something went wrong on our side part-way through the import."+savedNote)
 	case importer.Imported:
 		data.Result, data.Label = &up.Result, up.Source.Label
 		s.render(w, r, http.StatusOK, "import", data)

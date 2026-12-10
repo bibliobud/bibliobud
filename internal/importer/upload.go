@@ -79,7 +79,7 @@ const (
 type UploadResult struct {
 	Outcome UploadOutcome
 	Source  Source // the source pick chose, once it has chosen
-	Result  Result // with Imported
+	Result  Result // the counts; after an error part-way, of the rows already committed (see Result.Applied)
 	Err     error  // with UploadBadFile and UploadFailed
 }
 
