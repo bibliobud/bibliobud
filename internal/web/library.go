@@ -21,57 +21,103 @@ type statusTab struct {
 type libraryData struct {
 	Tabs  []statusTab
 	Items []library.Entry
-	// Status is the current filter: "", a status, or "none".
-	Status string
+	// Filter is the current filter; its Cursor is "".
+	Filter libraryFilter
+	// Shelves and Tags fill the filter form's menus.
+	Shelves []collectionItem
+	Tags    []collectionItem
 	// Older is the link to the next page, or "" on the last page.
 	Older string
 }
 
-// libraryPage serves GET /library?status=&cursor=: the user's books,
-// newest first, filtered by status.
+// libraryFilter is the query of a library page link.
+type libraryFilter struct {
+	Status string // "", a status, or "none"
+	Shelf  int64  // 0 for any
+	Tag    int64  // 0 for any
+	Cursor string
+}
+
+func (f libraryFilter) href() string {
+	q := url.Values{}
+	if f.Status != "" {
+		q.Set("status", f.Status)
+	}
+	if f.Shelf != 0 {
+		q.Set("shelf", strconv.FormatInt(f.Shelf, 10))
+	}
+	if f.Tag != 0 {
+		q.Set("tag", strconv.FormatInt(f.Tag, 10))
+	}
+	if f.Cursor != "" {
+		q.Set("cursor", f.Cursor)
+	}
+	if len(q) == 0 {
+		return "/library"
+	}
+	return "/library?" + q.Encode()
+}
+
+// ClearHref is the library with this status filter but any shelf or tag.
+func (f libraryFilter) ClearHref() string {
+	return libraryFilter{Status: f.Status}.href()
+}
+
+// libraryPage serves GET /library?status=&shelf=&tag=&cursor=: the
+// user's books, newest first, filtered by status, shelf and tag. An empty
+// shelf or tag (from the filter form's "Any") means no filter.
 func (s *Web) libraryPage(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
-	status := r.URL.Query().Get("status")
-	items, next, err := s.lib.List(r.Context(), u.ID, library.ListOptions{
-		Status: status, Cursor: r.URL.Query().Get("cursor"),
-	})
-	var verr *library.ValidationError
-	if errors.As(err, &verr) || errors.Is(err, library.ErrInvalidCursor) {
+	q := r.URL.Query()
+	f := libraryFilter{Status: q.Get("status")}
+	shelf, ok1 := parseFilterID(q.Get("shelf"))
+	tag, ok2 := parseFilterID(q.Get("tag"))
+	if !ok1 || !ok2 {
 		s.renderError(w, r, http.StatusBadRequest, "That library filter or page link isn't valid.")
 		return
 	}
-	if err != nil {
+	f.Shelf, f.Tag = shelf, tag
+	items, next, err := s.lib.List(r.Context(), u.ID, library.ListOptions{
+		Status: f.Status, Shelf: f.Shelf, Tag: f.Tag, Cursor: q.Get("cursor"),
+	})
+	var verr *library.ValidationError
+	switch {
+	case errors.As(err, &verr) || errors.Is(err, library.ErrInvalidCursor):
+		s.renderError(w, r, http.StatusBadRequest, "That library filter or page link isn't valid.")
+		return
+	case errors.Is(err, library.ErrShelfNotFound) || errors.Is(err, library.ErrTagNotFound):
+		s.notFound(w, r)
+		return
+	case err != nil:
 		s.serverError(w, r, err)
 		return
 	}
 
-	data := libraryData{Items: items, Status: status}
+	data := libraryData{Items: items, Filter: f}
+	if data.Shelves, err = s.shelfKind().list(r.Context(), u.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if data.Tags, err = s.tagKind().list(r.Context(), u.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	tabs := []struct{ value, label string }{{"", "All"}}
 	for _, st := range library.Statuses {
 		tabs = append(tabs, struct{ value, label string }{string(st), st.Label()})
 	}
 	tabs = append(tabs, struct{ value, label string }{library.StatusFilterNone, "No status"})
 	for _, t := range tabs {
-		data.Tabs = append(data.Tabs, statusTab{Label: t.label, Href: libraryHref(t.value, ""), Current: t.value == status})
+		tf := f
+		tf.Status = t.value
+		data.Tabs = append(data.Tabs, statusTab{Label: t.label, Href: tf.href(), Current: t.value == f.Status})
 	}
 	if next != "" {
-		data.Older = libraryHref(status, next)
+		nf := f
+		nf.Cursor = next
+		data.Older = nf.href()
 	}
 	s.render(w, r, http.StatusOK, "library", data)
-}
-
-func libraryHref(status, cursor string) string {
-	q := url.Values{}
-	if status != "" {
-		q.Set("status", status)
-	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
-	if len(q) == 0 {
-		return "/library"
-	}
-	return "/library?" + q.Encode()
 }
 
 // entryForm holds the values of the entry form, to show them again with
@@ -126,6 +172,15 @@ type bookData struct {
 	EntryErrors fieldErrors
 	CopyViews   []copyView
 	NewCopy     copyView
+
+	// The shelves-tags section: every shelf and tag of the user, marked
+	// on when the book has it, and the "new shelf" and "new tag" boxes.
+	ShelfToggles []collectionToggle
+	TagToggles   []collectionToggle
+	NewShelf     string
+	ShelfError   string
+	NewTag       string
+	TagError     string
 }
 
 // loadBook builds the book page data for the signed-in user. It writes
@@ -167,6 +222,10 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 				Format: c.Format, Condition: c.Condition, Signed: c.Signed,
 				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
 			}))
+		}
+		if err := s.loadToggles(r, &data); err != nil {
+			s.serverError(w, r, err)
+			return data, false
 		}
 		return data, true
 	}
@@ -257,10 +316,11 @@ func (s *Web) readBookForm(w http.ResponseWriter, r *http.Request) (int64, bool)
 	return id, true
 }
 
-// libraryErr handles an error from a library write on a book page:
-// a missing book gets the 404 page, anything else the 500 page.
+// libraryErr handles an error from a library write: a missing book,
+// copy, shelf or tag gets the 404 page, anything else the 500 page.
 func (s *Web) libraryErr(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, library.ErrBookNotFound) || errors.Is(err, library.ErrNotInLibrary) || errors.Is(err, library.ErrCopyNotFound) {
+	if errors.Is(err, library.ErrBookNotFound) || errors.Is(err, library.ErrNotInLibrary) || errors.Is(err, library.ErrCopyNotFound) ||
+		errors.Is(err, library.ErrShelfNotFound) || errors.Is(err, library.ErrTagNotFound) {
 		s.notFound(w, r)
 		return
 	}
@@ -385,6 +445,7 @@ func libraryMessage(e *library.ValidationError) string {
 		"notes":       "Notes",
 		"format":      "Format",
 		"condition":   "Condition",
+		"name":        "Name",
 	}[e.Field]
 	if label == "" {
 		label = e.Field

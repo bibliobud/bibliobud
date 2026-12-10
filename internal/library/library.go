@@ -1,9 +1,10 @@
 // Package library holds each user's library: entries (user_books), the
-// copies they own, and read access to the shelves and tags on an entry.
+// copies they own, and their shelves and tags.
 //
 // The rules are in "Data model" and "Library" in docs/design.md. In
 // short: a book is in your library when its user_books row exists (the
-// anchor), and adding a copy creates that row if it's missing. Owned is
+// anchor), and adding a copy, shelf entry or tag creates that row if it's
+// missing. Owned is
 // derived from copies. Removing a book is a hard delete that cascades to
 // its copies, shelf entries and tags. Shared books rows are only read.
 package library

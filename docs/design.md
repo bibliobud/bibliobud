@@ -235,11 +235,11 @@ The code is `internal/books`.
 
 ## Library
 
-The code is `internal/library`. It owns `user_books` and `copies`, reads
-the shelves and tags on an entry, and only reads `books`.
+The code is `internal/library`. It owns `user_books`, `copies`,
+`shelves`, `shelf_books`, `tags` and `book_tags`, and only reads `books`.
 
 - **Anchoring.** Every write that adds something to a book (status,
-  rating, dates, notes, a copy, and later a shelf or tag) first creates
+  rating, dates, notes, a copy, a shelf entry or a tag) first creates
   the `user_books` row if it's missing, in the same `IMMEDIATE`
   transaction, with `INSERT … ON CONFLICT DO NOTHING`. It checks that the
   book exists first and fails with "book not found" otherwise, so a
@@ -261,6 +261,30 @@ the shelves and tags on an entry, and only reads `books`.
   that SQLite and PostgreSQL both support. It is not signed: a forged
   cursor can only page through the caller's own rows. Page size is 1–200,
   default 50. The status filter takes a status or `none` (no status).
+  The shelf and tag filters take one id each, and all filters combine
+  (AND) as `EXISTS` subqueries on `shelf_books` and `book_tags`. A shelf
+  or tag id that isn't the user's is "not found", not an empty list. The
+  cursor doesn't record the filters; send the same ones with it.
+- **Shelves and tags** are per-user named collections; the code for the
+  two is shared.
+  - Names are trimmed, 1–100 characters, with no control characters
+    (so no line breaks). They are unique per user ignoring case. Create
+    is `INSERT … ON CONFLICT DO NOTHING RETURNING id`, so a taken name
+    returns no row; rename checks for another row with
+    `lower(name) = lower($1)` inside the `IMMEDIATE` transaction, so
+    renaming "sci-fi" to "Sci-Fi" works.
+  - Shelves sort by `position` (0–1 000 000, default 0), then name
+    ignoring case; tags sort by name. Only the API sets a position; the
+    web UI has no reordering, so shelves are alphabetical unless an API
+    client moves them.
+  - Shelving or tagging a book anchors its entry (see above). Doing it
+    twice changes nothing. Taking a book off a shelf or untagging it is
+    not an error when it wasn't there, and leaves the entry.
+  - Deleting a shelf or tag removes only its links; the books stay in
+    the library. Lists show each shelf's and tag's book count.
+  - Adding by name (the book page's "new shelf" box) uses the existing
+    shelf or tag of that name, ignoring case, or creates it, in the same
+    transaction as the anchor and the link.
 
 ## Auth
 
@@ -354,7 +378,7 @@ Library pages (all need a signed-in user; `GET /` redirects to
 `/library`):
 
 ```
-GET  /library?status=&cursor=                 the library, newest first
+GET  /library?status=&shelf=&tag=&cursor=     the library, newest first; empty shelf/tag = any
 GET  /books/{id}                              book detail; entry and copies if in the library
 POST /books/{id}/library                      add to library
 POST /books/{id}/library/delete               remove from library
@@ -363,14 +387,30 @@ POST /books/{id}/entry                        set the posted fields of status, r
 POST /books/{id}/copies                       add a copy
 POST /books/{id}/copies/{copy_id}             edit a copy (the form posts every field)
 POST /books/{id}/copies/{copy_id}/delete      delete a copy
+POST /books/{id}/shelves                      put on the shelf named `name` (created if new)
+POST /books/{id}/shelves/{shelf_id}           on=1 puts it on the shelf, on=0 takes it off
+POST /books/{id}/tags                         tag with the tag named `name` (created if new)
+POST /books/{id}/tags/{tag_id}                on=1 tags, on=0 untags
+
+GET  /shelves                                 shelves with book counts; create, rename, delete
+POST /shelves                                 create (`name`)
+POST /shelves/{id}                            rename (`name`)
+POST /shelves/{id}/delete                     delete; its books stay in the library
+GET  /tags, POST /tags, POST /tags/{id},
+POST /tags/{id}/delete                        the same for tags
 ```
+
+The toggles post the wanted state rather than "flip", so a double
+submit can't undo itself. Each shelf and tag on its page links to the
+library filtered by it, and the library page has a shelf and tag filter
+form when the user has any.
 
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
 use the `POST /books/{id}/library` form to add it. For the same reason
 as `/books/new` above, don't register any other `GET /books/<literal>`
 route: `ServeMux` panics at startup. A plain form POST redirects back to
 the book page (303). An HTMX
-POST gets the changed section (`entry` or `copies`) to swap in, or 422
+POST gets the changed section (`entry`, `shelves-tags` or `copies`) to swap in, or 422
 with the section showing its errors; the `htmx-config` meta tag tells
 HTMX to swap 422 responses. An unknown or non-canonical id is the 404
 page.
@@ -491,13 +531,27 @@ GET    /export                       full JSON export
   entry. `PATCH /copies/{id}` changes only the fields present;
   `"acquired_on": null` clears the date.
 - `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
-  `none`), `cursor` and `limit` (1–200, default 50). Bad values get `400`
-  `invalid_status`, `invalid_cursor` or `invalid_limit`. `shelf` and `tag`
-  answer `501` until shelves and tags exist.
+  `none`), `shelf` and `tag` (ids), `cursor` and `limit` (1–200, default
+  50); the filters combine. Bad values get `400` `invalid_status`,
+  `invalid_shelf`, `invalid_tag`, `invalid_cursor` or `invalid_limit`; a
+  shelf or tag that isn't yours gets `404 shelf_not_found` or
+  `tag_not_found`.
+- **Shelves and tags.** A shelf is `{"id", "name", "position",
+  "book_count"}`, a tag `{"id", "name", "book_count"}`. `GET /shelves`
+  and `GET /tags` return every one as a single page. `POST` takes
+  `{"name"}` (shelves also `"position"`) and answers `201`; `PATCH`
+  changes the fields present (`name`, and `position` for shelves; `null`
+  is rejected) and answers `200`. A name you already have, ignoring
+  case, is `409 shelf_exists` or `tag_exists`. `DELETE /shelves/{id}`
+  and `/tags/{id}` answer `204`.
+- `PUT /shelves/{id}/books/{book_id}` and `PUT
+  /library/{book_id}/tags/{tag_id}` add the book to the library if
+  needed, then link it; both are idempotent and answer `204`. The
+  matching `DELETE`s answer `204` even if the link wasn't there.
 - Library errors: `404 book_not_found` (no such book), `404
-  not_in_library` (the book isn't in your library) and `404
-  copy_not_found` (no such copy of yours; other users' copies look the
-  same).
+  not_in_library` (the book isn't in your library), `404
+  copy_not_found`, `404 shelf_not_found` and `404 tag_not_found` (none
+  of yours with that id; other users' look the same).
 - Breaking changes go under `/api/v2`. Until a third-party client exists,
   documentation is the route list above plus request and response
   examples in handler tests.
