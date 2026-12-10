@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -149,7 +150,7 @@ func run(logger *slog.Logger, cfg config) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		ErrorLog:          log.New(serverLogWriter{logger}, "", 0),
 		TLSConfig:         tlsConfig,
 	}
 
@@ -244,4 +245,19 @@ func hsts(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// serverLogWriter routes http.Server's error log to logger. Failed TLS
+// handshakes (scanners, plain-HTTP clients on the HTTPS port) are routine
+// on an exposed port, so they go at debug level; the rest at error.
+type serverLogWriter struct{ logger *slog.Logger }
+
+func (w serverLogWriter) Write(p []byte) (int, error) {
+	msg := strings.TrimSpace(string(p))
+	level := slog.LevelError
+	if strings.Contains(msg, "TLS handshake error") {
+		level = slog.LevelDebug
+	}
+	w.logger.Log(context.Background(), level, msg)
+	return len(p), nil
 }

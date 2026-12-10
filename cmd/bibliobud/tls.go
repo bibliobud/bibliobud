@@ -16,7 +16,8 @@ func loadTLS(cfg config) (*tls.Config, error) {
 	}
 	cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
 	if err != nil {
-		return nil, fmt.Errorf("load --tls-cert %q and --tls-key %q: %w", cfg.TLSCert, cfg.TLSKey, err)
+		return nil, fmt.Errorf("load TLS certificate %q (--tls-cert or BIBLIOBUD_TLS_CERT) and key %q (--tls-key or BIBLIOBUD_TLS_KEY): %w",
+			cfg.TLSCert, cfg.TLSKey, err)
 	}
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,

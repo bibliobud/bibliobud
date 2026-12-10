@@ -8,6 +8,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -151,5 +153,31 @@ func TestIsLoopbackAddr(t *testing.T) {
 		if got := isLoopbackAddr(addr); got != want {
 			t.Errorf("isLoopbackAddr(%q) = %v, want %v", addr, got, want)
 		}
+	}
+}
+
+func TestLoadConfigTLSPrecedence(t *testing.T) {
+	environ := []string{"BIBLIOBUD_TLS_CERT=env-cert.pem", "BIBLIOBUD_TLS_KEY=env-key.pem"}
+	c, err := loadConfig(nil, environ)
+	if err != nil || c.TLSCert != "env-cert.pem" || c.TLSKey != "env-key.pem" {
+		t.Errorf("env only: %q, %q, %v", c.TLSCert, c.TLSKey, err)
+	}
+	c, err = loadConfig([]string{"--tls-cert", "flag-cert.pem", "--tls-key=flag-key.pem"}, environ)
+	if err != nil || c.TLSCert != "flag-cert.pem" || c.TLSKey != "flag-key.pem" {
+		t.Errorf("flags and env: %q, %q, %v; want the flags", c.TLSCert, c.TLSKey, err)
+	}
+}
+
+func TestServerLogWriter(t *testing.T) {
+	var b strings.Builder
+	logger := slog.New(slog.NewTextHandler(&b, nil)) // info and above
+	l := log.New(serverLogWriter{logger}, "", 0)
+	l.Print("http: TLS handshake error from 192.0.2.1:5555: client sent an HTTP request to an HTTPS server")
+	if b.Len() != 0 {
+		t.Errorf("handshake error logged at info or above: %s", b.String())
+	}
+	l.Print("http: Accept error: too many open files")
+	if !strings.Contains(b.String(), "level=ERROR") || !strings.Contains(b.String(), "Accept error") {
+		t.Errorf("other server errors must stay at error level: %q", b.String())
 	}
 }

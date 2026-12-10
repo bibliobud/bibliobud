@@ -686,7 +686,9 @@ but plain-HTTP LAN installs keep working. Two ways to get HTTPS:
 - **Built-in TLS:** set `--tls-cert` and `--tls-key` (standard library
   only; TLS 1.2 minimum). The pair is loaded at startup, before the
   database is opened, so a bad file fails fast; replacing it needs a
-  restart. There is no HTTP-to-HTTPS redirect listener.
+  restart. There is no HTTP-to-HTTPS redirect listener. Failed TLS
+  handshakes (scanners, plain-HTTP clients) are logged at debug level,
+  not error.
 
 Over built-in TLS, every response carries
 `Strict-Transport-Security: max-age=31536000`: no `includeSubDomains`
