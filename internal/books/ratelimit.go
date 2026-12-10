@@ -101,12 +101,6 @@ func (l *limiter) backoff(d time.Duration) {
 	}
 }
 
-func (l *limiter) setInterval(d time.Duration) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.interval = d
-}
-
 // retryAfter parses a Retry-After header (delta-seconds or an HTTP-date)
 // as a duration from now. ok is false if h is empty or malformed.
 func retryAfter(h string, now time.Time) (d time.Duration, ok bool) {

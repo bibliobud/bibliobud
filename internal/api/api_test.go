@@ -13,6 +13,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 type testServer struct {
@@ -27,8 +28,7 @@ func newServer(t *testing.T) *testServer {
 	db := dbtest.Open(t)
 	booksSvc, ol := bookstest.NewService(t, db)
 	mux := http.NewServeMux()
-	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, authtest.NewService(t, db))
-	a.books = booksSvc
+	a := New(slog.New(slog.NewTextHandler(io.Discard, nil)), authtest.NewService(t, db), booksSvc, library.New(db))
 	a.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

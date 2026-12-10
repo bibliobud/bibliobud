@@ -5,7 +5,6 @@
 package api
 
 import (
-	"database/sql"
 	"log/slog"
 	"net/http"
 
@@ -21,17 +20,15 @@ const Prefix = "/api/v1"
 // API holds the dependencies shared by the JSON handlers.
 type API struct {
 	log   *slog.Logger
-	db    *sql.DB
 	auth  *auth.Service
 	books *books.Service
 	lib   *library.Service
 }
 
-// New returns an API that logs to logger, stores data in db (which must
-// already be migrated) and signs users in with authSvc. Book metadata
-// comes from Open Library; tests swap in a fake by setting books.
-func New(logger *slog.Logger, db *sql.DB, authSvc *auth.Service) *API {
-	return &API{log: logger, db: db, auth: authSvc, books: books.New(db, books.Options{}), lib: library.New(db)}
+// New returns an API that logs to logger and serves the given services.
+// The caller builds them once and shares them with the web UI.
+func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service) *API {
+	return &API{log: logger, auth: authSvc, books: booksSvc, lib: libSvc}
 }
 
 // publicRoutes are the routes that work without signing in. Every other

@@ -67,9 +67,13 @@ func NewOpenLibrary(t testing.TB) *OpenLibrary {
 func NewService(t testing.TB, db *sql.DB) (*books.Service, *OpenLibrary) {
 	t.Helper()
 	o := NewOpenLibrary(t)
-	return books.New(db, books.Options{
+	svc, err := books.New(db, books.Options{
 		OpenLibraryURL: o.URL, HTTPClient: o.Client(), RequestInterval: time.Nanosecond,
-	}), o
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, o
 }
 
 // AddEdition makes isbn (as Open Library files it: ISBN-10 or ISBN-13)

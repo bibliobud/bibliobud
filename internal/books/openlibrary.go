@@ -17,7 +17,7 @@ import (
 
 // UserAgent identifies BiblioBud to Open Library, which asks API clients
 // to say who they are. It names the project, never the person running it,
-// unless they opt in with SetContact.
+// unless they opt in with Options.Contact.
 const UserAgent = "BiblioBud/0.1 (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)"
 
 // maxResponse bounds an Open Library response body.
@@ -35,10 +35,11 @@ type Result struct {
 }
 
 type openLibrary struct {
-	base   string
-	client *http.Client
-	now    func() time.Time // the book-data clock (years); state.now times requests
-	state  *olState
+	base      string
+	client    *http.Client
+	userAgent string
+	now       func() time.Time // the book-data clock (years); state.now times requests
+	state     *olState
 }
 
 // get fetches path (with its query) from Open Library and decodes the
@@ -64,7 +65,7 @@ func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) err
 	if err != nil {
 		return fmt.Errorf("books: open library request: %w", err)
 	}
-	req.Header.Set("User-Agent", userAgent())
+	req.Header.Set("User-Agent", o.userAgent)
 	req.Header.Set("Accept", "application/json")
 	resp, err := o.client.Do(req)
 	if err != nil {

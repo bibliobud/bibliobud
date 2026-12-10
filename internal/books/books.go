@@ -103,17 +103,22 @@ type Options struct {
 	HTTPClient *http.Client
 	// RequestInterval is the minimum gap between Open Library requests.
 	// Zero means Open Library's published limit: one request a second, or
-	// three with a contact email (SetContact). Tests make it tiny. Every
-	// Service with the same OpenLibraryURL shares one limiter, and the
-	// first one built sets its interval.
+	// three with a Contact. Tests make it tiny.
 	RequestInterval time.Duration
+	// Contact is an email sent to Open Library in the User-Agent, or ""
+	// for none. Open Library allows identified clients three requests a
+	// second instead of one. It names whoever runs the server, so it is
+	// opt-in. It must pass ValidateContact.
+	Contact string
 }
 
 // DefaultTimeout bounds each Open Library request, so a slow upstream
 // fails fast and the user can enter the book by hand instead.
 const DefaultTimeout = 5 * time.Second
 
-// Service stores books and fetches their metadata.
+// Service stores books and fetches their metadata. It owns its Open
+// Library rate limiter, negative cache and metrics, so a process should
+// build one and share it.
 type Service struct {
 	db  *sql.DB
 	ol  *openLibrary
@@ -121,8 +126,15 @@ type Service struct {
 }
 
 // New returns a Service storing books in db, which must already be
-// migrated.
-func New(db *sql.DB, opts Options) *Service {
+// migrated. It fails only if opts.Contact is not a bare email address.
+func New(db *sql.DB, opts Options) (*Service, error) {
+	if err := ValidateContact(opts.Contact); err != nil {
+		return nil, fmt.Errorf("books: contact: %w", err)
+	}
+	interval := opts.RequestInterval
+	if interval <= 0 {
+		interval = intervalFor(opts.Contact)
+	}
 	s := &Service{db: db, now: time.Now}
 	base := opts.OpenLibraryURL
 	if base == "" {
@@ -134,10 +146,11 @@ func New(db *sql.DB, opts Options) *Service {
 	}
 	base = strings.TrimSuffix(base, "/")
 	s.ol = &openLibrary{
-		base:   base,
-		client: client,
-		now:    func() time.Time { return s.now() },
-		state:  stateFor(base, opts.RequestInterval),
+		base:      base,
+		client:    client,
+		userAgent: userAgentFor(opts.Contact),
+		now:       func() time.Time { return s.now() },
+		state:     newState(interval, time.Now, sleepCtx),
 	}
-	return s
+	return s, nil
 }

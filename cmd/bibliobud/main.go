@@ -19,6 +19,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
+	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
 
@@ -98,21 +99,39 @@ func main() {
 	}
 }
 
+// services are the domain services, built once per process and shared by
+// the web UI and the API. Sharing books matters: its Open Library rate
+// limit, negative cache and metrics must cover the whole process.
+type services struct {
+	auth  *auth.Service
+	books *books.Service
+	lib   *library.Service
+}
+
+// newServices builds the services on conn, which must already be migrated.
+func newServices(conn *sql.DB, cfg config) (services, error) {
+	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup, SessionLifetime: cfg.SessionLifetime})
+	if err != nil {
+		return services{}, err
+	}
+	booksSvc, err := books.New(conn, books.Options{Contact: cfg.OpenLibraryContact})
+	if err != nil {
+		return services{}, err
+	}
+	return services{auth: authSvc, books: booksSvc, lib: library.New(conn)}, nil
+}
+
 // newHandler builds the full HTTP handler: routes, CSRF protection and
 // request logging. The API owns /api/v1/; the web UI owns everything else,
 // including the HTML 404 for unknown paths.
-func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, error) {
-	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup, SessionLifetime: cfg.SessionLifetime})
+func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
+	a := api.New(logger, svc.auth, svc.books, svc.lib)
+	ui, err := web.New(logger, svc.auth, svc.books, svc.lib)
 	if err != nil {
 		return nil, err
 	}
-	a := api.New(logger, conn, authSvc)
-	ui, err := web.New(logger, conn, authSvc)
-	if err != nil {
-		return nil, err
-	}
-	// Never DefaultServeMux: internal/books imports expvar, which registers
-	// /debug/vars (cmdline, memstats) there.
+	// Never DefaultServeMux: any imported package may register handlers
+	// there (expvar adds /debug/vars, for one).
 	mux := http.NewServeMux()
 	a.Register(mux)
 	ui.Register(mux)
@@ -134,10 +153,6 @@ func run(logger *slog.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := books.SetContact(cfg.OpenLibraryContact); err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -157,7 +172,11 @@ func run(logger *slog.Logger, args []string) error {
 	}
 	logger.Info("database ready", "path", cfg.DB, "schema_version", version)
 
-	handler, err := newHandler(logger, conn, cfg)
+	svc, err := newServices(conn, cfg)
+	if err != nil {
+		return err
+	}
+	handler, err := newHandler(logger, svc)
 	if err != nil {
 		return err
 	}
@@ -173,7 +192,7 @@ func run(logger *slog.Logger, args []string) error {
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
-	go logOpenLibraryStats(ctx, logger)
+	go logOpenLibraryStats(ctx, logger, svc.books)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -201,20 +220,20 @@ func run(logger *slog.Logger, args []string) error {
 		logger.Warn("graceful shutdown incomplete; closing remaining connections", "err", err)
 		srv.Close()
 	}
-	books.LogStats(logger)
+	svc.books.LogStats(logger)
 	logger.Info("stopped")
 	return nil
 }
 
 // logOpenLibraryStats logs Open Library traffic every statsInterval until
 // ctx ends. Quiet periods log nothing.
-func logOpenLibraryStats(ctx context.Context, logger *slog.Logger) {
+func logOpenLibraryStats(ctx context.Context, logger *slog.Logger, booksSvc *books.Service) {
 	t := time.NewTicker(statsInterval)
 	defer t.Stop()
 	for {
 		select {
 		case <-t.C:
-			books.LogStats(logger)
+			booksSvc.LogStats(logger)
 		case <-ctx.Done():
 			return
 		}
