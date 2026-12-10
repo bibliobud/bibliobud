@@ -1,16 +1,12 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 )
-
-// maxSessionBody bounds the login request body.
-const maxSessionBody = 64 << 10
 
 // userJSON is a user as the API shows it. Email is null when the user
 // has none.
@@ -49,15 +45,19 @@ type createSessionResponse struct {
 //	{"token": "<64 hex chars>", "expires_at": "…", "user": {…}}
 //
 // The token goes in "Authorization: Bearer <token>". No cookie is set.
+// Errors: 400 invalid_json, 413 request_too_large, 422 invalid_field
+// (login or password missing), 401 invalid_credentials.
 func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 	var req createSessionRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSessionBody))
-	if err := dec.Decode(&req); err != nil {
-		a.writeError(w, http.StatusBadRequest, "invalid_request", "body must be JSON: {\"login\": \"...\", \"password\": \"...\"}")
+	if !a.decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Login == "" || req.Password == "" {
-		a.writeError(w, http.StatusBadRequest, "invalid_request", "login and password are required")
+	if req.Login == "" {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "login is required")
+		return
+	}
+	if req.Password == "" {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "password is required")
 		return
 	}
 	u, err := a.auth.Login(r.Context(), req.Login, req.Password)

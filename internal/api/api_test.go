@@ -139,12 +139,17 @@ func TestSessionAPI(t *testing.T) {
 	}
 
 	t.Run("bad requests", func(t *testing.T) {
-		for _, body := range []string{"", "not json", `{"login": "ada"}`, `{"password": "x"}`, `[]`} {
-			resp := request(t, srv, "POST", Prefix+"/session", "", body)
-			if b := decodeError(t, resp); resp.StatusCode != 400 || b.Error.Code != "invalid_request" {
-				t.Errorf("body %q: status %d, code %q; want 400 invalid_request", body, resp.StatusCode, b.Error.Code)
-			}
+		for _, body := range []string{
+			"not json", `[]`, `{"login": "ada", "password": "x"} {}`,
+			`{"login": "ada", "password": "a long password", "otp": 1}`,
+		} {
+			wantError(t, request(t, srv, "POST", Prefix+"/session", "", body), 400, "invalid_json")
 		}
+		for _, body := range []string{"", `{}`, `{"login": "ada"}`, `{"password": "x"}`} {
+			wantError(t, request(t, srv, "POST", Prefix+"/session", "", body), 422, "invalid_field")
+		}
+		big := `{"login": "` + strings.Repeat("x", maxJSONBody) + `"}`
+		wantError(t, request(t, srv, "POST", Prefix+"/session", "", big), 413, "request_too_large")
 	})
 
 	t.Run("wrong password", func(t *testing.T) {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,9 +10,6 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/books"
 )
-
-// maxBookBody bounds the manual-entry request body.
-const maxBookBody = 64 << 10
 
 // bookJSON is a book as the API shows it. Unknown values are null: an
 // ISBN, year or page count. id is null only for Open Library search
@@ -181,16 +177,12 @@ type createBookRequest struct {
 //	201 Created
 //	{"id": 2, "isbn13": "9780306406157", "title": "Notes", …, "source": "manual"}
 //
-// Errors: 400 invalid_request (not JSON, or unknown fields), 422
-// invalid_book (a bad field; the message names it), 409 book_exists (the
-// message gives the stored book's id).
+// Errors: 400 invalid_json (not JSON, unknown fields, trailing data), 413
+// request_too_large, 422 invalid_field (a bad field; the message names
+// it), 409 book_exists (the message gives the stored book's id).
 func (a *API) createBook(w http.ResponseWriter, r *http.Request) {
 	var req createBookRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBookBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		a.writeError(w, http.StatusBadRequest, "invalid_request",
-			`body must be JSON: {"isbn", "title", "authors", "publisher", "published_year", "page_count"}`)
+	if !a.decodeJSON(w, r, &req) {
 		return
 	}
 	nb := books.NewBook{
@@ -201,14 +193,14 @@ func (a *API) createBook(w http.ResponseWriter, r *http.Request) {
 	// out of range.
 	if req.PublishedYear != nil {
 		if *req.PublishedYear == 0 {
-			a.writeError(w, http.StatusUnprocessableEntity, "invalid_book", "published_year: must be from 1, or null")
+			a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "published_year: must be from 1, or null")
 			return
 		}
 		nb.PublishedYear = *req.PublishedYear
 	}
 	if req.PageCount != nil {
 		if *req.PageCount == 0 {
-			a.writeError(w, http.StatusUnprocessableEntity, "invalid_book", "page_count: must be at least 1, or null")
+			a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "page_count: must be at least 1, or null")
 			return
 		}
 		nb.PageCount = *req.PageCount
@@ -220,7 +212,7 @@ func (a *API) createBook(w http.ResponseWriter, r *http.Request) {
 	)
 	switch {
 	case errors.As(err, &verr):
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_book", verr.Error())
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", verr.Error())
 	case errors.As(err, &exists):
 		a.writeError(w, http.StatusConflict, "book_exists",
 			fmt.Sprintf("a book with this ISBN already exists: id %d", exists.ID))
