@@ -48,38 +48,50 @@ func wrap(logger *slog.Logger, apiError, webError http.HandlerFunc, h http.Handl
 // is impossible, so the connection is aborted instead of ending a
 // truncated response as if it were complete.
 func recoverPanics(logger *slog.Logger, apiError, webError http.HandlerFunc, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Headers set so far belong to outer middleware (HSTS, CSP); the
-		// handler's own (Content-Length, Set-Cookie, HX-*) are dropped on
-		// a panic.
-		outer := maps.Clone(w.Header())
-		tw := &trackingWriter{ResponseWriter: w}
-		defer func() {
-			v := recover()
-			if v == nil {
-				return
-			}
-			if v == http.ErrAbortHandler {
-				panic(v)
-			}
-			logger.Error("handler panic", "method", r.Method, "path", r.URL.Path,
-				"panic", v, "started", tw.started, "stack", string(debug.Stack()))
-			// The request log has no line for an aborted request; this one
-			// records it.
-			if tw.started {
-				panic(http.ErrAbortHandler)
-			}
-			h := w.Header()
-			clear(h)
-			maps.Copy(h, outer)
-			if strings.HasPrefix(r.URL.Path, api.Prefix+"/") {
-				apiError(w, r)
-				return
-			}
-			webError(w, r)
-		}()
-		next.ServeHTTP(tw, r)
-	})
+	return panicRecovery{logger: logger, apiError: apiError, webError: webError, next: next}
+}
+
+type panicRecovery struct {
+	logger             *slog.Logger
+	apiError, webError http.HandlerFunc
+	next               http.Handler
+}
+
+func (p panicRecovery) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Headers set so far belong to outer middleware (HSTS, CSP). The
+	// handler's own (Content-Length, Set-Cookie, HX-*) are dropped on a
+	// panic.
+	outer := maps.Clone(w.Header())
+	tw := &trackingWriter{ResponseWriter: w}
+	defer func() {
+		if v := recover(); v != nil {
+			p.answer(tw, r, outer, v)
+		}
+	}()
+	p.next.ServeHTTP(tw, r)
+}
+
+// answer handles the panic value v: it logs it and writes the 500 with
+// the outer headers restored, or aborts the connection when it can't.
+func (p panicRecovery) answer(tw *trackingWriter, r *http.Request, outer http.Header, v any) {
+	if v == http.ErrAbortHandler {
+		panic(v)
+	}
+	// The request log has no line for an aborted request; this one
+	// records it.
+	p.logger.Error("handler panic", "method", r.Method, "path", r.URL.Path,
+		"panic", v, "started", tw.started, "stack", string(debug.Stack()))
+	if tw.started {
+		panic(http.ErrAbortHandler)
+	}
+	w := tw.ResponseWriter
+	clear(w.Header())
+	maps.Copy(w.Header(), outer)
+	if strings.HasPrefix(r.URL.Path, api.Prefix+"/") {
+		p.apiError(w, r)
+		return
+	}
+	p.webError(w, r)
 }
 
 // trackingWriter records whether the response has started.
