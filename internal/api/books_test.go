@@ -92,6 +92,21 @@ func TestCreateBook(t *testing.T) {
 		t.Errorf("created = %v", b)
 	}
 
+	// Exactly isbn, title and authors: 201 with a JSON body.
+	resp = request(t, srv, "POST", Prefix+"/books", srv.token,
+		`{"isbn": "9780140328721", "title": "Fantastic Mr. Fox", "authors": ["Roald Dahl"]}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("isbn/title/authors: status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	b = decodeJSON(t, resp)
+	if a, _ := b["authors"].([]any); b["isbn13"] != "9780140328721" || b["title"] != "Fantastic Mr. Fox" ||
+		len(a) != 1 || a[0] != "Roald Dahl" || b["id"] == nil || b["page_count"] != nil {
+		t.Errorf("isbn/title/authors: created = %v", b)
+	}
+
 	// Minimal: nulls for everything unknown.
 	resp = request(t, srv, "POST", Prefix+"/books", srv.token, `{"title": "Bare"}`)
 	b = decodeJSON(t, resp)
@@ -108,15 +123,17 @@ func TestCreateBook(t *testing.T) {
 	}
 
 	wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, `{"isbn": "9780306406157", "title": "Again"}`), 409, "book_exists")
-	for _, body := range []string{"", "nope", `{"title": "x", "cover_url": "x"}`, `{"title": 5}`} {
-		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 400, "invalid_request")
+	for _, body := range []string{"nope", `{"title": "x", "cover_url": "x"}`, `{"title": 5}`, `{"title": "x"} {}`, `[]`} {
+		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 400, "invalid_json")
 	}
+	big := `{"title": "` + strings.Repeat("t", maxJSONBody) + `"}`
+	wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, big), 413, "request_too_large")
 	for _, body := range []string{
-		`{"title": ""}`, `{"title": "x", "isbn": "123"}`, `{"title": "x", "published_year": 0}`,
+		"", `{"title": ""}`, `{"title": "x", "isbn": "123"}`, `{"title": "x", "published_year": 0}`,
 		`{"title": "x", "page_count": 0}`, `{"title": "x", "page_count": -3}`,
 		`{"title": "` + strings.Repeat("t", 501) + `"}`,
 	} {
-		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 422, "invalid_book")
+		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 422, "invalid_field")
 	}
 }
 
