@@ -104,13 +104,7 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	// Outermost first: resolve the client, log, recover panics (inside the
-	// logger, so it records the 500), then the security headers, CSRF and
-	// the routes.
-	var h http.Handler = cop.Handler(mux)
-	h = hsts(csp(h))
-	h = recoverPanics(logger, a.InternalError, ui.InternalError, h)
-	return proxies.Middleware(logRequests(logger, h)), nil
+	return proxies.Middleware(wrap(logger, a.InternalError, ui.InternalError, cop.Handler(mux))), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {

@@ -33,6 +33,14 @@ func csp(next http.Handler) http.Handler {
 	})
 }
 
+// wrap adds the per-request middleware around h, outermost first: request
+// logging, the security headers (HSTS, CSP), then panic recovery. Recovery
+// sits inside the logger, so the log records its 500, and inside the
+// security headers, so its 500 keeps them.
+func wrap(logger *slog.Logger, apiError, webError http.HandlerFunc, h http.Handler) http.Handler {
+	return logRequests(logger, hsts(csp(recoverPanics(logger, apiError, webError, h))))
+}
+
 // recoverPanics turns a handler panic into a 500: JSON for paths under
 // the API prefix (apiError), the HTML error page for the rest (webError).
 // It logs the panic with its stack. http.ErrAbortHandler passes through
@@ -56,6 +64,8 @@ func recoverPanics(logger *slog.Logger, apiError, webError http.HandlerFunc, nex
 			}
 			logger.Error("handler panic", "method", r.Method, "path", r.URL.Path,
 				"panic", v, "started", tw.started, "stack", string(debug.Stack()))
+			// The request log has no line for an aborted request; this one
+			// records it.
 			if tw.started {
 				panic(http.ErrAbortHandler)
 			}

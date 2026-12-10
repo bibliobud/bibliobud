@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,9 +15,8 @@ import (
 	"github.com/bibliobud/bibliobud/internal/web"
 )
 
-// panicHandler wraps a handler that panics with v after doing pre, in
-// recoverPanics with the real API and web error pages. An outer
-// middleware sets X-Outer first, as hsts and csp do.
+// panicHandler wraps a handler that panics with v after doing pre in the
+// real middleware chain (wrap), with the real API and web error pages.
 func panicHandler(t *testing.T, pre func(w http.ResponseWriter), v any) http.Handler {
 	t.Helper()
 	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
@@ -33,11 +33,7 @@ func panicHandler(t *testing.T, pre func(w http.ResponseWriter), v any) http.Han
 		pre(w)
 		panic(v)
 	})
-	h := recoverPanics(logger, a.InternalError, ui.InternalError, inner)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Outer", "kept")
-		h.ServeHTTP(w, r)
-	})
+	return wrap(logger, a.InternalError, ui.InternalError, inner)
 }
 
 func setHeaders(w http.ResponseWriter) {
@@ -48,7 +44,7 @@ func setHeaders(w http.ResponseWriter) {
 func TestRecoverPanicsAPI(t *testing.T) {
 	h := panicHandler(t, setHeaders, "boom")
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/me", nil))
+	h.ServeHTTP(rec, tlsRequest("GET", "/api/v1/me"))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
@@ -73,7 +69,7 @@ func TestRecoverPanicsWeb(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := panicHandler(t, setHeaders, "boom")
-			req := httptest.NewRequest("POST", "/books/1/entry", nil)
+			req := tlsRequest("POST", "/books/1/entry")
 			if tc.htmx {
 				req.Header.Set("HX-Request", "true")
 			}
@@ -98,12 +94,15 @@ func TestRecoverPanicsWeb(t *testing.T) {
 	}
 }
 
-// checkHeaders checks that the outer middleware's headers survive a panic
-// and the handler's own are dropped.
+// checkHeaders checks that the security headers survive a panic and the
+// handler's own are dropped.
 func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
-	if got := rec.Header().Get("X-Outer"); got != "kept" {
-		t.Errorf("X-Outer = %q, want kept", got)
+	if got := rec.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+		t.Errorf("Content-Security-Policy = %q", got)
+	}
+	if got := rec.Header().Get("Strict-Transport-Security"); got == "" {
+		t.Error("Strict-Transport-Security was dropped")
 	}
 	if got := rec.Header().Get("X-Handler"); got != "" {
 		t.Errorf("X-Handler = %q, want it dropped", got)
@@ -181,4 +180,11 @@ func TestHandlerCSP(t *testing.T) {
 			t.Error("the signup page has inline script or style")
 		}
 	}
+}
+
+// tlsRequest is a request that arrived over TLS, so hsts sets its header.
+func tlsRequest(method, path string) *http.Request {
+	r := httptest.NewRequest(method, path, nil)
+	r.TLS = &tls.ConnectionState{}
+	return r
 }
