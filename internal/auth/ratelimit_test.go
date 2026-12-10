@@ -308,3 +308,35 @@ func TestLoginLimitLongerWait(t *testing.T) {
 		t.Errorf("RetryAfter = %v, want the login's %v", rl.RetryAfter, loginRefill)
 	}
 }
+
+// TestLoginLimitBehindProxy checks two clients behind one trusted proxy
+// get separate per-client buckets, and that behind an untrusted one they
+// share the proxy's.
+func TestLoginLimitBehindProxy(t *testing.T) {
+	key := func(proxies, xff string) string {
+		r := httptest.NewRequest(http.MethodPost, "/login", nil) // RemoteAddr 192.0.2.1:1234
+		r.Header.Set("X-Forwarded-For", xff)
+		return ClientAddr(throughProxies(r, proxies))
+	}
+	for _, tt := range []struct {
+		proxies      string
+		wantSeparate bool
+	}{
+		{"192.0.2.1", true},
+		{"none", false},
+	} {
+		s := newService(t, dbtest.Open(t), SignupOpen)
+		s.now = newClock().now
+		mustSignup(t, s, "ada", "")
+		a, b := key(tt.proxies, "203.0.113.1"), key(tt.proxies, "203.0.113.2")
+		for i := range clientBurst {
+			if _, err := s.Login(t.Context(), "user"+strconv.Itoa(i), "wrong", a); errors.Is(err, ErrTooManyAttempts) {
+				t.Fatalf("%s: attempt %d refused", tt.proxies, i+1)
+			}
+		}
+		_, err := s.Login(t.Context(), "ada", pw, b)
+		if separate := err == nil; separate != tt.wantSeparate {
+			t.Errorf("proxies %q: second client's login err = %v; want separate buckets %v", tt.proxies, err, tt.wantSeparate)
+		}
+	}
+}
