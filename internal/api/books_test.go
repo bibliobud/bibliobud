@@ -108,15 +108,17 @@ func TestCreateBook(t *testing.T) {
 	}
 
 	wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, `{"isbn": "9780306406157", "title": "Again"}`), 409, "book_exists")
-	for _, body := range []string{"", "nope", `{"title": "x", "cover_url": "x"}`, `{"title": 5}`} {
-		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 400, "invalid_request")
+	for _, body := range []string{"nope", `{"title": "x", "cover_url": "x"}`, `{"title": 5}`, `{"title": "x"} {}`, `[]`} {
+		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 400, "invalid_json")
 	}
+	big := `{"title": "` + strings.Repeat("t", maxJSONBody) + `"}`
+	wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, big), 413, "request_too_large")
 	for _, body := range []string{
-		`{"title": ""}`, `{"title": "x", "isbn": "123"}`, `{"title": "x", "published_year": 0}`,
+		"", `{"title": ""}`, `{"title": "x", "isbn": "123"}`, `{"title": "x", "published_year": 0}`,
 		`{"title": "x", "page_count": 0}`, `{"title": "x", "page_count": -3}`,
 		`{"title": "` + strings.Repeat("t", 501) + `"}`,
 	} {
-		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 422, "invalid_book")
+		wantError(t, request(t, srv, "POST", Prefix+"/books", srv.token, body), 422, "invalid_field")
 	}
 }
 

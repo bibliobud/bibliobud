@@ -447,7 +447,8 @@ GET    /export                       full JSON export
   `401` with code `unauthorized` (and `WWW-Authenticate: Bearer`)
   without one.
 - `POST /session` takes `{"login": "<username or email>", "password":
-  "..."}` and returns `201 {"token", "expires_at", "user"}`, or `401
+  "..."}` and returns `201 {"token", "expires_at", "user"}`, `422
+  invalid_field` when `login` or `password` is missing, or `401
   invalid_credentials`. It sets no cookie. `DELETE /session` ends the
   session the request used and returns `204`. `GET /me` returns `{"id",
   "username", "email", "created_at"}`, with `email` null when unset.
@@ -464,18 +465,18 @@ GET    /export                       full JSON export
     store it. Errors: `400` `missing_query`, `invalid_source` or
     `invalid_limit`; `502 upstream_unavailable`.
   - `POST /books` takes `{"isbn", "title", "authors", "publisher",
-    "published_year", "page_count"}` (only `title` is required; unknown
-    fields are rejected) and returns `201` with the book. Errors: `400
-    invalid_request`, `422 invalid_book` (the message names the field),
-    `409 book_exists` (the message gives the stored id).
+    "published_year", "page_count"}` (only `title` is required) and
+    returns `201` with the book. Errors: the body errors below, `422
+    invalid_field`, `409 book_exists` (the message gives the stored id).
 - Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
   The status code carries the HTTP meaning, and `code` is a short,
   stable snake_case string.
 - Lists return `{"items": [...], "next_cursor": "..."}`, where the cursor
   is opaque. `items` is always an array, and `next_cursor` is `null` on
   the last page.
-- JSON request bodies are at most 64 KiB (`413 request_too_large`
-  otherwise); an empty body counts as `{}`. Unknown fields, trailing data
+- Every JSON request body is decoded the same way. Bodies are at most
+  64 KiB (`413 request_too_large` otherwise); an empty body counts as
+  `{}`. Unknown fields, trailing data
   and malformed JSON get `400 invalid_json`. A value that breaks a rule
   gets `422 invalid_field`, with the field named in the message.
 - **Library shapes.** An entry is `{"book": {...}, "status", "rating",
@@ -486,10 +487,11 @@ GET    /export                       full JSON export
   shelves and tags are `{"id", "name"}`). A copy is `{"id", "book_id",
   "format", "condition", "signed", "acquired_on", "notes"}`.
 - `PUT /library/{book_id}` is a full replace of the five editable fields:
-  an omitted or `null` field is cleared (`""` and `0` are rejected; send
-  `null`). It answers `201` when it added the book, else `200`, with the
+  an omitted or `null` field is cleared (`""` status or dates and `0`
+  rating are rejected; send `null`). It answers `201` when it added the book, else `200`, with the
   entry. `PATCH /copies/{id}` changes only the fields present;
-  `"acquired_on": null` clears the date.
+  `"acquired_on": null` clears the date. Copy routes reject
+  `"acquired_on": ""`.
 - `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
   `none`), `cursor` and `limit` (1–200, default 50). Bad values get `400`
   `invalid_status`, `invalid_cursor` or `invalid_limit`. `shelf` and `tag`
