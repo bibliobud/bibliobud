@@ -143,6 +143,18 @@ func testHandler(t *testing.T) http.Handler {
 	return h
 }
 
+// TestNewServicesContact checks that the Open Library contact reaches the
+// books service: books.New rejects a contact that isn't a bare address.
+func TestNewServicesContact(t *testing.T) {
+	conn := dbtest.Open(t)
+	if _, err := newServices(conn, config{Signup: "closed", OpenLibraryContact: "admin@example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newServices(conn, config{Signup: "closed", OpenLibraryContact: "Admin <admin@example.org>"}); err == nil {
+		t.Error("newServices accepted a bad contact; is it passed to books.New?")
+	}
+}
+
 // TestHandlerSharesOpenLibrary checks that the web UI and the API use one
 // books.Service, so Open Library's limit covers the whole process: a 429
 // seen by a web search stops the API from asking too.
