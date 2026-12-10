@@ -51,6 +51,8 @@ type Service struct {
 	// unknown login takes as long as a wrong password.
 	dummyHash []byte
 	now       func() time.Time
+	// throttle limits password guessing in Login and ChangePassword.
+	throttle *throttle
 }
 
 // New returns a Service storing data in db, which must already be
@@ -86,6 +88,7 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 		lifetime:   lifetime,
 		dummyHash:  dummy,
 		now:        time.Now,
+		throttle:   newThrottle(),
 	}, nil
 }
 

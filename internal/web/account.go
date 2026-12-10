@@ -2,11 +2,13 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 )
@@ -128,7 +130,14 @@ func (s *Web) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := loginData{Login: strings.TrimSpace(r.PostForm.Get("login")), Next: r.PostForm.Get("next")}
-	u, err := s.auth.Login(r.Context(), data.Login, r.PostForm.Get("password"))
+	u, err := s.auth.Login(r.Context(), data.Login, r.PostForm.Get("password"), auth.ClientAddr(r))
+	var limited *auth.RateLimitError
+	if errors.As(err, &limited) {
+		w.Header().Set("Retry-After", limited.RetryAfterSeconds())
+		data.Error = tooManyAttempts(limited)
+		s.renderLogin(w, r, http.StatusTooManyRequests, data)
+		return
+	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		data.Error = "Wrong username, email or password."
 		s.renderLogin(w, r, http.StatusUnprocessableEntity, data)
@@ -251,6 +260,14 @@ func (s *Web) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.auth.ChangePassword(r.Context(), r.PostForm.Get("current_password"), next)
+	var limited *auth.RateLimitError
+	if errors.As(err, &limited) {
+		w.Header().Set("Retry-After", limited.RetryAfterSeconds())
+		s.render(w, r, http.StatusTooManyRequests, "settings", settingsData{
+			Errors: fieldErrors{"current_password": tooManyAttempts(limited)},
+		})
+		return
+	}
 	var verr *auth.ValidationError
 	if errors.As(err, &verr) {
 		s.render(w, r, http.StatusUnprocessableEntity, "settings", settingsData{
@@ -280,4 +297,19 @@ func plainHTTP(r *http.Request) bool {
 	}
 	ip, err := netip.ParseAddr(host)
 	return err == nil && !ip.Unmap().IsLoopback()
+}
+
+// tooManyAttempts is the message for a refused login or password check.
+func tooManyAttempts(e *auth.RateLimitError) string {
+	if e.RetryAfter < time.Minute {
+		if secs := max(1, int((e.RetryAfter+time.Second-1)/time.Second)); secs > 1 {
+			return fmt.Sprintf("Too many attempts. Try again in %d seconds.", secs)
+		}
+		return "Too many attempts. Try again in a second."
+	}
+	minutes := int((e.RetryAfter + time.Minute - 1) / time.Minute)
+	if minutes == 1 {
+		return "Too many attempts. Try again in a minute."
+	}
+	return fmt.Sprintf("Too many attempts. Try again in %d minutes.", minutes)
 }

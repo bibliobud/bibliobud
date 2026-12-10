@@ -171,7 +171,7 @@ func TestLogin(t *testing.T) {
 	mustSignup(t, s, "noemail", "")
 
 	for _, login := range []string{"Ada", "ada", "ADA", " ada ", "ada@example.com", "ADA@Example.COM"} {
-		u, err := s.Login(t.Context(), login, pw)
+		u, err := s.Login(t.Context(), login, pw, "")
 		if err != nil {
 			t.Fatalf("Login(%q): %v", login, err)
 		}
@@ -186,7 +186,7 @@ func TestLogin(t *testing.T) {
 		{"nobody@example.com", pw},
 		{"", pw},
 	} {
-		if _, err := s.Login(t.Context(), tt.login, tt.password); !errors.Is(err, ErrInvalidCredentials) {
+		if _, err := s.Login(t.Context(), tt.login, tt.password, ""); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("Login(%q, %q) err = %v, want ErrInvalidCredentials", tt.login, tt.password, err)
 		}
 	}
@@ -428,10 +428,10 @@ func TestChangePassword(t *testing.T) {
 	if err := change(pw, "a new password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Login(t.Context(), "ada", pw); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := s.Login(t.Context(), "ada", pw, ""); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatal("old password still works")
 	}
-	if _, err := s.Login(t.Context(), "ada", "a new password"); err != nil {
+	if _, err := s.Login(t.Context(), "ada", "a new password", ""); err != nil {
 		t.Fatalf("new password: %v", err)
 	}
 	for name, tt := range map[string]struct {

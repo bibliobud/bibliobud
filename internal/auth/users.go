@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -208,7 +209,35 @@ func scanUser(row scanner, extra ...any) (User, error) {
 // Login checks a username or email (any case) and password. It returns
 // ErrInvalidCredentials for an unknown login or a wrong password, taking
 // about as long for either.
-func (s *Service) Login(ctx context.Context, login, password string) (User, error) {
+//
+// client is the caller's ClientAddr, or "" for none. Attempts are
+// limited per client and failures per login name; past either limit,
+// Login returns a *RateLimitError without checking the password.
+func (s *Service) Login(ctx context.Context, login, password, client string) (User, error) {
+	now := s.now()
+	if client != "" {
+		if w := s.throttle.client.reserve(client, now); w > 0 {
+			// Report the longer wait, so the client isn't told to retry
+			// only to hit the login's limit.
+			return User{}, refuse(w, s.throttle.login.wait(loginKey(login), now))
+		}
+	}
+	// Reserve the login's token before checking, so concurrent guesses
+	// can't all pass on the last one; give it back unless the password
+	// was wrong.
+	key := loginKey(login)
+	if err := refuse(s.throttle.login.reserve(key, now)); err != nil {
+		return User{}, err
+	}
+	u, err := s.checkLogin(ctx, login, password)
+	if !errors.Is(err, ErrInvalidCredentials) {
+		s.throttle.login.refund(key)
+	}
+	return u, err
+}
+
+// checkLogin is Login without the limits.
+func (s *Service) checkLogin(ctx context.Context, login, password string) (User, error) {
 	login = strings.TrimSpace(login)
 	col := "username"
 	if strings.Contains(login, "@") {
@@ -233,18 +262,32 @@ func (s *Service) Login(ctx context.Context, login, password string) (User, erro
 // ChangePassword sets a new password for the user signed in on ctx after
 // checking the current one, and ends every other session of that user.
 // The session on ctx stays signed in. A wrong current password is a
-// *ValidationError for "current_password".
+// *ValidationError for "current_password". After too many wrong current
+// passwords it returns a *RateLimitError without checking.
 func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
 	id, ok := identityFrom(ctx)
 	if !ok {
 		return errors.New("auth: change password: no user signed in")
 	}
+	now := s.now()
+	key := strconv.FormatInt(id.user.ID, 10)
+	if err := refuse(s.throttle.password.reserve(key, now)); err != nil {
+		return err
+	}
+	// Only a wrong current password keeps the reserved token.
+	wrong := false
+	defer func() {
+		if !wrong {
+			s.throttle.password.refund(key)
+		}
+	}()
 	var hash string
 	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = $1`, id.user.ID).Scan(&hash)
 	if err != nil {
 		return fmt.Errorf("auth: look up user: %w", err)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
+		wrong = true
 		return &ValidationError{"current_password", "is wrong"}
 	}
 	if err := validatePassword("new_password", next); err != nil {
