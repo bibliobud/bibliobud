@@ -70,6 +70,7 @@ services:
     build: .            # a checkout of this repository
     image: bibliobud:local
     restart: unless-stopped
+    stop_grace_period: 30s   # the server waits up to 10 s for requests
     environment:
       # Believe X-Forwarded-For and -Proto from Caddy only (see below).
       BIBLIOBUD_TRUSTED_PROXIES: 172.30.0.10
@@ -126,6 +127,23 @@ for `Secure` cookies) only from addresses in `--trusted-proxies` /
 - **Proxy on the same host as a plain binary:** listen on loopback
   (`--addr 127.0.0.1:8080`). The default, `127.0.0.0/8,::1`, already
   trusts it.
+- **Proxy on the host, BiblioBud in a container:** the proxy's
+  connections reach the container from the Docker network's gateway
+  (`172.17.0.1` on the default bridge), not loopback. Publish the port
+  on loopback only, and trust the gateway:
+
+  ```sh
+  docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'   # e.g. 172.17.0.1
+  docker run -d --name bibliobud --restart unless-stopped \
+    -p 127.0.0.1:8080:8080 -v bibliobud-data:/data \
+    -e BIBLIOBUD_TRUSTED_PROXIES=172.17.0.1 bibliobud:local
+  ```
+
+  This is safe only while the port is published on `127.0.0.1` alone.
+  Published on every interface, remote clients also arrive from the
+  gateway and could forge their address. Alternatively, run with
+  `--network host -e BIBLIOBUD_ADDR=127.0.0.1:8080`, where the proxy is
+  plain loopback and the default applies.
 - **Proxy in another container or on another host:** list the proxy's
   address (as in the compose example, which gives Caddy a fixed address
   for this). Unlisted, every client shares the proxy's login rate-limit
@@ -193,10 +211,11 @@ sit in `bibliobud.db-wal`, so **never copy `bibliobud.db` alone from a
 running server**. Two safe ways:
 
 **Stop, copy, start.** A clean stop folds the WAL back into the main
-file.
+file. The server takes up to 10 s to finish in-flight requests, and
+`docker stop` kills it after 10 s by default, so give it longer.
 
 ```sh
-docker stop bibliobud
+docker stop -t 30 bibliobud
 docker cp bibliobud:/data/. ./bibliobud-backup-$(date +%F)/   # works on a stopped container
 docker start bibliobud
 ```
@@ -235,8 +254,9 @@ alongside the database backup.
 1. Back up the database (above).
 2. Get the new version: `git pull`, then `docker build` (or `docker
    compose build`).
-3. Recreate the container on the same volume: `docker rm -f bibliobud`
-   and the same `docker run`, or `docker compose up -d`.
+3. Recreate the container on the same volume: `docker stop -t 30
+   bibliobud && docker rm bibliobud` and the same `docker run`, or
+   `docker compose up -d`.
 
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to
@@ -249,17 +269,9 @@ Every setting is a flag and a `BIBLIOBUD_*` environment variable (flag
 over variable over default). In a container, use the variables. Run
 `docker run --rm bibliobud:local --help` for the full list with
 defaults. The meaning of each is in
-[design.md → Configuration](design.md#configuration).
-
-| Variable                        | Image default        |
-|---------------------------------|----------------------|
-| `BIBLIOBUD_DB`                  | `/data/bibliobud.db` |
-| `BIBLIOBUD_ADDR`                | `:8080`              |
-| `BIBLIOBUD_SIGNUP`              | `closed`             |
-| `BIBLIOBUD_SESSION_LIFETIME`    | `4h`                 |
-| `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                |
-| `BIBLIOBUD_TLS_CERT`, `_KEY`    | unset                |
-| `BIBLIOBUD_TRUSTED_PROXIES`     | `127.0.0.0/8,::1`    |
+[design.md → Configuration](design.md#configuration). The image changes
+only two defaults: `BIBLIOBUD_DB=/data/bibliobud.db` and
+`BIBLIOBUD_ADDR=:8080`.
 
 A misspelled `BIBLIOBUD_*` variable is logged as a warning at startup.
 An invalid value stops the server with exit status 2 and a message

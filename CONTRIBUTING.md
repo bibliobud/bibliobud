@@ -48,8 +48,9 @@ picks up the new `PATH`.
 
 Notes:
 - **License:** Docker Desktop is free for personal use, education,
-  open-source work and small businesses (under 250 employees and under
-  $10M revenue). Larger organisations need a paid plan.
+  non-commercial open-source projects and small businesses (under 250
+  employees and under $10M revenue). Otherwise it needs a paid plan; see
+  Docker's pricing page.
 - **Free alternatives:** Rancher Desktop (`winget install --id
   SUSE.RancherDesktop -e`, with the "dockerd (moby)" engine) or Podman
   Desktop. Both also use WSL 2.

@@ -13,7 +13,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG TARGETOS TARGETARCH
+ARG TARGETOS
+ARG TARGETARCH
 # Shown by --version and logged at startup.
 ARG VERSION=dev
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
