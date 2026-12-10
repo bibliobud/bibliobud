@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/realip"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -454,18 +455,20 @@ func TestChangePassword(t *testing.T) {
 
 func TestCookie(t *testing.T) {
 	tests := []struct {
-		name   string
-		tls    bool
-		xfp    string
-		secure bool
+		name    string
+		trusted bool // the peer is a trusted proxy
+		tls     bool
+		xfp     string
+		secure  bool
 	}{
-		{"plain http", false, "", false},
-		{"direct https", true, "", true},
-		{"proxy https", false, "https", true},
-		{"proxy HTTPS", false, "HTTPS", true},
-		{"proxy chain", false, "https, http", true},
-		{"proxy http", false, "http", false},
-		{"proxy junk", false, "httpsx", false},
+		{"plain http", false, false, "", false},
+		{"direct https", false, true, "", true},
+		{"proxy https", true, false, "https", true},
+		{"proxy HTTPS", true, false, "HTTPS", true},
+		{"proxy chain", true, false, "https, http", true},
+		{"proxy http", true, false, "http", false},
+		{"proxy junk", true, false, "httpsx", false},
+		{"untrusted peer forging https", false, false, "https", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -475,6 +478,9 @@ func TestCookie(t *testing.T) {
 			}
 			if tt.xfp != "" {
 				r.Header.Set("X-Forwarded-Proto", tt.xfp)
+			}
+			if tt.trusted {
+				r = throughProxies(r, "192.0.2.1") // httptest's RemoteAddr
 			}
 			rec := httptest.NewRecorder()
 			SetCookie(rec, r, "tok", time.Now().Add(time.Hour))
@@ -493,4 +499,16 @@ func TestCookie(t *testing.T) {
 			}
 		})
 	}
+}
+
+// throughProxies returns r as handlers see it behind realip.Middleware
+// trusting proxies (as for --trusted-proxies).
+func throughProxies(r *http.Request, proxies string) *http.Request {
+	ps, err := realip.ParseProxies(proxies)
+	if err != nil {
+		panic(err)
+	}
+	var out *http.Request
+	ps.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { out = r })).ServeHTTP(nil, r)
+	return out
 }

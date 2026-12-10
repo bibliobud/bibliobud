@@ -59,6 +59,7 @@ internal/
   web/               HTML handlers; templates/ and static/ embedded
   api/               JSON handlers under /api/v1
   routing/           405 Allow lookup shared by web and api
+  realip/            client address and scheme behind trusted proxies
 ```
 
 `web` and `api` call into `auth`, `books` and `library`. Those three
@@ -378,26 +379,24 @@ The code is `internal/auth`.
   the user in the request context; it never rejects. The API answers
   `401 unauthorized` itself, and web pages redirect to `/login?next=…`
   (HTMX requests get `HX-Redirect` instead).
-- **`X-Forwarded-Proto` is always trusted, and only for the `Secure`
-  flag and the plain-HTTP notice.** Only the client or its proxy can set
-  it, and a forged `https` only affects that client (its own cookie
-  becomes `Secure`, its own notice is hidden), so there is no setting
-  for trusted proxies. Behind a TLS proxy, make sure it sets the header:
-  Caddy does by default; nginx needs
-  `proxy_set_header X-Forwarded-Proto $scheme;`. Nothing else (redirects,
-  logging) reads forwarded headers.
+- **The client** (address and scheme) is resolved once per request by
+  `internal/realip`, honouring forwarded headers only from trusted
+  proxies (see "Reverse proxies"). The cookie's `Secure` flag, the
+  plain-HTTP notice and the per-client login limit all use it.
 - **Plain-HTTP notice:** the login and signup pages warn that the
-  password crosses the network unencrypted when the request is not
-  HTTPS (as above) and the client address is not loopback. A plain-HTTP
-  proxy on the same host looks like loopback, so it gets no notice; the
-  startup warning (see "Transport security") covers that case.
+  password crosses the network unencrypted when the client's request is
+  not HTTPS and the client address is not loopback. Behind a trusted
+  proxy both are the client's, so a remote client of a plain-HTTP proxy
+  is warned. An untrusted proxy on the same host looks like loopback, so
+  it gets no notice; the startup warning (see "Transport security")
+  covers that case.
 - `http.CrossOriginProtection` wraps every state-changing route,
   including login and logout.
 - **Login rate limiting** (`internal/auth/ratelimit.go`, in-memory token
   buckets, checked before bcrypt so it also caps CPU; a token is
   reserved before the password check and given back if it doesn't
   count, so concurrent guesses can't all pass on the last one):
-  - Per client address (the remote IP; IPv6 grouped by /64): 20
+  - Per client address (the resolved client IP; IPv6 grouped by /64): 20
     attempts at once, then one every 6 s. Every attempt counts.
   - Per login name (trimmed, lower-cased, so spellings share one): 20
     wrong passwords, then one every 30 s, about 2,880 guesses a day
@@ -413,9 +412,14 @@ The code is `internal/auth`.
   - Trade-off: an attacker can keep an owner from logging in by password
     while the attack lasts (one try every 30 s); existing sessions keep
     working. Accepted for a self-hosted app.
-  - Forwarded headers are not trusted (as for the `Secure` flag), so
-    behind a reverse proxy all clients share the proxy's address and
-    bucket; the per-login limit still holds per account.
+  - Behind a reverse proxy, the per-client key is the client's address
+    only if the proxy is in `--trusted-proxies`. Otherwise every client
+    shares the proxy's bucket: one attacker trying a login every 6 s
+    locks out password login for everyone, and the site takes about 10
+    logins a minute. The per-login limit holds either way. Trusting a
+    proxy that doesn't set `X-Forwarded-For` itself (or a network that
+    holds untrusted hosts) lets clients pick their own key and evade the
+    per-client limit.
   - Login names are hashed (SHA-256) for their keys, so a long login
     costs no more memory than a short one.
   - Each table holds at most 10,000 keys; refilled buckets are swept.
@@ -693,6 +697,7 @@ The code is `cmd/bibliobud/config.go`.
 | `--openlibrary-contact` | `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                 | Bare email address for Open Library's User-Agent (see "Open Library etiquette") |
 | `--tls-cert`            | `BIBLIOBUD_TLS_CERT`            | unset                 | PEM certificate (with intermediates) for serving HTTPS directly; needs `--tls-key` |
 | `--tls-key`             | `BIBLIOBUD_TLS_KEY`             | unset                 | PEM private key for `--tls-cert` |
+| `--trusted-proxies`     | `BIBLIOBUD_TRUSTED_PROXIES`     | `127.0.0.0/8,::1`     | Reverse proxies whose forwarded headers are believed: comma-separated IPs and CIDRs, or `none` (see "Reverse proxies") |
 
 Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
@@ -730,6 +735,54 @@ Warnings when neither applies:
 - At startup, a `WARN` log when TLS is off and `--addr` is not
   loopback-only (an empty host, `0.0.0.0` or a LAN address).
 - On the login and signup pages, the plain-HTTP notice (see "Auth").
+
+### Reverse proxies
+
+The code is `internal/realip`; one middleware, outermost in
+`cmd/bibliobud`, resolves each request's client once.
+
+- `--trusted-proxies` lists the proxies whose `X-Forwarded-For` and
+  `X-Forwarded-Proto` are believed: comma-separated IPs and CIDRs
+  (`10.0.0.0/8, 192.0.2.7, fd00::/8`), validated at startup. Host bits
+  in a CIDR are ignored. Addresses are matched unmapped, so IPv4
+  proxies need IPv4 entries (`::/0` matches no IPv4 peer). `none`
+  trusts nobody; since an empty variable
+  counts as unset, `BIBLIOBUD_TRUSTED_PROXIES=none` is how to turn it
+  off from the environment.
+- **Default: loopback** (`127.0.0.0/8,::1`), so a proxy on the same host
+  needs no setting. The cost: whatever arrives from loopback can forge
+  its client address (choosing its own per-client bucket) or mark its
+  own cookie `Secure`. That is a local process, but also every remote
+  client of a same-host proxy that passes headers through instead of
+  setting them (nginx without the lines below), or of a forwarder that
+  makes remote clients look local (SSH tunnels, Tor onion services,
+  some rootless-container port forwarding). Such setups should use
+  `none` or fix the proxy. The per-login limit holds regardless.
+  Accepted for the zero-config same-host case.
+- Trust only the proxies themselves: a client inside a trusted range
+  is skipped by the walk below, so it can forge its address.
+- **Client address:** if the direct peer is trusted, `X-Forwarded-For`
+  (all its lines, in order) is walked right to left, skipping trusted
+  addresses; the first untrusted one is the client. Proxies append, so
+  anything left of it may be forged. Entries may carry a port or IPv6
+  brackets. An unparseable or empty entry stops the walk at the trusted
+  hop that sent it; if every entry is trusted, the leftmost is the
+  client. From an untrusted peer, the peer is the client and the headers
+  are ignored.
+- **HTTPS:** a TLS connection, or, from a trusted peer, a first
+  `X-Forwarded-Proto` value of `https` (case-insensitive).
+- RFC 7239 `Forwarded` is not read: Caddy and nginx send `X-Forwarded-*`.
+- Behind a TLS proxy, make sure it sets both headers: Caddy does by
+  default; nginx needs `proxy_set_header X-Forwarded-For
+  $proxy_add_x_forwarded_for;` and `proxy_set_header X-Forwarded-Proto
+  $scheme;`. A proxy on another host (another container, a load
+  balancer) must be listed, or its clients share one login bucket and
+  their cookies lose `Secure`.
+- Before this setting, `X-Forwarded-Proto` was believed from any peer.
+  No release shipped with that, so nothing breaks; a remote proxy that
+  isn't listed now gets non-`Secure` cookies and, if not loopback, the
+  plain-HTTP notice on its HTTPS pages.
+- Request logs don't record client addresses.
 
 Automatic certificates (Let's Encrypt via
 `golang.org/x/crypto/acme/autocert`, with a `:80` listener for

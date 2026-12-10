@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 // CookieName is the name of the browser's session cookie.
@@ -112,17 +114,10 @@ func ClearCookie(w http.ResponseWriter, r *http.Request) {
 }
 
 // IsHTTPS reports whether the client reached us over HTTPS: directly, or
-// through a proxy that set "X-Forwarded-Proto: https" (the first value, if
-// proxies appended several).
-//
-// The header is trusted without a proxy allow-list because it is only
-// used for the cookie's Secure flag. Only the client or its proxy can set
-// it, and a forged "https" just makes that client's own cookie Secure.
+// through a trusted proxy that set "X-Forwarded-Proto: https" (see
+// realip.Proxies.Resolve). A proxy that passes the client's header through
+// lets the client forge "https"; that only marks its own cookie Secure.
 // Don't use this for anything that affects other users.
 func IsHTTPS(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
-	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
-	return strings.EqualFold(strings.TrimSpace(proto), "https")
+	return realip.From(r).HTTPS
 }
