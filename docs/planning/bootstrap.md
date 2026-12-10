@@ -11,7 +11,7 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 | N3 | Request read deadlines, server timeouts | Merged (#26) |
 | T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations | Merged (#25, #28). "Add a user" not taken; queued in next.md |
 | Milestone 5 smoke | Build and run the container; sign up, add a book, import, export | Pending; needs Docker on the maintainer's machine (CI / docker builds the image) |
-| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | api: H1, H5, N4, N5 done, PR open. web: in progress |
+| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Web half (H2, H3): merged (#29). Api half (H1, H4, H5, N4, N5): #30 |
 
 Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
 are in [`design.md`](../design.md).

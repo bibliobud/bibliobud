@@ -1,0 +1,61 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/library"
+)
+
+func TestCopiesPages(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	lib := library.New(e.db)
+
+	// Adding a copy adds the book to the library.
+	wantRedirect(t, post(t, e.mux, path+"/copies", url.Values{
+		"format": {"paperback"}, "condition": {"very_good"}, "signed": {"1"}, "acquired_on": {"2020-05-01"}, "notes": {"gift"},
+	}, e.cookie()), path)
+	copies, err := lib.Copies(t.Context(), e.user.ID, id)
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("copies = %v, %v", copies, err)
+	}
+	c := copies[0]
+	if c.Format != "paperback" || c.Condition != "very_good" || !c.Signed || c.AcquiredOn != "2020-05-01" || c.Notes != "gift" {
+		t.Fatalf("copy = %+v", c)
+	}
+	body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+	wantContains(t, body, `<option value="paperback" selected>Paperback</option>`, `<option value="very_good" selected>Very good</option>`)
+
+	// HTMX add with an error: the copies section with the message.
+	body = wantHTML(t, post(t, e.mux, path+"/copies", url.Values{"format": {"scroll"}}, e.hx()), http.StatusUnprocessableEntity)
+	wantContains(t, body, `<section id="copies"`, "Format is not one of the allowed values.")
+
+	// Edit: the form posts every field; an unchecked box clears signed.
+	copyPath := fmt.Sprintf("%s/copies/%d", path, c.ID)
+	body = wantHTML(t, post(t, e.mux, copyPath, url.Values{"format": {"hardcover"}, "condition": {""}, "acquired_on": {""}, "notes": {""}}, e.hx()), http.StatusOK)
+	wantContains(t, body, `<section id="copies"`, `<option value="hardcover" selected>Hardcover</option>`)
+	if c, _ = lib.Copy(t.Context(), e.user.ID, c.ID); c.Signed || c.Format != "hardcover" || c.AcquiredOn != "" {
+		t.Fatalf("edited copy = %+v", c)
+	}
+
+	// Another user, or the wrong book in the path: 404.
+	_, otherToken := authtest.Login(t, e.db)
+	otherCookie := cookieHeader(otherToken)
+	wantHTML(t, post(t, e.mux, copyPath, url.Values{"notes": {"mine"}}, otherCookie), http.StatusNotFound)
+	wantHTML(t, post(t, e.mux, copyPath+"/delete", nil, otherCookie), http.StatusNotFound)
+	other := e.insertBook(t, "Emma")
+	wantHTML(t, post(t, e.mux, fmt.Sprintf("/books/%d/copies/%d", other, c.ID), url.Values{"notes": {"x"}}, e.cookie()), http.StatusNotFound)
+
+	// Delete: the book stays, no longer owned.
+	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path)
+	d, err := lib.Get(t.Context(), e.user.ID, id)
+	if err != nil || d.Owned() {
+		t.Fatalf("after delete: %+v, %v", d, err)
+	}
+	wantHTML(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), http.StatusNotFound)
+}

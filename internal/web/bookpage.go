@@ -1,0 +1,295 @@
+// Book page: GET /books/{id}, adding and removing the book from the
+// library, and its entry form. The copies section is in copies.go and the
+// shelves-tags section in shelves.go; pathID and libraryErr here are
+// shared by both.
+
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/library"
+)
+
+// entryForm holds the values of the entry form, to show them again with
+// errors.
+type entryForm struct {
+	Rating     string
+	StartedOn  string
+	FinishedOn string
+	Notes      string
+}
+
+type bookData struct {
+	Book      books.Book
+	Notice    string // "added" or "exists", after the add-book form
+	InLibrary bool
+	Entry     library.Detail
+
+	Statuses []library.Status
+	Ratings  []int
+
+	// Form state for the entry and copies sections, with errors keyed by
+	// field name.
+	EntryForm   entryForm
+	EntryErrors fieldErrors
+	CopyViews   []copyView
+	NewCopy     copyView
+
+	// The shelves-tags section: every shelf and tag of the user, marked
+	// on when the book has it, and the "new shelf" and "new tag" boxes.
+	ShelfToggles []collectionToggle
+	TagToggles   []collectionToggle
+	NewShelf     string
+	ShelfError   string
+	NewTag       string
+	TagError     string
+}
+
+// loadBook builds the book page data for the signed-in user. It writes
+// the 404 page and returns false if the book doesn't exist.
+func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bookData, bool) {
+	u, _ := auth.UserFrom(r.Context())
+	data := bookData{
+		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
+		NewCopy: newCopyView(0, copyForm{}),
+	}
+	var err error
+	data.Book, err = s.books.ByID(r.Context(), bookID)
+	if errors.Is(err, books.ErrNotFound) {
+		s.notFound(w, r)
+		return data, false
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return data, false
+	}
+	d, err := s.lib.Get(r.Context(), u.ID, bookID)
+	switch {
+	case errors.Is(err, library.ErrNotInLibrary):
+		return data, true
+	case err != nil:
+		s.serverError(w, r, err)
+		return data, false
+	default:
+		data.InLibrary = true
+		data.Entry = d
+		data.EntryForm = entryForm{
+			StartedOn: d.StartedOn, FinishedOn: d.FinishedOn, Notes: d.Notes,
+		}
+		if d.Rating != 0 {
+			data.EntryForm.Rating = strconv.Itoa(d.Rating)
+		}
+		for _, c := range d.Copies {
+			data.CopyViews = append(data.CopyViews, newCopyView(c.ID, copyForm{
+				Format: c.Format, Condition: c.Condition, Signed: c.Signed,
+				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
+			}))
+		}
+		if err := s.loadToggles(r, &data); err != nil {
+			s.serverError(w, r, err)
+			return data, false
+		}
+		return data, true
+	}
+}
+
+// pathID parses the positive integer path value name in canonical form.
+// On failure it writes the 404 page and returns false.
+func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	raw := r.PathValue(name)
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		s.notFound(w, r)
+		return 0, false
+	}
+	return id, true
+}
+
+// bookPage serves GET /books/{id}: the book, and if it is in the user's
+// library, its status, rating, dates, notes and copies. ?notice=added or
+// exists shows a banner after the add-book form.
+func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	data, ok := s.loadBook(w, r, id)
+	if !ok {
+		return
+	}
+	switch n := r.URL.Query().Get("notice"); n {
+	case "added", "exists":
+		data.Notice = n
+	}
+	s.render(w, r, http.StatusOK, "book", data)
+}
+
+// afterBookPost finishes a successful POST to a book page section. A
+// plain form submission is redirected back to the book page; an HTMX
+// request gets the fresh section to swap in.
+func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64, block string) {
+	if !isFragment(r) {
+		http.Redirect(w, r, bookURL(bookID), http.StatusSeeOther)
+		return
+	}
+	data, ok := s.loadBook(w, r, bookID)
+	if !ok {
+		return
+	}
+	if !data.InLibrary {
+		// Removed meanwhile (another tab): reload the whole page rather
+		// than swap in forms for a book that isn't in the library.
+		w.Header().Set("HX-Redirect", bookURL(bookID))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.renderBlock(w, r, http.StatusOK, "book", block, data)
+}
+
+// bookFormError shows a book page section again with field errors: the
+// whole page for a plain form, or just the section for HTMX.
+func (s *Web) bookFormError(w http.ResponseWriter, r *http.Request, data bookData, block string) {
+	if isFragment(r) {
+		s.renderBlock(w, r, http.StatusUnprocessableEntity, "book", block, data)
+		return
+	}
+	s.render(w, r, http.StatusUnprocessableEntity, "book", data)
+}
+
+// readBookForm parses the form and the book id of a POST under
+// /books/{id}. It writes an error page and returns false on failure.
+func (s *Web) readBookForm(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, ok := s.pathID(w, r, "id")
+	if !ok {
+		return 0, false
+	}
+	if err := parseForm(w, r); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "The form could not be read.")
+		return 0, false
+	}
+	return id, true
+}
+
+// libraryErr handles an error from a library write: a missing book,
+// copy, shelf or tag gets the 404 page, anything else the 500 page.
+func (s *Web) libraryErr(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, library.ErrBookNotFound) || errors.Is(err, library.ErrNotInLibrary) || errors.Is(err, library.ErrCopyNotFound) ||
+		errors.Is(err, library.ErrShelfNotFound) || errors.Is(err, library.ErrTagNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	s.serverError(w, r, err)
+}
+
+// addToLibrary serves POST /books/{id}/library. Adding a book that is
+// already there changes nothing.
+func (s *Web) addToLibrary(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.readBookForm(w, r)
+	if !ok {
+		return
+	}
+	u, _ := auth.UserFrom(r.Context())
+	if _, _, err := s.lib.Add(r.Context(), u.ID, id); err != nil {
+		s.libraryErr(w, r, err)
+		return
+	}
+	http.Redirect(w, r, bookURL(id), http.StatusSeeOther)
+}
+
+// removeFromLibrary serves POST /books/{id}/library/delete: a hard
+// delete of the entry with its copies, shelf entries and tags.
+func (s *Web) removeFromLibrary(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.readBookForm(w, r)
+	if !ok {
+		return
+	}
+	u, _ := auth.UserFrom(r.Context())
+	err := s.lib.Remove(r.Context(), u.ID, id)
+	if err != nil && !errors.Is(err, library.ErrNotInLibrary) {
+		s.serverError(w, r, err)
+		return
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", "/library")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/library", http.StatusSeeOther)
+}
+
+// readEntryForm copies the entry fields that f posted (rating,
+// started_on, finished_on, notes) into form and returns a Patch of just
+// the posted fields, status included. Fields f didn't post are left
+// alone in both.
+func readEntryForm(f url.Values, form *entryForm) library.Patch {
+	var p library.Patch
+	if f.Has("status") {
+		st := library.Status(f.Get("status"))
+		p.Status = &st
+	}
+	if f.Has("rating") {
+		form.Rating = f.Get("rating")
+		rating := 0
+		if v := strings.TrimSpace(form.Rating); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				n = -1 // reported by Validate as out of range
+			}
+			rating = n
+		}
+		p.Rating = &rating
+	}
+	if f.Has("started_on") {
+		v := f.Get("started_on")
+		form.StartedOn, p.StartedOn = v, &v
+	}
+	if f.Has("finished_on") {
+		v := f.Get("finished_on")
+		form.FinishedOn, p.FinishedOn = v, &v
+	}
+	if f.Has("notes") {
+		v := strings.ReplaceAll(f.Get("notes"), "\r\n", "\n")
+		form.Notes, p.Notes = v, &v
+	}
+	return p
+}
+
+// updateEntry serves POST /books/{id}/entry. It changes only the fields
+// the form posted (status, rating, started_on, finished_on, notes), so
+// the status buttons and the details form can be separate forms. It adds
+// the book to the library if it isn't there.
+func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.readBookForm(w, r)
+	if !ok {
+		return
+	}
+	p := readEntryForm(r.PostForm, &entryForm{})
+
+	u, _ := auth.UserFrom(r.Context())
+	_, _, err := s.lib.Update(r.Context(), u.ID, id, p)
+	var verr *library.ValidationError
+	if errors.As(err, &verr) {
+		data, ok := s.loadBook(w, r, id)
+		if !ok {
+			return
+		}
+		// Show what was posted, and the stored values for the rest, so a
+		// later Save doesn't clear fields this form didn't send.
+		readEntryForm(r.PostForm, &data.EntryForm)
+		data.EntryErrors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
+		s.bookFormError(w, r, data, "entry")
+		return
+	}
+	if err != nil {
+		s.libraryErr(w, r, err)
+		return
+	}
+	s.afterBookPost(w, r, id, "entry")
+}

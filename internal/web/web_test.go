@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -69,6 +70,27 @@ func newTestMux(t *testing.T) *http.ServeMux {
 // cookie is the header map for a request from e's signed-in browser.
 func (e *testEnv) cookie() map[string]string {
 	return map[string]string{"Cookie": auth.CookieName + "=" + e.token}
+}
+
+// hx is e.cookie() plus the HX-Request header of an HTMX request.
+func (e *testEnv) hx() map[string]string {
+	h := e.cookie()
+	h["HX-Request"] = "true"
+	return h
+}
+
+// insertBook adds a shared book with plain SQL and returns its id.
+func (e *testEnv) insertBook(t *testing.T, title string) int64 {
+	t.Helper()
+	var id int64
+	err := e.db.QueryRowContext(t.Context(),
+		`INSERT INTO books (title, authors, publisher, source, created_at)
+		 VALUES ($1, '["Frank Herbert"]', 'Chilton', 'manual', $2) RETURNING id`,
+		title, time.Now().UTC()).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func get(t *testing.T, h http.Handler, path string, header map[string]string) *httptest.ResponseRecorder {
