@@ -1,5 +1,6 @@
-// Package routing helps the web and API packages answer 405 Method Not
-// Allowed from their catch-all handlers.
+// Package routing holds what the web and API routers share: ParseID for
+// ids in paths and queries, and Allowed, which lets their catch-all
+// handlers answer 405 Method Not Allowed.
 //
 // The usual trick, a method-less pattern per route path, makes ServeMux
 // panic when a literal path sits beside a wildcard ("GET /books/new" next

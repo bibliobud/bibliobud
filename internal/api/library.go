@@ -10,6 +10,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // entryJSON is one book in the user's library.
@@ -134,9 +135,8 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 		if !q.Has(f.name) {
 			continue
 		}
-		raw := q.Get(f.name)
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		id, ok := routing.ParseID(q.Get(f.name))
+		if !ok {
 			a.writeError(w, http.StatusBadRequest, "invalid_"+f.name, f.name+" must be a positive integer id")
 			return
 		}
