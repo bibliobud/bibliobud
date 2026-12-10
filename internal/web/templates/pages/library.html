@@ -1,0 +1,44 @@
+{{define "title"}}Library{{end}}
+
+{{define "content"}}
+<section class="library-page">
+  <h1>Your library</h1>
+  <nav class="tabs" aria-label="Filter by status">
+    <ul>
+      {{- range .Data.Tabs}}
+      <li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+      {{- end}}
+    </ul>
+  </nav>
+
+  {{- if .Data.Items}}
+  <ul class="library-list">
+    {{- range .Data.Items}}
+    <li class="book-row">
+      <a class="book-link" href="/books/{{.Book.ID}}">
+        {{- if .Book.CoverURL}}
+        <img class="cover" src="{{.Book.CoverURL}}" alt="" width="48" height="72" loading="lazy">
+        {{- else}}
+        <span class="cover cover-blank" aria-hidden="true"></span>
+        {{- end}}
+        <span class="book-text">
+          <span class="book-title">{{.Book.Title}}</span>
+          {{- with .Book.Authors}}<span class="book-authors">{{authors .}}</span>{{end}}
+          <span class="book-meta">
+            {{- if .Status}}<span class="badge status-{{.Status}}">{{.Status.Label}}</span>{{end}}
+            {{- if .Rating}}<span class="stars" role="img" aria-label="Rated {{.Rating}} out of 5">{{stars .Rating}}</span>{{end}}
+            {{- if .Owned}}<span class="badge owned">Owned</span>{{end}}
+          </span>
+        </span>
+      </a>
+    </li>
+    {{- end}}
+  </ul>
+  {{- with .Data.Older}}
+  <p class="pager"><a href="{{.}}">Older books →</a></p>
+  {{- end}}
+  {{- else}}
+  <p class="empty">No books here yet.</p>
+  {{- end}}
+</section>
+{{end}}

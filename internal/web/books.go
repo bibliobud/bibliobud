@@ -27,11 +27,6 @@ type newBookData struct {
 	Errors fieldErrors
 }
 
-type bookData struct {
-	Book   books.Book
-	Notice string // "added" or "exists", after the add-book form
-}
-
 type searchData struct {
 	Q           string
 	Local       []books.Book
@@ -152,38 +147,6 @@ func bookFieldMessage(e *books.ValidationError) string {
 		label = e.Field
 	}
 	return label + " " + e.Message + "."
-}
-
-// bookPage serves GET /books/{id}: one book's details. It also serves
-// GET /books/new, the add-book form: a separate "GET /books/new" route
-// would clash in ServeMux with the method-less 405 fallback for
-// /books/{id}.
-func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("id")
-	if raw == "new" {
-		s.newBookPage(w, r)
-		return
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
-		s.notFound(w, r)
-		return
-	}
-	b, err := s.books.ByID(r.Context(), id)
-	if errors.Is(err, books.ErrNotFound) {
-		s.notFound(w, r)
-		return
-	}
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	data := bookData{Book: b}
-	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists":
-		data.Notice = n
-	}
-	s.render(w, r, http.StatusOK, "book", data)
 }
 
 // searchPage serves GET /search?q=: books stored here, and with

@@ -76,6 +76,10 @@ func (s *Web) funcs() template.FuncMap {
 		"navlink": newNavLink,
 		// field builds the data for the "field" template.
 		"field": newFormField,
+		// stars shows a 1-5 rating as "★★★☆☆", or "" for no rating.
+		"stars": stars,
+		// label turns a value such as "very_good" into "Very good".
+		"label": label,
 		// Book helpers: a book page's path, the lookup and add-book links
 		// for an ISBN, and author names as one string.
 		"bookURL":    bookURL,
@@ -83,6 +87,21 @@ func (s *Web) funcs() template.FuncMap {
 		"newBookURL": newBookURL,
 		"authors":    func(a []string) string { return strings.Join(a, ", ") },
 	}
+}
+
+func stars(rating int) string {
+	if rating < 1 || rating > 5 {
+		return ""
+	}
+	return strings.Repeat("★", rating) + strings.Repeat("☆", 5-rating)
+}
+
+func label(value string) string {
+	s := strings.ReplaceAll(value, "_", " ")
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 type formField struct {
