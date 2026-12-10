@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/importer"
 )
 
@@ -42,10 +43,16 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, status, "import", data)
 	}
 	tooLarge := fmt.Sprintf("The file is too large: the limit is %d MiB.", importer.MaxUpload>>20)
+	const tooSlow = "The upload took too long. Try again on a faster connection."
 
+	deadline.Upload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, importer.MaxUpload)
 	var maxErr *http.MaxBytesError
 	up, err := importer.ReadUpload(r, "file")
+	if deadline.Expired(err) {
+		fail(http.StatusRequestTimeout, tooSlow)
+		return
+	}
 	if errors.As(err, &maxErr) {
 		fail(http.StatusRequestEntityTooLarge, tooLarge)
 		return
@@ -65,6 +72,9 @@ func (s *Web) importUpload(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return // the browser went away; rows applied so far stay
+	case deadline.Expired(err):
+		fail(http.StatusRequestTimeout, tooSlow)
+		return
 	case errors.As(err, &maxErr):
 		fail(http.StatusRequestEntityTooLarge, tooLarge)
 		return

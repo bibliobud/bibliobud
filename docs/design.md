@@ -62,6 +62,7 @@ internal/
   api/               JSON handlers under /api/v1
   routing/           405 Allow lookup shared by web and api
   realip/            client address and scheme behind trusted proxies
+  deadline/          request body and large-transfer deadlines
 ```
 
 `web` and `api` call into `auth`, `books`, `library` and `importer`.
@@ -667,7 +668,8 @@ GET    /export                       full JSON export
   all, and answers `200 {"source", "created", "updated", "skipped",
   "failed", "error_count", "errors": [{"row", "message"}]}` (see
   "Import"). Errors: `404 unknown_source`, `400 invalid_upload` (not
-  multipart, or no `file` field), `413 request_too_large`, `422
+  multipart, or no `file` field), `408 request_timeout` (the upload took
+  over 5 minutes; see "Timeouts"), `413 request_too_large`, `422
   invalid_csv` (not CSV, a required column missing, or over 50 000 rows;
   the message says which).
 - **Export.** `GET /export` answers `200` with `Content-Disposition:
@@ -675,7 +677,8 @@ GET    /export                       full JSON export
   `{"format": "bibliobud", "version": 1, "exported_at", "user", "shelves",
   "tags", "library"}`: `user` is the `/me` shape, shelves and tags the
   shapes above, and `library` every entry in the `GET /library/{book_id}`
-  shape (with copies, shelves and tags), oldest first.
+  shape (with copies, shelves and tags), oldest first. The client has 5
+  minutes to receive it (see "Timeouts").
 
 ## Import
 
@@ -913,6 +916,34 @@ out of the build context. User docs are in `docs/self-hosting.md`.
   imports the Goodreads fixture and exports, restarts the container and
   checks that the data survived. With `SMOKE_URL` set, it runs only the
   HTTP steps against a server that is already running.
+
+### Timeouts
+
+A client must not hold a connection open by sending slowly. The
+server settings are in `cmd/bibliobud` (`newServer`). The body and
+transfer deadlines are in `internal/deadline`: one middleware plus two
+helpers, set with `http.ResponseController`.
+
+| Limit | Value | Applies to |
+|---|---|---|
+| `ReadHeaderTimeout` | 10 s | request line and headers |
+| `MaxHeaderBytes` | 64 KiB | headers; over it, `431` |
+| `IdleTimeout` | 120 s | a kept-alive connection between requests |
+| Body deadline | 30 s | every request body, from when the handler chain starts. Forms and JSON are at most 64 KiB, which takes about 9 s at 56 kbit/s. |
+| Upload deadline | 5 min | an import's body, from when the handler has checked the caller. 16 MiB takes 5 min at about 450 kbit/s. |
+| Download deadline | 5 min | writing the export |
+
+- **No server-wide `ReadTimeout` or `WriteTimeout`.**
+  - One value can't suit both a login and an import.
+  - `WriteTimeout` also counts the time the handler works, so it would cut off a long import.
+  - With the middleware, unauthenticated routes (`POST /login`, `POST /api/v1/session`) get only the 30 s window. Imports extend their deadline only after authentication.
+- **Handlers are not limited.** net/http clears the read deadline once the body has been read. It clears the write deadline after each response. So a deadline bounds only the client's transfer, not the handler's work, and doesn't carry over to the next request on the connection.
+- **On expiry:**
+  - the API answers `408 request_timeout`;
+  - the web import page answers `408` with the form and a message;
+  - other web forms answer `400` ("could not be read");
+  - net/http then closes the connection.
+- **Not configurable.** The values are generous constants. A TLS reverse proxy usually buffers request bodies, so these limits matter most when BiblioBud is exposed directly. If one needs tuning, it becomes a setting under the scheme above.
 
 ## Testing
 
