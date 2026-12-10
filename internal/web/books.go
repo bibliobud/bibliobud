@@ -113,7 +113,7 @@ func (s *Web) createBook(w http.ResponseWriter, r *http.Request) {
 	)
 	switch {
 	case errors.As(err, &verr):
-		fail(verr.Field, bookSentence(verr))
+		fail(verr.Field, fieldSentence(verr.Field, verr.Message))
 	case errors.As(err, &exists):
 		http.Redirect(w, r, bookURL(exists.ID)+"?notice=exists", http.StatusSeeOther)
 	case err != nil:

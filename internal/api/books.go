@@ -201,7 +201,7 @@ func (a *API) createBook(w http.ResponseWriter, r *http.Request) {
 	// out of range.
 	if req.PublishedYear != nil {
 		if *req.PublishedYear == 0 {
-			a.writeError(w, http.StatusUnprocessableEntity, "invalid_book", "published_year: must be a year from 1, or null")
+			a.writeError(w, http.StatusUnprocessableEntity, "invalid_book", "published_year: must be from 1, or null")
 			return
 		}
 		nb.PublishedYear = *req.PublishedYear

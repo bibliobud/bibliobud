@@ -1,11 +1,5 @@
 package web
 
-import (
-	"strings"
-
-	"github.com/bibliobud/bibliobud/internal/books"
-)
-
 // fieldLabels names form fields in validation sentences. Keys are the
 // Field values of the auth, books and library validation errors.
 var fieldLabels = map[string]string{
@@ -41,15 +35,4 @@ func fieldSentence(field, msg string) string {
 		label = field
 	}
 	return label + " " + msg + "."
-}
-
-// bookSentence is fieldSentence for a book validation error. The year's
-// message says "must be a year from …", which after the label "Year"
-// would repeat itself, so the form drops "a year ".
-func bookSentence(e *books.ValidationError) string {
-	msg := e.Message
-	if e.Field == "published_year" {
-		msg = strings.Replace(msg, "must be a year ", "must be ", 1)
-	}
-	return fieldSentence(e.Field, msg)
 }

@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/bibliobud/bibliobud/internal/books"
 )
 
 func TestFieldSentence(t *testing.T) {
@@ -22,27 +20,12 @@ func TestFieldSentence(t *testing.T) {
 	}
 }
 
-// TestAddBookYearSentence pins the rewording to the books package's real
-// message, so a change there shows up here.
+// TestAddBookYearSentence checks the books package's year message reads
+// naturally after the form's "Year" label.
 func TestAddBookYearSentence(t *testing.T) {
 	e := newTestEnv(t)
 	body := wantHTML(t, post(t, e.mux, "/books", url.Values{"title": {"T"}, "published_year": {"3000"}}, e.cookie()), http.StatusUnprocessableEntity)
 	if !strings.Contains(body, "Year must be from 1 to ") {
 		t.Errorf("body lacks the year sentence:\n%s", body)
-	}
-}
-
-func TestBookSentence(t *testing.T) {
-	for _, c := range []struct {
-		err  books.ValidationError
-		want string
-	}{
-		{books.ValidationError{Field: "published_year", Message: "must be a year from 1 to 2027"}, "Year must be from 1 to 2027."},
-		{books.ValidationError{Field: "published_year", Message: "is odd"}, "Year is odd."},
-		{books.ValidationError{Field: "page_count", Message: "must be from 1 to 100000"}, "Pages must be from 1 to 100000."},
-	} {
-		if got := bookSentence(&c.err); got != c.want {
-			t.Errorf("bookSentence(%+v) = %q, want %q", c.err, got, c.want)
-		}
 	}
 }
