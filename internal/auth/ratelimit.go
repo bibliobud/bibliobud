@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -71,42 +72,50 @@ func newBuckets(burst int, refill time.Duration) *buckets {
 	return &buckets{burst: float64(burst), refill: refill, m: map[string]*bucket{}}
 }
 
-// tokensAt is b's balance at now, at most the burst.
+// tokensAt is b's balance at now, at most the burst. A now before b.last
+// (a caller's clock read earlier) adds nothing.
 func (bs *buckets) tokensAt(b *bucket, now time.Time) float64 {
-	return math.Min(bs.burst, b.tokens+float64(now.Sub(b.last))/float64(bs.refill))
+	elapsed := max(0, now.Sub(b.last))
+	return math.Min(bs.burst, b.tokens+float64(elapsed)/float64(bs.refill))
 }
 
-// wait reports how long until key has a token: 0 if it has one now.
-func (bs *buckets) wait(key string, now time.Time) time.Duration {
-	bs.mu.Lock()
-	defer bs.mu.Unlock()
-	b := bs.m[key]
-	if b == nil {
-		return 0
-	}
-	t := bs.tokensAt(b, now)
-	if t >= 1 {
-		return 0
-	}
-	// Rounded to the millisecond to hide float error; never 0.
-	return max(time.Millisecond, time.Duration((1-t)*float64(bs.refill)).Round(time.Millisecond))
-}
-
-// take spends a token of key's, if it has one.
-func (bs *buckets) take(key string, now time.Time) {
+// reserve spends one of key's tokens and returns 0, or, if it has none,
+// spends nothing and returns how long until it will have one. Checking
+// and spending under one lock means concurrent requests can't all pass
+// on the last token. A key the full table can't track is never refused.
+func (bs *buckets) reserve(key string, now time.Time) time.Duration {
 	bs.mu.Lock()
 	defer bs.mu.Unlock()
 	bs.sweep(now)
 	b := bs.m[key]
 	if b == nil {
 		if len(bs.m) >= maxBuckets {
-			return
+			return 0
 		}
 		b = &bucket{tokens: bs.burst, last: now}
 		bs.m[key] = b
 	}
-	b.tokens = math.Max(0, bs.tokensAt(b, now)-1)
-	b.last = now
+	t := bs.tokensAt(b, now)
+	if now.After(b.last) {
+		b.last = now
+	}
+	b.tokens = t
+	if t < 1 {
+		// Rounded to the millisecond to hide float error; never 0.
+		return max(time.Millisecond, time.Duration((1-t)*float64(bs.refill)).Round(time.Millisecond))
+	}
+	b.tokens--
+	return 0
+}
+
+// refund gives back a token reserve spent, for an attempt that turned
+// out not to count.
+func (bs *buckets) refund(key string) {
+	bs.mu.Lock()
+	defer bs.mu.Unlock()
+	if b := bs.m[key]; b != nil {
+		b.tokens = math.Min(bs.burst, b.tokens+1)
+	}
 }
 
 // sweep drops buckets that are full again, at most once per refill
@@ -151,11 +160,13 @@ func refuse(waits ...time.Duration) error {
 	return &RateLimitError{RetryAfter: longest}
 }
 
-// loginKey is the per-login bucket key: the login as it is looked up, so
-// "Ada" and " ada " share one. Unknown logins get buckets too, so a 429
+// loginKey is the per-login bucket key: a hash of the login as it is
+// looked up, so "Ada" and " ada " share one and a huge login costs no
+// more memory than a short one. Unknown logins get buckets too, so a 429
 // doesn't reveal whether an account exists.
 func loginKey(login string) string {
-	return strings.ToLower(strings.TrimSpace(login))
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(login))))
+	return string(sum[:])
 }
 
 // ClientAddr is the key for r's per-client login limit: the remote IP

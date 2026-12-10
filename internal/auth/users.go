@@ -215,20 +215,21 @@ func scanUser(row scanner, extra ...any) (User, error) {
 // Login returns a *RateLimitError without checking the password.
 func (s *Service) Login(ctx context.Context, login, password, client string) (User, error) {
 	now := s.now()
-	key := loginKey(login)
-	wait := s.throttle.login.wait(key, now)
 	if client != "" {
-		wait = max(wait, s.throttle.client.wait(client, now))
+		if err := refuse(s.throttle.client.reserve(client, now)); err != nil {
+			return User{}, err
+		}
 	}
-	if err := refuse(wait); err != nil {
+	// Reserve the login's token before checking, so concurrent guesses
+	// can't all pass on the last one; give it back unless the password
+	// was wrong.
+	key := loginKey(login)
+	if err := refuse(s.throttle.login.reserve(key, now)); err != nil {
 		return User{}, err
 	}
-	if client != "" {
-		s.throttle.client.take(client, now)
-	}
 	u, err := s.checkLogin(ctx, login, password)
-	if errors.Is(err, ErrInvalidCredentials) {
-		s.throttle.login.take(key, now)
+	if !errors.Is(err, ErrInvalidCredentials) {
+		s.throttle.login.refund(key)
 	}
 	return u, err
 }
@@ -266,18 +267,25 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	if !ok {
 		return errors.New("auth: change password: no user signed in")
 	}
-	var hash string
-	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = $1`, id.user.ID).Scan(&hash)
 	now := s.now()
 	key := strconv.FormatInt(id.user.ID, 10)
-	if err := refuse(s.throttle.password.wait(key, now)); err != nil {
+	if err := refuse(s.throttle.password.reserve(key, now)); err != nil {
 		return err
 	}
+	// Only a wrong current password keeps the reserved token.
+	wrong := false
+	defer func() {
+		if !wrong {
+			s.throttle.password.refund(key)
+		}
+	}()
+	var hash string
+	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = $1`, id.user.ID).Scan(&hash)
 	if err != nil {
 		return fmt.Errorf("auth: look up user: %w", err)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
-		s.throttle.password.take(key, now)
+		wrong = true
 		return &ValidationError{"current_password", "is wrong"}
 	}
 	if err := validatePassword("new_password", next); err != nil {

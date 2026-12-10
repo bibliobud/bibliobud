@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,36 +16,42 @@ import (
 func TestBuckets(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	bs := newBuckets(3, time.Minute)
-	if w := bs.wait("k", start); w != 0 {
-		t.Fatalf("unknown key waits %v", w)
+	for i := range 3 {
+		if w := bs.reserve("k", start); w != 0 {
+			t.Fatalf("reserve %d waits %v", i+1, w)
+		}
 	}
-	for range 3 {
-		bs.take("k", start)
-	}
-	if w := bs.wait("k", start); w != time.Minute {
+	if w := bs.reserve("k", start); w != time.Minute {
 		t.Fatalf("after the burst, wait = %v, want 1m", w)
 	}
-	if w := bs.wait("other", start); w != 0 {
+	if w := bs.reserve("other", start); w != 0 {
 		t.Fatalf("another key waits %v", w)
 	}
-	if w := bs.wait("k", start.Add(40*time.Second)); w != 20*time.Second {
+	if w := bs.reserve("k", start.Add(40*time.Second)); w != 20*time.Second {
 		t.Fatalf("40s later, wait = %v, want 20s", w)
 	}
-	if w := bs.wait("k", start.Add(time.Minute)); w != 0 {
+	// A clock read earlier than the bucket's last update adds nothing
+	// and takes nothing away.
+	if w := bs.reserve("k", start.Add(10*time.Second)); w != 20*time.Second {
+		t.Fatalf("stale clock: wait = %v, want 20s", w)
+	}
+	if w := bs.reserve("k", start.Add(time.Minute)); w != 0 {
 		t.Fatalf("a minute later, wait = %v, want 0", w)
 	}
-	// Spending past empty doesn't go into debt.
-	for range 5 {
-		bs.take("k", start.Add(time.Minute))
+	bs.refund("k")
+	if w := bs.reserve("k", start.Add(time.Minute)); w != 0 {
+		t.Fatalf("after a refund, wait = %v, want 0", w)
 	}
-	if w := bs.wait("k", start.Add(2*time.Minute)); w != 0 {
+	// Refused reserves don't go into debt.
+	for range 5 {
+		bs.reserve("k", start.Add(time.Minute))
+	}
+	if w := bs.reserve("k", start.Add(2*time.Minute)); w != 0 {
 		t.Fatalf("one refill after emptying, wait = %v, want 0", w)
 	}
 
-	// Full buckets are swept away on the next take after a refill period.
-	bs.take("k", start.Add(2*time.Minute))
-	later := start.Add(time.Hour)
-	bs.take("fresh", later)
+	// Full buckets are swept away on a reserve after a refill period.
+	bs.reserve("fresh", start.Add(time.Hour))
 	if _, ok := bs.m["k"]; ok {
 		t.Error("refilled bucket was not swept")
 	}
@@ -55,17 +63,64 @@ func TestBucketsFull(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	bs := newBuckets(1, time.Hour)
 	for i := range maxBuckets {
-		bs.take(strconv.Itoa(i), now)
+		bs.reserve(strconv.Itoa(i), now)
 	}
-	if w := bs.wait("0", now); w == 0 {
+	if w := bs.reserve("0", now); w == 0 {
 		t.Fatal("tracked key isn't limited")
 	}
-	bs.take("new", now)
-	if w := bs.wait("new", now); w != 0 {
-		t.Fatalf("untracked key waits %v; a full table must fail open", w)
+	for range 3 {
+		if w := bs.reserve("new", now); w != 0 {
+			t.Fatalf("untracked key waits %v; a full table must fail open", w)
+		}
 	}
 	if len(bs.m) != maxBuckets {
 		t.Fatalf("table has %d buckets, want %d", len(bs.m), maxBuckets)
+	}
+}
+
+func TestLoginKey(t *testing.T) {
+	if loginKey("Ada") != loginKey(" ada ") {
+		t.Error("spellings of one login have different keys")
+	}
+	if loginKey("ada") == loginKey("bob") {
+		t.Error("different logins share a key")
+	}
+	if n := len(loginKey(strings.Repeat("x", 64<<10))); n != 32 {
+		t.Errorf("key for a 64 KiB login is %d bytes, want 32", n)
+	}
+}
+
+// TestLoginLimitConcurrent checks that concurrent guesses can't all pass
+// on a login's last token.
+func TestLoginLimitConcurrent(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	s.now = newClock().now
+	mustSignup(t, s, "ada", "")
+	for range loginBurst - 1 {
+		s.Login(t.Context(), "ada", "wrong", "")
+	}
+	const n = 20
+	results := make(chan error, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			_, err := s.Login(t.Context(), "ada", "wrong", "")
+			results <- err
+		})
+	}
+	wg.Wait()
+	close(results)
+	checked := 0
+	for err := range results {
+		switch {
+		case errors.Is(err, ErrInvalidCredentials):
+			checked++
+		case !errors.Is(err, ErrTooManyAttempts):
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if checked != 1 {
+		t.Errorf("%d concurrent guesses were checked, want 1", checked)
 	}
 }
 

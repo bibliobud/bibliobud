@@ -388,7 +388,9 @@ The code is `internal/auth`.
 - `http.CrossOriginProtection` wraps every state-changing route,
   including login and logout.
 - **Login rate limiting** (`internal/auth/ratelimit.go`, in-memory token
-  buckets, checked before bcrypt so it also caps CPU):
+  buckets, checked before bcrypt so it also caps CPU; a token is
+  reserved before the password check and given back if it doesn't
+  count, so concurrent guesses can't all pass on the last one):
   - Per client address (the remote IP; IPv6 grouped by /64): 20
     attempts at once, then one every 6 s. Every attempt counts.
   - Per login name (trimmed, lower-cased, so spellings share one): 10
@@ -407,6 +409,8 @@ The code is `internal/auth`.
   - Forwarded headers are not trusted (as for the `Secure` flag), so
     behind a reverse proxy all clients share the proxy's address and
     bucket; the per-login limit still holds per account.
+  - Login names are hashed (SHA-256) for their keys, so a long login
+    costs no more memory than a short one.
   - Each table holds at most 10,000 keys; refilled buckets are swept.
     When full, new keys aren't tracked (fail open) rather than locking
     everyone out.
