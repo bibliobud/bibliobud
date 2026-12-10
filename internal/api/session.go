@@ -46,7 +46,9 @@ type createSessionResponse struct {
 //
 // The token goes in "Authorization: Bearer <token>". No cookie is set.
 // Errors: 400 invalid_json, 413 request_too_large, 422 invalid_field
-// (login or password missing), 401 invalid_credentials.
+// (login or password missing), 401 invalid_credentials, 429
+// too_many_attempts (with Retry-After, in seconds; the password was not
+// checked).
 func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 	var req createSessionRequest
 	if !a.decodeJSON(w, r, &req) {
@@ -60,7 +62,13 @@ func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "password is required")
 		return
 	}
-	u, err := a.auth.Login(r.Context(), req.Login, req.Password)
+	u, err := a.auth.Login(r.Context(), req.Login, req.Password, auth.ClientAddr(r))
+	var limited *auth.RateLimitError
+	if errors.As(err, &limited) {
+		w.Header().Set("Retry-After", limited.RetryAfterSeconds())
+		a.writeError(w, http.StatusTooManyRequests, "too_many_attempts", "too many login attempts; try again later")
+		return
+	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		a.writeError(w, http.StatusUnauthorized, "invalid_credentials", err.Error())
 		return

@@ -387,8 +387,32 @@ The code is `internal/auth`.
   logging) reads forwarded headers.
 - `http.CrossOriginProtection` wraps every state-changing route,
   including login and logout.
-- Known gap: there is no login rate limiting yet; bcrypt's cost is the
-  only brake on password guessing.
+- **Login rate limiting** (`internal/auth/ratelimit.go`, in-memory token
+  buckets, checked before bcrypt so it also caps CPU):
+  - Per client address (the remote IP; IPv6 grouped by /64): 20
+    attempts at once, then one every 6 s. Every attempt counts.
+  - Per login name (trimmed, lower-cased, so spellings share one): 10
+    wrong passwords, then one every minute, about 1,440 guesses a day
+    against one account from any number of addresses. Only failures
+    count. Unknown logins get buckets too, so a 429 doesn't reveal which
+    accounts exist.
+  - Per user for the current password in a password change: same as per
+    login.
+  - Past a limit the request is refused without checking the password:
+    the API answers `429 too_many_attempts` with `Retry-After`; the web
+    pages answer `429` with "Too many attempts. Try again in N minutes."
+  - Trade-off: an attacker can keep an owner from logging in by password
+    while the attack lasts (one try a minute); existing sessions keep
+    working. Accepted for a self-hosted app.
+  - Forwarded headers are not trusted (as for the `Secure` flag), so
+    behind a reverse proxy all clients share the proxy's address and
+    bucket; the per-login limit still holds per account.
+  - Each table holds at most 10,000 keys; refilled buckets are swept.
+    When full, new keys aren't tracked (fail open) rather than locking
+    everyone out.
+  - State is per process and lost on restart. Signup is not limited:
+    it is open only for the first account or with `BIBLIOBUD_SIGNUP=open`,
+    and bcrypt's cost is its brake.
 
 ## Web UI
 
@@ -538,8 +562,9 @@ GET    /export                       full JSON export
   without one.
 - `POST /session` takes `{"login": "<username or email>", "password":
   "..."}` and returns `201 {"token", "expires_at", "user"}`, `422
-  invalid_field` when `login` or `password` is missing, or `401
-  invalid_credentials`. It sets no cookie. `DELETE /session` ends the
+  invalid_field` when `login` or `password` is missing, `401
+  invalid_credentials`, or `429 too_many_attempts` with `Retry-After`
+  (seconds) once a limit is hit (see "Auth"). It sets no cookie. `DELETE /session` ends the
   session the request used and returns `204`. `GET /me` returns `{"id",
   "username", "email", "created_at"}`, with `email` null when unset.
 - **Books.** A book is `{"id", "isbn13", "title", "authors", "publisher",

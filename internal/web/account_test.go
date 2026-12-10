@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -252,5 +253,51 @@ func TestMethodNotAllowed(t *testing.T) {
 				t.Fatalf("Allow = %q, want %q", got, tt.allow)
 			}
 		})
+	}
+}
+
+// TestLoginRateLimit checks the login page answers 429 with a message
+// after repeated wrong passwords, even for the right one.
+func TestLoginRateLimit(t *testing.T) {
+	e := newTestEnv(t)
+	for i := range 10 {
+		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {"wrong password"}}, nil)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("attempt %d: status %d, want 422", i+1, rec.Code)
+		}
+	}
+	rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}}, nil)
+	body := wantHTML(t, rec, http.StatusTooManyRequests)
+	wantContains(t, body, "Too many attempts. Try again in a minute.")
+	if got := rec.Header().Get("Retry-After"); got != "60" {
+		t.Errorf("Retry-After = %q, want 60", got)
+	}
+	if sessionCookie(rec) != nil {
+		t.Error("a refused login set a session cookie")
+	}
+}
+
+func TestChangePasswordRateLimit(t *testing.T) {
+	e := newTestEnv(t)
+	form := url.Values{"current_password": {"wrong password"}, "new_password": {"another password"}, "confirm_password": {"another password"}}
+	for i := range 10 {
+		if rec := post(t, e.mux, "/settings/password", form, e.cookie()); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("attempt %d: status %d, want 422", i+1, rec.Code)
+		}
+	}
+	form.Set("current_password", authtest.Password)
+	body := wantHTML(t, post(t, e.mux, "/settings/password", form, e.cookie()), http.StatusTooManyRequests)
+	wantContains(t, body, "Too many attempts.")
+}
+
+func TestTooManyAttempts(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		6 * time.Second:  "Try again in a minute.",
+		time.Minute:      "Try again in a minute.",
+		61 * time.Second: "Try again in 2 minutes.",
+	} {
+		if got := tooManyAttempts(&auth.RateLimitError{RetryAfter: d}); !strings.HasSuffix(got, want) {
+			t.Errorf("tooManyAttempts(%v) = %q, want …%q", d, got, want)
+		}
 	}
 }
