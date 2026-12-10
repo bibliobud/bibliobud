@@ -9,7 +9,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 )
 
-// maxFormBody bounds the body of the account forms.
+// maxFormBody bounds the body of a POSTed form.
 const maxFormBody = 64 << 10
 
 // fieldErrors maps a form field name to its message. The key "" is for
@@ -202,7 +202,7 @@ func (s *Web) signup(w http.ResponseWriter, r *http.Request) {
 		s.renderSignup(w, r, http.StatusForbidden, data)
 		return
 	case errors.As(err, &verr):
-		data.Errors = fieldErrors{verr.Field: fieldMessage(verr)}
+		data.Errors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
 		s.renderSignup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	case err != nil:
@@ -210,21 +210,6 @@ func (s *Web) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startSession(w, r, u, "/")
-}
-
-// fieldMessage turns a validation error into a sentence for the form.
-func fieldMessage(e *auth.ValidationError) string {
-	label := map[string]string{
-		"username":         "Username",
-		"email":            "Email",
-		"password":         "Password",
-		"current_password": "Current password",
-		"new_password":     "New password",
-	}[e.Field]
-	if label == "" {
-		label = e.Field
-	}
-	return label + " " + e.Message + "."
 }
 
 // logout serves POST /logout. It needs no session, so a stale cookie can
@@ -263,7 +248,7 @@ func (s *Web) changePassword(w http.ResponseWriter, r *http.Request) {
 	var verr *auth.ValidationError
 	if errors.As(err, &verr) {
 		s.render(w, r, http.StatusUnprocessableEntity, "settings", settingsData{
-			Errors: fieldErrors{verr.Field: fieldMessage(verr)},
+			Errors: fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)},
 		})
 		return
 	}
