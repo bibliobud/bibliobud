@@ -10,7 +10,7 @@ and everything is open to argument.
 
 Phase 2 starts when:
 
-- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is merged: N3, T9, T10 and the reviewer cleanup.
+- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is done: N3, T9, T10, the reviewer cleanup and the milestone 5 smoke test.
 - The reviewer's pass on them is clean.
 - Milestone 5 is smoke-tested: build the container, then sign up, add a
   book, import and export.
@@ -24,7 +24,7 @@ task, L needs several tasks.
 ### A. Hardening carried from phase 1
 | Item | Size | Notes |
 |---|---|---|
-| "Add a user" form + `POST /api/v1/users` when signups are closed | S | Only if T9 doesn't take it |
+| "Add a user" form + `POST /api/v1/users` when signups are closed | S | T9 left it out; with signups closed, the owner can't add users |
 | N4: orphan book on rejected import row | S | |
 | N5: dedupe web/API import handlers | S | Part of the reviewer cleanup (below) |
 | Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move). Low: H3 `readEntryForm`; H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |

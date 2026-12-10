@@ -9,7 +9,8 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 | Task | Scope | State |
 |---|---|---|
 | N3 | Request read deadlines, server timeouts | Merged (#26) |
-| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | #25 merged (Docker, docs, migrations); #28 (panic recovery, CSP) open |
+| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations | Merged (#25, #28). "Add a user" not taken; queued in next.md |
+| Milestone 5 smoke | Build and run the container; sign up, add a book, import, export | Pending; needs Docker on the maintainer's machine (CI / docker builds the image) |
 | T10 otel | OpenTelemetry tracing and metrics; migrates T5b's counters. Needs approval for the OTel dependency | Pending: scope and dependency approval |
 | Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
 
@@ -25,7 +26,7 @@ are in [`design.md`](../design.md).
 | 3. Library | Entries, copies, shelves, tags, filters | #12, #17 | Passed |
 | 4. Portability | Goodreads and Hardcover import, JSON export | #24 | Passed |
 | T9a. Config and transport | Settings scheme, `--help`/`--version`, built-in TLS + HSTS, login rate limits, `--trusted-proxies` | #20–#23 | Reviewed |
-| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | #25, #28 (open) | — |
+| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | #25, #28 | Pending (container smoke) |
 | T10. Telemetry | OpenTelemetry tracing + metrics | pending | — |
 
 Reviewer fixes merged along the way:
