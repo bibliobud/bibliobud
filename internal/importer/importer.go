@@ -198,11 +198,32 @@ func (e rowError) Error() string { return e.msg }
 // apply imports one record. Errors that concern only this row come back
 // as rowError; anything else stops the import.
 func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, res *Result) (bool, error) {
+	// Check the entry before the book: a row the library would reject
+	// must not leave a new book behind.
+	in := entryFor(rec)
+	if err := in.Validate(); err != nil {
+		return false, libraryRowError(err)
+	}
 	b, err := s.findOrAddBook(ctx, src, rec, res)
 	if err != nil {
 		return false, err
 	}
+	created, err := s.lib.Import(ctx, userID, b.ID, in)
+	return created, libraryRowError(err)
+}
 
+// libraryRowError turns a *library.ValidationError into a rowError and
+// returns any other error as it is.
+func libraryRowError(err error) error {
+	var ve *library.ValidationError
+	if errors.As(err, &ve) {
+		return rowError{ve.Field + ": " + ve.Message}
+	}
+	return err
+}
+
+// entryFor is what the import records in the library for rec.
+func entryFor(rec Record) library.ImportEntry {
 	var in library.ImportEntry
 	if rec.Status != library.StatusNone {
 		in.Patch.Status = &rec.Status
@@ -231,13 +252,7 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	if rec.Owned {
 		in.Copy = &library.CopyInput{Format: rec.Format}
 	}
-
-	created, err := s.lib.Import(ctx, userID, b.ID, in)
-	var ve *library.ValidationError
-	if errors.As(err, &ve) {
-		return false, rowError{ve.Field + ": " + ve.Message}
-	}
-	return created, err
+	return in
 }
 
 // findOrAddBook matches the record to a stored book by ISBN-13, then

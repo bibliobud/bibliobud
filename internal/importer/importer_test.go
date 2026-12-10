@@ -173,6 +173,31 @@ func TestImportRowFailures(t *testing.T) {
 	}
 }
 
+// A row the library rejects stores nothing, not even its new book.
+func TestImportRejectedRowStoresNoBook(t *testing.T) {
+	recs := []importer.Record{
+		{Row: 2, ISBN13: "9780000000019", Title: "Bad rating", Rating: 9},
+		{Row: 3, Title: "Bad format", Shelves: []string{"ok"}, Format: "scroll", Owned: true},
+	}
+	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+	f := newFixture(t, src)
+	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCounts(t, "test", res, 0, 0, 0, 2, 2)
+	if !strings.HasPrefix(res.Errors[0].Message, "rating:") || !strings.HasPrefix(res.Errors[1].Message, "format:") {
+		t.Errorf("errors = %+v", res.Errors)
+	}
+	if n := f.count(t, `SELECT count(*) FROM books`); n != 0 {
+		t.Errorf("%d books stored, want 0", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM shelves`); n != 0 {
+		t.Errorf("%d shelves stored, want 0", n)
+	}
+}
+
 func TestImportErrors(t *testing.T) {
 	f := newFixture(t)
 	if _, err := f.imp.Import(t.Context(), f.uid, "amazon", strings.NewReader("")); !errors.Is(err, importer.ErrUnknownSource) {

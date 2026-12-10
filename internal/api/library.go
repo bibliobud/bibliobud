@@ -48,15 +48,6 @@ type copyJSON struct {
 	Notes      string  `json:"notes"`
 }
 
-// orNull returns nil for the zero value, else a pointer to v.
-func orNull[T comparable](v T) *T {
-	var zero T
-	if v == zero {
-		return nil
-	}
-	return &v
-}
-
 func newEntryJSON(e library.Entry) entryJSON {
 	return entryJSON{
 		Book: newBookJSON(e.Book), Status: orNull(string(e.Status)), Rating: orNull(e.Rating),

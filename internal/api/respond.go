@@ -85,6 +85,17 @@ func newList[T any](items []T, next string) list[T] {
 	return l
 }
 
+// orNull returns nil for the zero value, else a pointer to v: for JSON
+// fields that are null when unknown, such as a book's isbn13 or an
+// entry's rating.
+func orNull[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
+}
+
 func (a *API) writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

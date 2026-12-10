@@ -25,9 +25,9 @@ task, L needs several tasks.
 | Item | Size | Notes |
 |---|---|---|
 | "Add a user" form + `POST /api/v1/users` when signups are closed | S | T9 left it out; with signups closed, the owner can't add users |
-| N4: orphan book on rejected import row | S | |
-| N5: dedupe web/API import handlers | S | Part of the reviewer cleanup (below) |
-| Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move). Low: H3 `readEntryForm`; H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |
+| ~~N4: orphan book on rejected import row~~ | S | **Done** (api cleanup PR): `library.ImportEntry.Validate` runs before the book is stored |
+| ~~N5: dedupe web/API import handlers~~ | S | **Done** (api cleanup PR): `importer.Service.ImportUpload` |
+| Readability pass (reviewer, 892fbf0) | M | Medium: ~~H1 merge the twin `api/shelves.go`/`api/tags.go`~~ (**done**, `api/collections.go`); H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move). Low: H3 `readEntryForm`; H4 one positive-ID parser; ~~H5 drop `optString`/`optInt` for `orNull`~~ (**done**). Runs after N3 as two PRs: web (H2, H3) and api (H1, H5, N4, N5); H4 goes to whichever lands second |
 | Open Library "busy" message on rate limit | S | |
 | Session expiry visible to bearer clients | S | E.g. an `expires_at` refresh on `/me` |
 | `cmd/bibliobud` `run` tests | S | |
