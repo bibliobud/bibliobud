@@ -2,7 +2,9 @@ package web
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -22,14 +24,16 @@ type loginData struct {
 	Error         string      // wrong credentials; shown above the form
 	Errors        fieldErrors // always empty; the field template wants one
 	SignupAllowed bool
+	PlainHTTP     bool // see plainHTTP
 }
 
 type signupData struct {
-	Username string
-	Email    string
-	Errors   fieldErrors
-	First    bool // no account exists yet
-	Closed   bool // signups are closed
+	Username  string
+	Email     string
+	Errors    fieldErrors
+	First     bool // no account exists yet
+	Closed    bool // signups are closed
+	PlainHTTP bool // see plainHTTP
 }
 
 type settingsData struct {
@@ -112,6 +116,7 @@ func (s *Web) renderLogin(w http.ResponseWriter, r *http.Request, status int, da
 		return
 	}
 	data.SignupAllowed = allowed
+	data.PlainHTTP = plainHTTP(r)
 	data.Next = safeNext(data.Next)
 	s.render(w, r, status, "login", data)
 }
@@ -169,6 +174,7 @@ func (s *Web) renderSignup(w http.ResponseWriter, r *http.Request, status int, d
 	}
 	data.First = !has
 	data.Closed = !allowed
+	data.PlainHTTP = plainHTTP(r)
 	if data.Closed && status == http.StatusOK {
 		status = http.StatusForbidden
 	}
@@ -257,4 +263,21 @@ func (s *Web) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/settings?saved=password", http.StatusSeeOther)
+}
+
+// plainHTTP reports whether r came over plain HTTP from another machine,
+// so a password typed on the page crosses the network unencrypted. The
+// login and signup pages warn about it. A loopback client is this machine
+// or a proxy on it, whose own transport we can't see. A forged
+// X-Forwarded-Proto only hides the warning from the client that forged it.
+func plainHTTP(r *http.Request) bool {
+	if auth.IsHTTPS(r) {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && !ip.Unmap().IsLoopback()
 }

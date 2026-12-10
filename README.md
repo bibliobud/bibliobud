@@ -36,7 +36,10 @@ go run ./cmd/bibliobud --help                      # every setting, its variable
 go run ./cmd/bibliobud --addr 127.0.0.1:8765 --signup open
 BIBLIOBUD_DB=/srv/bibliobud/b.db go run ./cmd/bibliobud
 go run ./cmd/bibliobud --version
+go run ./cmd/bibliobud --addr :8443 --tls-cert cert.pem --tls-key key.pem   # HTTPS without a proxy
 ```
+
+On a network, use HTTPS: built-in (`--tls-cert`/`--tls-key`) or a TLS reverse proxy. Over plain HTTP, passwords cross the network unencrypted.
 
 See [`docs/design.md`](docs/design.md#configuration).
 

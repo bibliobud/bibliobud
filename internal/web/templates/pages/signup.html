@@ -9,6 +9,7 @@
   <p class="form-alt">Already have an account? <a href="/login">Log in</a>.</p>
   {{else}}
   <h1>{{if .Data.First}}Create the first account{{else}}Sign up{{end}}</h1>
+  {{template "plain-http" .Data.PlainHTTP}}
   {{if .Data.First}}<p>Nobody has an account on this server yet. The first one is yours.</p>{{end}}
   <form class="stack" method="post" action="/signup">
     {{template "field" (field "username" "Username" "text" .Data.Username "username" .Data.Errors true)}}
