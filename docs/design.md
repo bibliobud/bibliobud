@@ -58,6 +58,7 @@ internal/
   goodreads/         CSV import
   web/               HTML handlers; templates/ and static/ embedded
   api/               JSON handlers under /api/v1
+  routing/           405 Allow lookup shared by web and api
 ```
 
 `web` and `api` call into `auth`, `books` and `library`. Those three
@@ -432,7 +433,9 @@ Both come from the catch-all `/` handler, which asks the `ServeMux`
 whether the path matches a route under another method
 (`internal/routing`); no method-less patterns are registered, so a literal
 path beside a wildcard (`/books/new`, `/books/{id}`) is fine. The API does
-the same under `/api/v1/`. Pages are sent with `Cache-Control: no-store`: they carry per-user data
+the same under `/api/v1/`.
+
+Pages are sent with `Cache-Control: no-store`: they carry per-user data
 and have no validators, and this keeps signed-in pages out of the disk and
 back/forward caches after logout.
 
