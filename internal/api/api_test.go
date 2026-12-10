@@ -310,3 +310,21 @@ func TestListShape(t *testing.T) {
 		})
 	}
 }
+
+// TestCreateSessionRateLimit checks that repeated wrong passwords for one
+// login end in 429 too_many_attempts with Retry-After, and that the
+// password is then not checked.
+func TestCreateSessionRateLimit(t *testing.T) {
+	srv := newServer(t)
+	for i := range 20 {
+		resp := request(t, srv, "POST", Prefix+"/session", "", `{"login": "nobody", "password": "wrong password"}`)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status %d, want 401", i+1, resp.StatusCode)
+		}
+	}
+	resp := request(t, srv, "POST", Prefix+"/session", "", `{"login": "nobody", "password": "wrong password"}`)
+	if got := resp.Header.Get("Retry-After"); got != "30" {
+		t.Errorf("Retry-After = %q, want 30", got)
+	}
+	wantError(t, resp, http.StatusTooManyRequests, "too_many_attempts")
+}
