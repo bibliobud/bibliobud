@@ -13,6 +13,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 func TestHandlerCrossOrigin(t *testing.T) {
@@ -64,7 +65,7 @@ func testHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestHandlerSharesOpenLibrary(t *testing.T) {
 	conn := dbtest.Open(t)
 	booksSvc, ol := bookstest.NewService(t, conn)
 	svc := services{auth: authtest.NewService(t, conn), books: booksSvc, lib: library.New(conn)}
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc)
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,5 +161,40 @@ func TestHandlerRouting(t *testing.T) {
 				t.Fatalf("Content-Type = %q, want %s", ct, tt.wantType)
 			}
 		})
+	}
+}
+
+// TestHandlerTrustedProxies checks newHandler resolves the client behind
+// trusted proxies only: the signup page's plain-HTTP notice follows the
+// forwarded scheme from a trusted peer and ignores it from anyone else.
+func TestHandlerTrustedProxies(t *testing.T) {
+	const notice = "This connection isn't encrypted"
+	for _, tt := range []struct {
+		proxies string
+		want    bool
+	}{
+		{"192.0.2.1", false}, // httptest's RemoteAddr: the header is believed
+		{"none", true},       // forged header ignored; the peer is remote
+	} {
+		ps, err := realip.ParseProxies(tt.proxies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, ps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", "/signup", nil) // /login redirects here with no users
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := strings.Contains(rec.Body.String(), notice); rec.Code != http.StatusOK || got != tt.want {
+			t.Errorf("proxies %q: status %d, notice %v; want 200, %v", tt.proxies, rec.Code, got, tt.want)
+		}
 	}
 }

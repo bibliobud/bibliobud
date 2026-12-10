@@ -21,6 +21,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/realip"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
 
@@ -72,10 +73,11 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	return services{auth: authSvc, books: booksSvc, lib: library.New(conn)}, nil
 }
 
-// newHandler builds the full HTTP handler: routes, CSRF protection, HSTS and
-// request logging. The API owns /api/v1/; the web UI owns everything else,
-// including the HTML 404 for unknown paths.
-func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
+// newHandler builds the full HTTP handler: routes, CSRF protection, HSTS,
+// request logging, and the client resolved behind trusted proxies. The
+// API owns /api/v1/; the web UI owns everything else, including the HTML
+// 404 for unknown paths.
+func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http.Handler, error) {
 	a := api.New(logger, svc.auth, svc.books, svc.lib)
 	ui, err := web.New(logger, svc.auth, svc.books, svc.lib)
 	if err != nil {
@@ -96,7 +98,7 @@ func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return logRequests(logger, hsts(cop.Handler(mux))), nil
+	return proxies.Middleware(logRequests(logger, hsts(cop.Handler(mux)))), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {
@@ -137,7 +139,7 @@ func run(logger *slog.Logger, cfg config) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(logger, svc)
+	handler, err := newHandler(logger, svc, cfg.Proxies)
 	if err != nil {
 		return err
 	}
@@ -159,7 +161,7 @@ func run(logger *slog.Logger, cfg config) error {
 	errc := make(chan error, 1)
 	go func() {
 		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime,
-			"openlibrary_contact", cfg.OpenLibraryContact != "", "tls", tlsConfig != nil)
+			"openlibrary_contact", cfg.OpenLibraryContact != "", "tls", tlsConfig != nil, "trusted_proxies", cfg.Proxies.String())
 		if tlsConfig != nil {
 			errc <- srv.ListenAndServeTLS("", "") // certificate is in TLSConfig
 			return

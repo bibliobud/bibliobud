@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 // Password-guessing limits. Each is a token bucket: Burst attempts at
@@ -190,22 +191,16 @@ func loginKey(login string) string {
 	return string(sum[:])
 }
 
-// ClientAddr is the key for r's per-client login limit: the remote IP
-// address, with IPv6 grouped by /64 (one host usually owns a whole /64).
-// Forwarded headers are not trusted, so behind a reverse proxy every
-// client shares the proxy's address and the per-login limit is what
-// remains per account. It is "" if RemoteAddr isn't an IP address, and
-// "" means no per-client limit.
+// ClientAddr is the key for r's per-client login limit: the client's IP
+// address as realip.From resolves it (behind a trusted proxy, from
+// X-Forwarded-For), with IPv6 grouped by /64 (one host usually owns a
+// whole /64). It is "" if there is no IP address, and "" means no
+// per-client limit.
 func ClientAddr(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
+	ip := realip.From(r).Addr
+	if !ip.IsValid() {
 		return ""
 	}
-	ip = ip.Unmap().WithZone("")
 	if ip.Is6() {
 		return netip.PrefixFrom(ip, 64).Masked().String()
 	}

@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/realip"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -93,7 +95,8 @@ func TestLogin(t *testing.T) {
 	})
 
 	t.Run("cookie works and Secure behind https proxy", func(t *testing.T) {
-		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}},
+		viaProxy := realip.Proxies{netip.MustParsePrefix("192.0.2.1/32")}.Middleware(e.mux) // httptest's RemoteAddr
+		rec := post(t, viaProxy, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}},
 			map[string]string{"X-Forwarded-Proto": "https"})
 		c := sessionCookie(rec)
 		if c == nil || !c.Secure {
@@ -266,16 +269,21 @@ func TestPlainHTTPNotice(t *testing.T) {
 		remote string
 		https  bool
 		xfp    string
+		xff    string
 		want   bool
 	}{
-		{"plain HTTP from the LAN", "192.0.2.1:1234", false, "", true},
-		{"plain HTTP over IPv6", "[2001:db8::1]:1234", false, "", true},
-		{"loopback", "127.0.0.1:1234", false, "", false},
-		{"IPv6 loopback", "[::1]:1234", false, "", false},
-		{"IPv4-mapped loopback", "[::ffff:127.0.0.1]:1234", false, "", false},
-		{"direct TLS", "192.0.2.1:1234", true, "", false},
-		{"TLS proxy", "192.0.2.1:1234", false, "https", false},
+		{"plain HTTP from the LAN", "192.0.2.1:1234", false, "", "", true},
+		{"plain HTTP over IPv6", "[2001:db8::1]:1234", false, "", "", true},
+		{"loopback", "127.0.0.1:1234", false, "", "", false},
+		{"IPv6 loopback", "[::1]:1234", false, "", "", false},
+		{"IPv4-mapped loopback", "[::ffff:127.0.0.1]:1234", false, "", "", false},
+		{"direct TLS", "192.0.2.1:1234", true, "", "", false},
+		{"TLS proxy", "127.0.0.1:1234", false, "https", "192.0.2.1", false},
+		{"plain-HTTP proxy, remote client", "127.0.0.1:1234", false, "http", "192.0.2.1", true},
+		{"plain-HTTP proxy, local client", "127.0.0.1:1234", false, "", "127.0.0.1", false},
+		{"untrusted peer forging https", "192.0.2.1:1234", false, "https", "", true},
 	}
+	h := realip.Proxies{netip.MustParsePrefix("127.0.0.1/32")}.Middleware(e.mux)
 	for _, tt := range tests {
 		for _, path := range []string{"/login", "/signup"} {
 			t.Run(tt.name+" "+path, func(t *testing.T) {
@@ -288,8 +296,11 @@ func TestPlainHTTPNotice(t *testing.T) {
 				if tt.xfp != "" {
 					req.Header.Set("X-Forwarded-Proto", tt.xfp)
 				}
+				if tt.xff != "" {
+					req.Header.Set("X-Forwarded-For", tt.xff)
+				}
 				rec := httptest.NewRecorder()
-				e.mux.ServeHTTP(rec, req)
+				h.ServeHTTP(rec, req)
 				body := wantHTML(t, rec, http.StatusOK)
 				if got := strings.Contains(body, notice); got != tt.want {
 					t.Errorf("notice shown = %v, want %v", got, tt.want)

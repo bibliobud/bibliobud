@@ -14,6 +14,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 // envPrefix starts every setting's environment variable.
@@ -52,6 +53,9 @@ type config struct {
 	// TLSCert and TLSKey are PEM files for built-in HTTPS; both or neither.
 	TLSCert string
 	TLSKey  string
+	// TrustedProxies is the --trusted-proxies text; Proxies is it parsed.
+	TrustedProxies string
+	Proxies        realip.Proxies
 	// UnknownEnv lists BIBLIOBUD_* variables that name no setting, sorted;
 	// likely typos, logged as a warning.
 	UnknownEnv []string
@@ -78,6 +82,8 @@ func newFlagSet(c *config, showVersion *bool) *flag.FlagSet {
 		"PEM certificate file (with any intermediates) for serving HTTPS directly; needs --tls-key")
 	fs.StringVar(&c.TLSKey, "tls-key", "",
 		"PEM private key file for --tls-cert")
+	fs.StringVar(&c.TrustedProxies, "trusted-proxies", realip.Loopback,
+		`reverse proxies whose X-Forwarded-For and X-Forwarded-Proto headers are believed: comma-separated IPs and CIDRs, or "none"`)
 	fs.BoolVar(showVersion, "version", false, "print the version and exit")
 	return fs
 }
@@ -183,6 +189,11 @@ func loadConfig(args, environ []string) (config, error) {
 	}
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		errs = append(errs, fmt.Errorf("%s and %s: set both or neither", from("tls-cert"), from("tls-key")))
+	}
+	if ps, err := realip.ParseProxies(c.TrustedProxies); err != nil {
+		errs = append(errs, fmt.Errorf("%s: %w", from("trusted-proxies"), err))
+	} else {
+		c.Proxies = ps
 	}
 	return c, errors.Join(errs...)
 }

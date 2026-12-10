@@ -3,11 +3,14 @@ package main
 import (
 	"errors"
 	"flag"
+	"net/netip"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 var defaultConfig = config{
@@ -15,6 +18,8 @@ var defaultConfig = config{
 	DB:              "./data/bibliobud.db",
 	Signup:          "closed",
 	SessionLifetime: 4 * time.Hour,
+	TrustedProxies:  realip.Loopback,
+	Proxies:         realip.Proxies{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
 }
 
 func TestLoadConfigDefaults(t *testing.T) {
@@ -44,6 +49,7 @@ func TestLoadConfigPrecedence(t *testing.T) {
 		{"session-lifetime", "90m", "2h", func(c config) any { return c.SessionLifetime }, 90 * time.Minute, 2 * time.Hour},
 		{"openlibrary-contact", " a@example.org ", "b@example.org", func(c config) any { return c.OpenLibraryContact },
 			"a@example.org", "b@example.org"},
+		{"trusted-proxies", "10.0.0.0/8, 192.0.2.7", "none", func(c config) any { return c.Proxies.String() }, "10.0.0.0/8,192.0.2.7", "none"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.flag, func(t *testing.T) {
@@ -106,6 +112,8 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"addr without port", nil, []string{"BIBLIOBUD_ADDR=localhost"}, []string{"BIBLIOBUD_ADDR", "host:port"}},
 		{"addr empty port", []string{"--addr", "127.0.0.1:"}, nil, []string{"--addr", "no port"}},
 		{"empty db flag", []string{"--db="}, nil, []string{"--db", "empty"}},
+		{"trusted proxies from env", nil, []string{"BIBLIOBUD_TRUSTED_PROXIES=10.0.0.0/8,proxy.lan"}, []string{"BIBLIOBUD_TRUSTED_PROXIES", `"proxy.lan"`}},
+		{"trusted proxies from flag", []string{"--trusted-proxies", "10.0.0.0/8,"}, nil, []string{"--trusted-proxies", "empty entry"}},
 		{"unknown flag", []string{"--session-lifetme", "1h"}, nil, []string{"--session-lifetme", "--help"}},
 		{"stray argument", []string{"--session-lifetime=1h", "x"}, nil, []string{"unexpected arguments"}},
 		{"several at once", nil, []string{"BIBLIOBUD_SIGNUP=maybe", "BIBLIOBUD_ADDR=nope"},
@@ -209,5 +217,22 @@ func TestUsage(t *testing.T) {
 	})
 	if strings.Contains(help, "BIBLIOBUD_VERSION") {
 		t.Error("help gives --version an environment variable")
+	}
+}
+
+// TestLoadConfigTrustedProxiesOff checks the ways to trust no proxy: an
+// empty variable is unset (so the loopback default stands), hence "none".
+func TestLoadConfigTrustedProxiesOff(t *testing.T) {
+	for _, tt := range []struct {
+		args, environ []string
+	}{
+		{nil, []string{"BIBLIOBUD_TRUSTED_PROXIES=none"}},
+		{[]string{"--trusted-proxies", "none"}, nil},
+		{[]string{"--trusted-proxies="}, []string{"BIBLIOBUD_TRUSTED_PROXIES=10.0.0.1"}},
+	} {
+		c, err := loadConfig(tt.args, tt.environ)
+		if err != nil || len(c.Proxies) != 0 {
+			t.Errorf("%v %v: got %v, %v; want no proxies", tt.args, tt.environ, c.Proxies, err)
+		}
 	}
 }

@@ -3,14 +3,13 @@ package web
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/realip"
 )
 
 // maxFormBody bounds the body of a POSTed form.
@@ -284,19 +283,14 @@ func (s *Web) changePassword(w http.ResponseWriter, r *http.Request) {
 
 // plainHTTP reports whether r came over plain HTTP from another machine,
 // so a password typed on the page crosses the network unencrypted. The
-// login and signup pages warn about it. A loopback client is this machine
-// or a proxy on it, whose own transport we can't see. A forged
-// X-Forwarded-Proto only hides the warning from the client that forged it.
+// login and signup pages warn about it. Both the address and the scheme
+// are the client's as realip.From resolves them, so behind a trusted
+// proxy they describe the client's hop to the proxy. A loopback client
+// is this machine, or an untrusted proxy on it whose own transport we
+// can't see.
 func plainHTTP(r *http.Request) bool {
-	if auth.IsHTTPS(r) {
-		return false
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && !ip.Unmap().IsLoopback()
+	c := realip.From(r)
+	return !c.HTTPS && c.Addr.IsValid() && !c.Addr.IsLoopback()
 }
 
 // tooManyAttempts is the message for a refused login or password check.

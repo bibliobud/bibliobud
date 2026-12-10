@@ -143,6 +143,27 @@ func TestClientAddr(t *testing.T) {
 	}
 }
 
+// TestClientAddrBehindProxy checks the per-client key is the forwarded
+// client only when the peer is a trusted proxy.
+func TestClientAddrBehindProxy(t *testing.T) {
+	for _, tt := range []struct {
+		name, proxies, xff, want string
+	}{
+		{"untrusted peer, spoofed header", "none", "203.0.113.9", "192.0.2.1"},
+		{"trusted peer", "192.0.2.1", "203.0.113.9", "203.0.113.9"},
+		{"trusted peer, IPv6 client", "192.0.2.0/24", "2001:db8:1:2::9", "2001:db8:1:2::/64"},
+		{"trusted peer, no header", "192.0.2.1", "", "192.0.2.1"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/login", nil) // RemoteAddr 192.0.2.1:1234
+		if tt.xff != "" {
+			r.Header.Set("X-Forwarded-For", tt.xff)
+		}
+		if got := ClientAddr(throughProxies(r, tt.proxies)); got != tt.want {
+			t.Errorf("%s: ClientAddr = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // clock is a settable time source for a Service.
 type clock struct{ t time.Time }
 
