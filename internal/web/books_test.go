@@ -40,9 +40,10 @@ func TestScanPage(t *testing.T) {
 	body = wantHTML(t, get(t, e.mux, "/scan?isbn=9780306406157", e.cookie()), http.StatusNotFound)
 	wantContains(t, body, "doesn't know ISBN", `href="/books/new?isbn=9780306406157"`)
 
+	// A fresh ISBN: 9780306406157 is now in the negative cache.
 	e.ol.FailWith(http.StatusServiceUnavailable)
-	body = wantHTML(t, get(t, e.mux, "/scan?isbn=9780306406157", e.cookie()), http.StatusBadGateway)
-	wantContains(t, body, "can't be reached", `href="/books/new?isbn=9780306406157"`)
+	body = wantHTML(t, get(t, e.mux, "/scan?isbn=9780000000002", e.cookie()), http.StatusBadGateway)
+	wantContains(t, body, "can't be reached", `href="/books/new?isbn=9780000000002"`)
 }
 
 func TestAddBookPages(t *testing.T) {

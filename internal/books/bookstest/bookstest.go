@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bibliobud/bibliobud/internal/books"
 )
@@ -43,7 +44,8 @@ type OpenLibrary struct {
 	mu       sync.Mutex
 	editions map[string]Edition // keyed "ISBN:<isbn>"
 	docs     []SearchDoc
-	status   int // when non-zero, every request answers this status
+	status   int    // when non-zero, every request answers this status
+	retry    string // Retry-After sent with status, if any
 
 	// Requests counts requests served, and LastUserAgent is the most
 	// recent User-Agent header.
@@ -61,11 +63,13 @@ func NewOpenLibrary(t testing.TB) *OpenLibrary {
 }
 
 // NewService returns a books service on db backed by a new fake Open
-// Library.
+// Library. Its rate limit is a nanosecond, so tests don't wait.
 func NewService(t testing.TB, db *sql.DB) (*books.Service, *OpenLibrary) {
 	t.Helper()
 	o := NewOpenLibrary(t)
-	return books.New(db, books.Options{OpenLibraryURL: o.URL, HTTPClient: o.Client()}), o
+	return books.New(db, books.Options{
+		OpenLibraryURL: o.URL, HTTPClient: o.Client(), RequestInterval: time.Nanosecond,
+	}), o
 }
 
 // AddEdition makes isbn (as Open Library files it: ISBN-10 or ISBN-13)
@@ -85,9 +89,16 @@ func (o *OpenLibrary) SetSearch(docs ...SearchDoc) {
 
 // FailWith makes every request answer status; 0 restores normal answers.
 func (o *OpenLibrary) FailWith(status int) {
+	o.FailWithRetryAfter(status, "")
+}
+
+// FailWithRetryAfter makes every request answer status, with a
+// Retry-After header of retryAfter unless it is "".
+func (o *OpenLibrary) FailWithRetryAfter(status int, retryAfter string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.status = status
+	o.retry = retryAfter
 }
 
 func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +107,9 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.status != 0 {
+		if o.retry != "" {
+			w.Header().Set("Retry-After", o.retry)
+		}
 		http.Error(w, "fake failure", o.status)
 		return
 	}

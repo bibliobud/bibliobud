@@ -101,6 +101,12 @@ type Options struct {
 	// HTTPClient makes the Open Library requests. Nil means a client with
 	// DefaultTimeout.
 	HTTPClient *http.Client
+	// RequestInterval is the minimum gap between Open Library requests.
+	// Zero means Open Library's published limit: one request a second, or
+	// three with a contact email (SetContact). Tests make it tiny. Every
+	// Service with the same OpenLibraryURL shares one limiter, and the
+	// first one built sets its interval.
+	RequestInterval time.Duration
 }
 
 // DefaultTimeout bounds each Open Library request, so a slow upstream
@@ -126,6 +132,12 @@ func New(db *sql.DB, opts Options) *Service {
 	if client == nil {
 		client = &http.Client{Timeout: DefaultTimeout}
 	}
-	s.ol = &openLibrary{base: strings.TrimSuffix(base, "/"), client: client, now: func() time.Time { return s.now() }}
+	base = strings.TrimSuffix(base, "/")
+	s.ol = &openLibrary{
+		base:   base,
+		client: client,
+		now:    func() time.Time { return s.now() },
+		state:  stateFor(base, opts.RequestInterval),
+	}
 	return s
 }
