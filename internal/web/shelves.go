@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // Shelves and tags work the same way in the UI: a page that lists,
@@ -377,9 +377,5 @@ func parseFilterID(raw string) (int64, bool) {
 	if raw == "" {
 		return 0, true
 	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
-		return 0, false
-	}
-	return id, true
+	return routing.ParseID(raw)
 }
