@@ -106,7 +106,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"addr without port", nil, []string{"BIBLIOBUD_ADDR=localhost"}, []string{"BIBLIOBUD_ADDR", "host:port"}},
 		{"addr empty port", []string{"--addr", "127.0.0.1:"}, nil, []string{"--addr", "no port"}},
 		{"empty db flag", []string{"--db="}, nil, []string{"--db", "empty"}},
-		{"unknown flag", []string{"--session-lifetme", "1h"}, nil, []string{"session-lifetme", "--help"}},
+		{"unknown flag", []string{"--session-lifetme", "1h"}, nil, []string{"--session-lifetme", "--help"}},
 		{"stray argument", []string{"--session-lifetime=1h", "x"}, nil, []string{"unexpected arguments"}},
 		{"several at once", nil, []string{"BIBLIOBUD_SIGNUP=maybe", "BIBLIOBUD_ADDR=nope"},
 			[]string{"BIBLIOBUD_SIGNUP", "BIBLIOBUD_ADDR"}},
@@ -118,11 +118,47 @@ func TestLoadConfigErrors(t *testing.T) {
 				t.Fatal("no error")
 			}
 			for _, w := range tt.want {
+				if strings.Contains(err.Error(), " -session-lifetme") {
+					t.Errorf("error %q names a flag with one dash", err)
+				}
 				if !strings.Contains(err.Error(), w) {
 					t.Errorf("error %q does not mention %q", err, w)
 				}
 			}
 		})
+	}
+}
+
+func TestLoadConfigDuplicateEnv(t *testing.T) {
+	c, err := loadConfig(nil, []string{"BIBLIOBUD_DB=first.db", "BIBLIOBUD_DB=second.db"})
+	if err != nil || c.DB != "first.db" {
+		t.Errorf("DB = %q, %v; want the first value, as os.Getenv", c.DB, err)
+	}
+}
+
+func TestLoadConfigEnvCase(t *testing.T) {
+	c, err := loadConfig(nil, []string{"bibliobud_db=lower.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ignoreEnvCase && c.DB != "lower.db" {
+		t.Errorf("DB = %q; Windows variable names ignore case", c.DB)
+	}
+	if !ignoreEnvCase && c.DB != defaultConfig.DB {
+		t.Errorf("DB = %q; variable names are case-sensitive here", c.DB)
+	}
+}
+
+func TestDefaultString(t *testing.T) {
+	for _, tt := range []struct {
+		d    time.Duration
+		want string
+	}{{4 * time.Hour, "4h"}, {90 * time.Minute, "1h30m"}, {time.Minute, "1m"}, {30 * time.Second, "30s"}, {90 * time.Second, "1m30s"}} {
+		fs := flag.NewFlagSet("", flag.ContinueOnError)
+		fs.Duration("d", tt.d, "")
+		if got := defaultString(fs.Lookup("d")); got != tt.want {
+			t.Errorf("defaultString(%v) = %q, want %q", tt.d, got, tt.want)
+		}
 	}
 }
 
@@ -167,11 +203,7 @@ func TestUsage(t *testing.T) {
 		if cliOnly[f.Name] {
 			return
 		}
-		def := f.DefValue
-		if def == "" {
-			def = "unset"
-		}
-		if want := "env " + envName(f.Name) + ", default " + def; !strings.Contains(help, want) {
+		if want := "env " + envName(f.Name) + ", default " + defaultString(f); !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}
 	})

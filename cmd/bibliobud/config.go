@@ -22,6 +22,17 @@ const envPrefix = "BIBLIOBUD_"
 // cliOnly flags have no environment variable.
 var cliOnly = map[string]bool{"version": true}
 
+// ignoreEnvCase matches variable names regardless of case, as os.Getenv
+// does on Windows.
+var ignoreEnvCase = runtime.GOOS == "windows"
+
+// dashes rewrites the flag package's "-name" in parse errors as "--name".
+var dashes = strings.NewReplacer(
+	"defined: -", "defined: --",
+	"for flag -", "for flag --",
+	"argument: -", "argument: --",
+)
+
 // errVersion is returned by loadConfig for --version.
 var errVersion = errors.New("version requested")
 
@@ -83,7 +94,9 @@ func loadConfig(args, environ []string) (config, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return c, err
 		}
-		return c, fmt.Errorf("%w (run 'bibliobud --help' for the settings)", err)
+		// The flag package writes "-name"; our messages say "--name".
+		msg := dashes.Replace(err.Error())
+		return c, fmt.Errorf("%s (run 'bibliobud --help' for the settings)", msg)
 	}
 	if fs.NArg() > 0 {
 		return c, fmt.Errorf("unexpected arguments: %q (run 'bibliobud --help' for the settings)", fs.Args())
@@ -94,8 +107,15 @@ func loadConfig(args, environ []string) (config, error) {
 
 	env := map[string]string{}
 	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, envPrefix) {
-			env[k] = v
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if ignoreEnvCase {
+			k = strings.ToUpper(k)
+		}
+		if _, dup := env[k]; !dup && strings.HasPrefix(k, envPrefix) {
+			env[k] = v // the first wins, as with os.Getenv
 		}
 	}
 
@@ -175,13 +195,29 @@ func writeUsage(w io.Writer) {
 		if cliOnly[f.Name] {
 			return
 		}
-		def := f.DefValue
-		if def == "" {
-			def = "unset"
-		}
-		fmt.Fprintf(w, "\tenv %s, default %s\n", envName(f.Name), def)
+		fmt.Fprintf(w, "\tenv %s, default %s\n", envName(f.Name), defaultString(f))
 	})
 	fmt.Fprintf(w, "  --help\n\tprint this help and exit\n")
+}
+
+// defaultString is a flag's default as --help shows it: "unset" for an
+// empty one, and durations without zero units ("4h", not "4h0m0s").
+func defaultString(f *flag.Flag) string {
+	def := f.DefValue
+	if def == "" {
+		return "unset"
+	}
+	if g, ok := f.Value.(flag.Getter); ok {
+		if _, ok := g.Get().(time.Duration); ok {
+			if strings.HasSuffix(def, "m0s") {
+				def = strings.TrimSuffix(def, "0s")
+			}
+			if strings.HasSuffix(def, "h0m") {
+				def = strings.TrimSuffix(def, "0m")
+			}
+		}
+	}
+	return def
 }
 
 // versionString describes this build: the version, the VCS revision and
@@ -213,7 +249,7 @@ func versionString() string {
 		if len(rev) > 12 {
 			rev = rev[:12]
 		}
-		if modified {
+		if modified && !strings.Contains(v, "+dirty") {
 			rev += "-dirty"
 		}
 		detail = append(detail, rev)
