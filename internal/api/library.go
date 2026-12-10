@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,9 +11,6 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
-
-// maxJSONBody bounds JSON request bodies.
-const maxJSONBody = 64 << 10
 
 // entryJSON is one book in the user's library.
 type entryJSON struct {
@@ -95,38 +91,6 @@ func newDetailJSON(d library.Detail) detailJSON {
 	}
 }
 
-// decodeJSON reads a JSON object of at most maxJSONBody bytes into v,
-// rejecting unknown fields and trailing data. An empty body is an empty
-// object. On failure it writes a 413 request_too_large or 400
-// invalid_json response and returns false.
-func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
-	dec.DisallowUnknownFields()
-	err := dec.Decode(v)
-	if err == io.EOF {
-		return true // no body: every field omitted
-	}
-	if err == nil {
-		if _, terr := dec.Token(); terr != io.EOF {
-			err = terr
-			if err == nil {
-				err = errors.New("unexpected data after the JSON object")
-			}
-		}
-	}
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		a.writeError(w, http.StatusRequestEntityTooLarge, "request_too_large",
-			"body must be at most "+strconv.Itoa(maxJSONBody)+" bytes")
-		return false
-	}
-	if err != nil {
-		a.writeError(w, http.StatusBadRequest, "invalid_json", "body must be a JSON object of the documented shape: "+err.Error())
-		return false
-	}
-	return true
-}
-
 // libraryError writes the response for an error from the library package.
 func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *library.ValidationError
@@ -139,6 +103,14 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 		a.writeError(w, http.StatusNotFound, "not_in_library", "this book is not in your library")
 	case errors.Is(err, library.ErrCopyNotFound):
 		a.writeError(w, http.StatusNotFound, "copy_not_found", "you have no copy with this id")
+	case errors.Is(err, library.ErrShelfNotFound):
+		a.writeError(w, http.StatusNotFound, "shelf_not_found", "you have no shelf with this id")
+	case errors.Is(err, library.ErrTagNotFound):
+		a.writeError(w, http.StatusNotFound, "tag_not_found", "you have no tag with this id")
+	case errors.Is(err, library.ErrShelfExists):
+		a.writeError(w, http.StatusConflict, "shelf_exists", "you already have a shelf with this name (ignoring case)")
+	case errors.Is(err, library.ErrTagExists):
+		a.writeError(w, http.StatusConflict, "tag_exists", "you already have a tag with this name (ignoring case)")
 	case errors.Is(err, library.ErrInvalidCursor):
 		a.writeError(w, http.StatusBadRequest, "invalid_cursor", "cursor must be a next_cursor value from a previous page")
 	default:
@@ -154,17 +126,31 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 //	{"items": [{"book": {...}, "status": "reading", ...}], "next_cursor": "MjAy..."}
 //
 // Entries come newest first. status is wanted, reading, read, dnf, or
-// none for entries without a status. limit is 1 to 200 (default 50).
-// Pass next_cursor back as cursor for the next page; it is null on the
-// last page.
+// none for entries without a status. shelf and tag are ids of your shelf
+// and tag; filters combine (AND). limit is 1 to 200 (default 50). Pass
+// next_cursor back as cursor for the next page, with the same filters; it
+// is null on the last page.
+//
+//	GET /api/v1/library?shelf=3&tag=5&status=read
 func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	q := r.URL.Query()
-	if q.Has("shelf") || q.Has("tag") {
-		a.writeError(w, http.StatusNotImplemented, "not_implemented", "filtering by shelf or tag is not implemented yet")
-		return
-	}
 	opts := library.ListOptions{Status: q.Get("status"), Cursor: q.Get("cursor")}
+	for _, f := range []struct {
+		name string
+		dst  *int64
+	}{{"shelf", &opts.Shelf}, {"tag", &opts.Tag}} {
+		if !q.Has(f.name) {
+			continue
+		}
+		raw := q.Get(f.name)
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+			a.writeError(w, http.StatusBadRequest, "invalid_"+f.name, f.name+" must be a positive integer id")
+			return
+		}
+		*f.dst = id
+	}
 	// "status=" with no value is a mistake, not "all".
 	if q.Has("status") && opts.Status == "" {
 		a.writeError(w, http.StatusBadRequest, "invalid_status", "status must be wanted, reading, read, dnf or none")
@@ -252,6 +238,14 @@ func (a *API) putEntry(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "rating must be a whole number from 1 to 5, or null")
 		return
 	}
+	if req.StartedOn != nil && *req.StartedOn == "" {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "started_on must be a YYYY-MM-DD date, or null")
+		return
+	}
+	if req.FinishedOn != nil && *req.FinishedOn == "" {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "finished_on must be a YYYY-MM-DD date, or null")
+		return
+	}
 	status := library.Status(deref(req.Status))
 	rating := deref(req.Rating)
 	started, finished, notes := deref(req.StartedOn), deref(req.FinishedOn), deref(req.Notes)
@@ -320,6 +314,10 @@ func (a *API) addCopy(w http.ResponseWriter, r *http.Request) {
 	if !a.decodeJSON(w, r, &req) {
 		return
 	}
+	if req.AcquiredOn != nil && *req.AcquiredOn == "" {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", errAcquiredOn)
+		return
+	}
 	u, _ := auth.UserFrom(r.Context())
 	c, err := a.lib.AddCopy(r.Context(), u.ID, bookID, library.CopyInput{
 		Format: req.Format, Condition: req.Condition, Signed: req.Signed,
@@ -378,6 +376,10 @@ func (a *API) updateCopy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if string(fields["acquired_on"]) == `""` {
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", errAcquiredOn)
+		return
+	}
 	u, _ := auth.UserFrom(r.Context())
 	c, err := a.lib.UpdateCopy(r.Context(), u.ID, copyID, p)
 	if err != nil {
@@ -386,6 +388,10 @@ func (a *API) updateCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	a.writeJSON(w, http.StatusOK, newCopyJSON(c))
 }
+
+// errAcquiredOn is the message for "acquired_on": "". null is the way to
+// say "no date".
+const errAcquiredOn = "acquired_on must be a YYYY-MM-DD date, or null"
 
 // decodeField decodes one PATCH field. Only acquired_on may be null.
 func decodeField(raw json.RawMessage, v any) error {

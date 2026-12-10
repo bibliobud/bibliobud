@@ -27,6 +27,8 @@
       <ul>
         {{- if .User}}
         {{template "navlink" (navlink .Path "/library" "Library")}}
+        {{template "navlink" (navlink .Path "/shelves" "Shelves")}}
+        {{template "navlink" (navlink .Path "/tags" "Tags")}}
         {{template "navlink" (navlink .Path "/search" "Search")}}
         {{template "navlink" (navlink .Path "/scan" "Scan")}}
         {{template "navlink" (navlink .Path "/settings" "Settings")}}

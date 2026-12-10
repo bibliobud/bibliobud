@@ -82,6 +82,8 @@ func TestLibraryEntry(t *testing.T) {
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"status": ""}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"status": "owned"}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"started_on": "02/01/2024"}`), 422, "invalid_field")
+	wantError(t, request(t, srv, "PUT", path, srv.token, `{"started_on": ""}`), 422, "invalid_field")
+	wantError(t, request(t, srv, "PUT", path, srv.token, `{"finished_on": ""}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"stars": 3}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{} {}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `not json`), 400, "invalid_json")
@@ -134,6 +136,7 @@ func TestCopiesAPI(t *testing.T) {
 	}
 
 	wantError(t, request(t, srv, "POST", copiesPath, srv.token, `{"format": "scroll"}`), 422, "invalid_field")
+	wantError(t, request(t, srv, "POST", copiesPath, srv.token, `{"acquired_on": ""}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "POST", Prefix+"/library/9999/copies", srv.token, `{}`), 404, "book_not_found")
 
 	// PATCH changes only what's present; null clears acquired_on.
@@ -145,6 +148,7 @@ func TestCopiesAPI(t *testing.T) {
 	wantError(t, request(t, srv, "PATCH", copyPath, srv.token, `{"color": "red"}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PATCH", copyPath, srv.token, `{"signed": "yes"}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PATCH", copyPath, srv.token, `{"notes": null}`), 400, "invalid_json")
+	wantError(t, request(t, srv, "PATCH", copyPath, srv.token, `{"acquired_on": ""}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PATCH", copyPath, srv.token, `{"condition": "mint"}`), 422, "invalid_field")
 
 	// Another user's copy is not found.
@@ -233,8 +237,6 @@ func TestListLibrary(t *testing.T) {
 	} {
 		wantError(t, request(t, srv, "GET", Prefix+"/library?"+tc.query, srv.token, ""), 400, tc.code)
 	}
-	wantError(t, request(t, srv, "GET", Prefix+"/library?shelf=1", srv.token, ""), 501, "not_implemented")
-	wantError(t, request(t, srv, "GET", Prefix+"/library?tag=1", srv.token, ""), 501, "not_implemented")
 }
 
 func TestLibraryRoutesNeedSignIn(t *testing.T) {

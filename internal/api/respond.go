@@ -2,11 +2,49 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 )
+
+// maxJSONBody bounds JSON request bodies.
+const maxJSONBody = 64 << 10
+
+// decodeJSON reads a JSON object of at most maxJSONBody bytes into v,
+// rejecting unknown fields and trailing data. An empty body is an empty
+// object. On failure it writes a 413 request_too_large or 400
+// invalid_json response and returns false. Every route with a JSON body
+// uses it.
+func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(v)
+	if err == io.EOF {
+		return true // no body: every field omitted
+	}
+	if err == nil {
+		if _, terr := dec.Token(); terr != io.EOF {
+			err = terr
+			if err == nil {
+				err = errors.New("unexpected data after the JSON object")
+			}
+		}
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		a.writeError(w, http.StatusRequestEntityTooLarge, "request_too_large",
+			"body must be at most "+strconv.Itoa(maxJSONBody)+" bytes")
+		return false
+	}
+	if err != nil {
+		a.writeError(w, http.StatusBadRequest, "invalid_json", "body must be a JSON object of the documented shape: "+err.Error())
+		return false
+	}
+	return true
+}
 
 // errorBody is the shape of every error response:
 //

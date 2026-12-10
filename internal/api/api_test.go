@@ -84,20 +84,6 @@ func decodeError(t *testing.T, resp *http.Response) errorBody {
 // in, it answers 501 not_implemented; signed out, 401 unauthorized.
 func TestRoutes(t *testing.T) {
 	routes := []struct{ method, path string }{
-		{"GET", "/shelves"},
-		{"POST", "/shelves"},
-		{"PATCH", "/shelves/1"},
-		{"DELETE", "/shelves/1"},
-		{"PUT", "/shelves/1/books/2"},
-		{"DELETE", "/shelves/1/books/2"},
-
-		{"GET", "/tags"},
-		{"POST", "/tags"},
-		{"PATCH", "/tags/1"},
-		{"DELETE", "/tags/1"},
-		{"PUT", "/library/1/tags/2"},
-		{"DELETE", "/library/1/tags/2"},
-
 		{"POST", "/import/goodreads"},
 		{"GET", "/export"},
 	}
@@ -139,12 +125,17 @@ func TestSessionAPI(t *testing.T) {
 	}
 
 	t.Run("bad requests", func(t *testing.T) {
-		for _, body := range []string{"", "not json", `{"login": "ada"}`, `{"password": "x"}`, `[]`} {
-			resp := request(t, srv, "POST", Prefix+"/session", "", body)
-			if b := decodeError(t, resp); resp.StatusCode != 400 || b.Error.Code != "invalid_request" {
-				t.Errorf("body %q: status %d, code %q; want 400 invalid_request", body, resp.StatusCode, b.Error.Code)
-			}
+		for _, body := range []string{
+			"not json", `[]`, `{"login": "ada", "password": "x"} {}`,
+			`{"login": "ada", "password": "a long password", "otp": 1}`,
+		} {
+			wantError(t, request(t, srv, "POST", Prefix+"/session", "", body), 400, "invalid_json")
 		}
+		for _, body := range []string{"", `{}`, `{"login": "ada"}`, `{"password": "x"}`} {
+			wantError(t, request(t, srv, "POST", Prefix+"/session", "", body), 422, "invalid_field")
+		}
+		big := `{"login": "` + strings.Repeat("x", maxJSONBody) + `"}`
+		wantError(t, request(t, srv, "POST", Prefix+"/session", "", big), 413, "request_too_large")
 	})
 
 	t.Run("wrong password", func(t *testing.T) {
