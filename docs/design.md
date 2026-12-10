@@ -632,7 +632,8 @@ The code is `cmd/bibliobud/config.go`.
   `BIBLIOBUD_SESSION_LIFETIME`). Flags suit `go run` and systemd units;
   variables suit containers.
 - **Precedence:** flag, then variable, then default. An empty variable
-  counts as unset.
+  counts as unset. Variable names match as `os.Getenv` matches them
+  (ignoring case on Windows; the first of duplicates wins).
 - **Validation** happens at startup, before the database is opened. Every
   bad value is reported at once, each naming its source (`--signup` or
   `BIBLIOBUD_SIGNUP`), and the process exits with status 2.
