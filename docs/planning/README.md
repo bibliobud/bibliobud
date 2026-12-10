@@ -23,7 +23,7 @@ wrong. See [`CLAUDE.md`](../../CLAUDE.md).
 
 | File | Status | Contents |
 |---|---|---|
-| [bootstrap.md](bootstrap.md) | Closing | Phase 1: skeleton to self-hostable v1. Outcomes, process, lessons, open items. |
+| [bootstrap.md](bootstrap.md) | Active | Phase 1: skeleton to self-hostable v1. Remaining work (T9, T10), outcomes, process, lessons. |
 | [next.md](next.md) | Living | Backlog for the next phase: candidates, open questions, proposed order. |
 
 ## Lifecycle

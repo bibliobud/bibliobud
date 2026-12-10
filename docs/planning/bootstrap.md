@@ -1,6 +1,17 @@
 # Phase 1: Bootstrap
 
-Status: **Closing.** T9 ship and the N3 fix are in flight. Dates: 2026-12-08 to 2026-12-10.
+Status: **Active.** This is the plan of record for current work. Started 2026-12-08.
+
+## Remaining work
+
+Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
+
+| Task | Scope | State |
+|---|---|---|
+| N3 | Request read deadlines, server timeouts | #26 approved, awaiting CI and merge |
+| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations; "Add a user" decision | In progress |
+| T10 otel | OpenTelemetry tracing and metrics; migrates T5b's counters. Needs approval for the OTel dependency | Pending: scope and dependency approval |
+| Reviewer cleanup | Two PRs after #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
 
 Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
 are in [`design.md`](../design.md).
@@ -15,6 +26,7 @@ are in [`design.md`](../design.md).
 | 4. Portability | Goodreads and Hardcover import, JSON export | #24 | Passed |
 | T9a. Config and transport | Settings scheme, `--help`/`--version`, built-in TLS + HSTS, login rate limits, `--trusted-proxies` | #20–#23 | Reviewed |
 | 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | in flight | — |
+| T10. Telemetry | OpenTelemetry tracing + metrics | pending | — |
 
 Reviewer fixes merged along the way:
 - #14: one books-row decoder;
@@ -36,6 +48,7 @@ it started that task.
  ├─ T1 ci, T2 db, T3 web ─ T4 auth ─┬─ T5 books ─ T5b OL etiquette
  │                                  └─ T6 library ─ T7 shelves/tags
  └─ T9a config (moved ahead of T8 by the maintainer) ─ T8 import/export ─ T9 ship
+                                      T5b ─ T10 otel (pending)
 ```
 
 **Sub-sessions:**
@@ -71,7 +84,7 @@ writing (maintainer, 2026-12-09).
 | `--trusted-proxies` for forwarded headers; trusts loopback by default | Maintainer | 2026-12-10 |
 | Import supports multiple sources; Hardcover CSV ships alongside Goodreads | Maintainer | 2026-12-10 |
 | Import uses one transaction per row; the whole file is parsed before any write | T8, accepted | 2026-12-10 |
-| OpenTelemetry deferred to its own task, which needs dependency approval | Maintainer | 2026-12-09 |
+| OpenTelemetry is its own task (T10) in phase 1; the dependency needs approval | Maintainer | 2026-12-09, 2026-12-10 |
 
 ## Lessons
 
@@ -107,21 +120,15 @@ writing (maintainer, 2026-12-09).
   to request personal tokens. Its OAuth device grant would fit a later sync
   feature.
 
-## Open items carried forward
+## Open items for the next phase
 
-Moved to [next.md](next.md):
+Not part of phase 1. Queued in [next.md](next.md):
 
 | ID | Item | Severity |
 |---|---|---|
-| N3 | No request read deadlines or server timeouts | Medium (fix in flight) |
-| — | "Add a user" form when signups are closed | Medium (T9 or next phase) |
-| N4 | Rejected import row leaves an orphan book | Low |
-| N5 | Web and API import handlers duplicate upload/error handling | Low |
-| — | Move the book-page code out of `web/library.go` | Low |
 | N2 | Login tracking table fails open when full | Low (documented trade-off) |
 | — | Rate-limited Open Library lookups say "can't be reached", not "busy" | Low |
 | — | `addLinkNamed` races on a Postgres port | Low |
 | — | Bearer clients can't see when their session expires | Low |
 | — | Open Library search can return fewer results than `limit` | Low |
 | — | `cmd/bibliobud` `run` is untested | Low |
-| T10 | OpenTelemetry tracing and metrics | Unscheduled |

@@ -10,7 +10,7 @@ and everything is open to argument.
 
 Phase 2 starts when:
 
-- T9 ship and the N3 fix are merged.
+- Every task in [bootstrap.md › Remaining work](bootstrap.md#remaining-work) is merged: N3, T9, T10 and the reviewer cleanup.
 - The reviewer's pass on them is clean.
 - Milestone 5 is smoke-tested: build the container, then sign up, add a
   book, import and export.
@@ -24,7 +24,7 @@ task, L needs several tasks.
 ### A. Hardening carried from phase 1
 | Item | Size | Notes |
 |---|---|---|
-| "Add a user" form + `POST /api/v1/users` when signups are closed | S | Unless T9 takes it |
+| "Add a user" form + `POST /api/v1/users` when signups are closed | S | Only if T9 doesn't take it |
 | N4: orphan book on rejected import row | S | |
 | N5: dedupe web/API import handlers | S | Part of the reviewer cleanup (below) |
 | Readability pass (reviewer, 892fbf0) | M | Medium: H1 merge the twin `api/shelves.go`/`api/tags.go`; H2 split `web/library.go` into library, bookpage and copies (replaces the book-page move). Low: H3 `readEntryForm`; H4 one positive-ID parser; H5 drop `optString`/`optInt` for `orNull`. Runs after N3 as two PRs: web (H2, H3) and api (H1, H4, H5, N4, N5) |
@@ -35,7 +35,6 @@ task, L needs several tasks.
 ### B. Operations
 | Item | Size | Notes |
 |---|---|---|
-| T10 OpenTelemetry tracing + metrics | M | New dependency, needs approval. Export settings follow the #20 scheme. Migrates T5b's counters. |
 | Backup/restore command (`bibliobud backup`, restore from JSON export) | M | Export exists; restore doesn't |
 | Release workflow: tagged image build | S–M | GitHub-owned SHA-pinned actions only; registry choice |
 
@@ -59,14 +58,13 @@ task, L needs several tasks.
 
 1. **Release.** What does tagging v1 involve: image registry, changelog, version scheme?
 2. **Phase 2 theme.** Hardening and operations first, or product features first?
-3. **Telemetry.** Is OTel worth the dependency, or is a stdlib metrics endpoint enough?
-4. **Hardcover sync.** Register an OAuth app, or keep CSV only?
-5. **Reading history and half-star ratings.** Model them now, before data piles up under the v1 schema?
-6. **PostgreSQL / hosted.** Still a goal? If so, it shapes everything else in D.
+3. **Hardcover sync.** Register an OAuth app, or keep CSV only?
+4. **Reading history and half-star ratings.** Model them now, before data piles up under the v1 schema?
+5. **PostgreSQL / hosted.** Still a goal? If so, it shapes everything else in D.
 
 ## Proposed order (draft)
 
-1. Close out phase 1: T9, N3, then the reviewer's cleanup (H1–H5, N4, N5).
+1. Close out phase 1 (see bootstrap.md › Remaining work): N3, T9, T10, the reviewer cleanup.
 2. Tag v1.
 3. Theme A leftovers in one or two small PRs.
 4. Then the theme the maintainer picks in question 2.
