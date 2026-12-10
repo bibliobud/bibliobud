@@ -115,7 +115,9 @@ func ClearCookie(w http.ResponseWriter, r *http.Request) {
 
 // IsHTTPS reports whether the client reached us over HTTPS: directly, or
 // through a trusted proxy that set "X-Forwarded-Proto: https" (see
-// realip.Proxies.Resolve).
+// realip.Proxies.Resolve). A proxy that passes the client's header through
+// lets the client forge "https"; that only marks its own cookie Secure.
+// Don't use this for anything that affects other users.
 func IsHTTPS(r *http.Request) bool {
 	return realip.From(r).HTTPS
 }

@@ -744,13 +744,23 @@ The code is `internal/realip`; one middleware, outermost in
 - `--trusted-proxies` lists the proxies whose `X-Forwarded-For` and
   `X-Forwarded-Proto` are believed: comma-separated IPs and CIDRs
   (`10.0.0.0/8, 192.0.2.7, fd00::/8`), validated at startup. Host bits
-  in a CIDR are ignored. `none` trusts nobody; since an empty variable
+  in a CIDR are ignored. Addresses are matched unmapped, so IPv4
+  proxies need IPv4 entries (`::/0` matches no IPv4 peer). `none`
+  trusts nobody; since an empty variable
   counts as unset, `BIBLIOBUD_TRUSTED_PROXIES=none` is how to turn it
   off from the environment.
 - **Default: loopback** (`127.0.0.0/8,::1`), so a proxy on the same host
-  needs no setting. The cost: a local process can forge its client
-  address (choosing its own per-client bucket) or mark its own cookie
-  `Secure`. It is already on the machine, so this was accepted.
+  needs no setting. The cost: whatever arrives from loopback can forge
+  its client address (choosing its own per-client bucket) or mark its
+  own cookie `Secure`. That is a local process, but also every remote
+  client of a same-host proxy that passes headers through instead of
+  setting them (nginx without the lines below), or of a forwarder that
+  makes remote clients look local (SSH tunnels, Tor onion services,
+  some rootless-container port forwarding). Such setups should use
+  `none` or fix the proxy. The per-login limit holds regardless.
+  Accepted for the zero-config same-host case.
+- Trust only the proxies themselves: a client inside a trusted range
+  is skipped by the walk below, so it can forge its address.
 - **Client address:** if the direct peer is trusted, `X-Forwarded-For`
   (all its lines, in order) is walked right to left, skipping trusted
   addresses; the first untrusted one is the client. Proxies append, so

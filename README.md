@@ -46,10 +46,12 @@ Behind a reverse proxy, BiblioBud believes `X-Forwarded-For` and `X-Forwarded-Pr
 ```sh
 go run ./cmd/bibliobud --addr 127.0.0.1:8080                          # Caddy or nginx on this host
 go run ./cmd/bibliobud --addr :8080 --trusted-proxies 10.0.0.5        # proxy at 10.0.0.5
-BIBLIOBUD_TRUSTED_PROXIES=172.16.0.0/12 go run ./cmd/bibliobud        # proxy container on a Docker network
+BIBLIOBUD_TRUSTED_PROXIES=172.18.0.10 go run ./cmd/bibliobud          # proxy container on a Docker network
 ```
 
-Caddy (`reverse_proxy 127.0.0.1:8080`) sets both headers. nginx needs:
+List only the proxies themselves, not a range that also holds clients: a trusted client can forge its address. IPv4 proxies need IPv4 entries; `::/0` doesn't cover them.
+
+Caddy (`reverse_proxy 127.0.0.1:8080`) sets both headers. nginx must set them, or clients' own headers pass through and are believed:
 
 ```nginx
 location / {
