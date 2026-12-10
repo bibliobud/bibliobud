@@ -29,7 +29,16 @@ go run ./cmd/bibliobud   # serves on :8080, JSON API under /api/v1
 go test ./...
 ```
 
-Configuration is by environment variable; see [`docs/design.md`](docs/design.md#configuration).
+Every setting is a flag or a `BIBLIOBUD_*` environment variable; a flag wins over its variable:
+
+```sh
+go run ./cmd/bibliobud --help                      # every setting, its variable and default
+go run ./cmd/bibliobud --addr 127.0.0.1:8765 --signup open
+BIBLIOBUD_DB=/srv/bibliobud/b.db go run ./cmd/bibliobud
+go run ./cmd/bibliobud --version
+```
+
+See [`docs/design.md`](docs/design.md#configuration).
 
 ## Documentation
 
