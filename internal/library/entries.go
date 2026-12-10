@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/bibliobud/bibliobud/internal/books"
 )
 
-const entryColumns = bookColumns + `,
+var entryColumns = books.Columns("b") + `,
 	ub.status, ub.rating, ub.started_on, ub.finished_on, ub.notes, ub.added_at,
 	(SELECT count(*) FROM copies c WHERE c.user_id = ub.user_id AND c.book_id = ub.book_id)`
 
@@ -20,7 +22,7 @@ func scanEntry(row scanner) (Entry, error) {
 	var status sql.NullString
 	var rating sql.NullInt64
 	var started, finished sql.NullTime
-	b, err := scanBook(row, &status, &rating, &started, &finished, &e.Notes, &e.AddedAt, &e.CopyCount)
+	b, err := books.Scan(row, &status, &rating, &started, &finished, &e.Notes, &e.AddedAt, &e.CopyCount)
 	if err != nil {
 		return Entry{}, err
 	}

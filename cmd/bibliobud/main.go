@@ -17,29 +17,41 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/api"
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
 	"github.com/bibliobud/bibliobud/internal/web"
 )
 
 const shutdownTimeout = 10 * time.Second
 
+// statsInterval is how often Open Library traffic is logged, when there
+// was any.
+const statsInterval = 15 * time.Minute
+
 type config struct {
 	Addr            string
 	DB              string
 	Signup          string
 	SessionLifetime time.Duration
+	// OpenLibraryContact is the email sent to Open Library in the
+	// User-Agent, or "" for none. TODO(T9a): fold into the config scheme.
+	OpenLibraryContact string
 }
 
 // loadConfig reads the environment and the command-line flags in args
 // (without the program name).
 func loadConfig(args []string) (config, error) {
 	c := config{
-		Addr:   envOr("BIBLIOBUD_ADDR", ":8080"),
-		DB:     envOr("BIBLIOBUD_DB", "./data/bibliobud.db"),
-		Signup: envOr("BIBLIOBUD_SIGNUP", "closed"),
+		Addr:               envOr("BIBLIOBUD_ADDR", ":8080"),
+		DB:                 envOr("BIBLIOBUD_DB", "./data/bibliobud.db"),
+		Signup:             envOr("BIBLIOBUD_SIGNUP", "closed"),
+		OpenLibraryContact: strings.TrimSpace(os.Getenv("BIBLIOBUD_OPENLIBRARY_CONTACT")),
 	}
 	if c.Signup != "open" && c.Signup != "closed" {
 		return c, fmt.Errorf("BIBLIOBUD_SIGNUP must be \"open\" or \"closed\", got %q", c.Signup)
+	}
+	if err := books.ValidateContact(c.OpenLibraryContact); err != nil {
+		return c, fmt.Errorf("BIBLIOBUD_OPENLIBRARY_CONTACT: %w", err)
 	}
 
 	fs := flag.NewFlagSet("bibliobud", flag.ContinueOnError)
@@ -99,6 +111,8 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
+	// Never DefaultServeMux: internal/books imports expvar, which registers
+	// /debug/vars (cmdline, memstats) there.
 	mux := http.NewServeMux()
 	a.Register(mux)
 	ui.Register(mux)
@@ -118,6 +132,9 @@ func newHandler(logger *slog.Logger, conn *sql.DB, cfg config) (http.Handler, er
 func run(logger *slog.Logger, args []string) error {
 	cfg, err := loadConfig(args)
 	if err != nil {
+		return err
+	}
+	if err := books.SetContact(cfg.OpenLibraryContact); err != nil {
 		return err
 	}
 
@@ -156,9 +173,12 @@ func run(logger *slog.Logger, args []string) error {
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
+	go logOpenLibraryStats(ctx, logger)
+
 	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime)
+		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime,
+			"openlibrary_contact", cfg.OpenLibraryContact != "")
 		errc <- srv.ListenAndServe()
 	}()
 
@@ -181,8 +201,24 @@ func run(logger *slog.Logger, args []string) error {
 		logger.Warn("graceful shutdown incomplete; closing remaining connections", "err", err)
 		srv.Close()
 	}
+	books.LogStats(logger)
 	logger.Info("stopped")
 	return nil
+}
+
+// logOpenLibraryStats logs Open Library traffic every statsInterval until
+// ctx ends. Quiet periods log nothing.
+func logOpenLibraryStats(ctx context.Context, logger *slog.Logger) {
+	t := time.NewTicker(statsInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			books.LogStats(logger)
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // statusRecorder captures the response status for logging.

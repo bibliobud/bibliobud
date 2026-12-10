@@ -3,6 +3,7 @@ package books_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -212,8 +213,16 @@ func TestLookup(t *testing.T) {
 	if _, _, err := svc.Lookup(ctx, "12345"); !errors.Is(err, books.ErrInvalidISBN) {
 		t.Errorf("bad ISBN err = %v", err)
 	}
+	// An unknown ISBN is remembered: asking again doesn't reach Open Library.
+	n = ol.Requests.Load()
+	if _, _, err := svc.Lookup(ctx, "9780000000002"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("unknown ISBN again err = %v", err)
+	}
+	if ol.Requests.Load() != n {
+		t.Error("unknown ISBN was asked for again")
+	}
 	ol.FailWith(http.StatusServiceUnavailable)
-	if _, _, err := svc.Lookup(ctx, "9780000000002"); !errors.Is(err, books.ErrUnavailable) {
+	if _, _, err := svc.Lookup(ctx, "9780306406157"); !errors.Is(err, books.ErrUnavailable) {
 		t.Errorf("Open Library down err = %v", err)
 	}
 	// A stored book is still found while Open Library is down.
@@ -289,5 +298,92 @@ func TestSearchOpenLibrary(t *testing.T) {
 	ol.FailWith(http.StatusInternalServerError)
 	if _, err := svc.SearchOpenLibrary(context.Background(), "fox", 0); !errors.Is(err, books.ErrUnavailable) {
 		t.Errorf("down err = %v", err)
+	}
+}
+
+func TestOpenLibraryBackoffAndStats(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ctx := context.Background()
+	ol.AddEdition("9780140328721", bookstest.Edition{Title: "Fantastic Mr. Fox"})
+	if _, _, err := svc.Lookup(ctx, "9780140328721"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A 429 makes us stop asking for Retry-After.
+	ol.FailWithRetryAfter(http.StatusTooManyRequests, "30")
+	if _, err := svc.SearchOpenLibrary(ctx, "fox", 0); !errors.Is(err, books.ErrUnavailable) {
+		t.Fatalf("429 err = %v", err)
+	}
+	ol.FailWith(0)
+	n := ol.Requests.Load()
+	if _, _, err := svc.Lookup(ctx, "9780306406157"); !errors.Is(err, books.ErrUnavailable) {
+		t.Errorf("lookup during backoff err = %v", err)
+	}
+	if ol.Requests.Load() != n {
+		t.Error("a request was sent during the backoff")
+	}
+
+	got := svc.OpenLibraryStats()
+	want := map[string]int64{"books.ok": 1, "search.rate_limited": 1, "books.rate_limited": 1}
+	if !reflect.DeepEqual(got.Requests, want) {
+		t.Errorf("Requests = %v, want %v", got.Requests, want)
+	}
+	if got.Latency["books"].Count != 1 || got.Latency["search"].Count != 1 {
+		t.Errorf("Latency = %+v; want one sent request per endpoint", got.Latency)
+	}
+}
+
+func TestContact(t *testing.T) {
+	for _, bad := range []string{"x", "Admin <a@b.org>", "a@b.org (me)", "a@b.org\r\nX: y", "a b@c.org"} {
+		if err := books.ValidateContact(bad); err == nil {
+			t.Errorf("ValidateContact(%q) = nil", bad)
+		}
+	}
+	for _, ok := range []string{"", "admin@example.org"} {
+		if err := books.ValidateContact(ok); err != nil {
+			t.Errorf("ValidateContact(%q) = %v", ok, err)
+		}
+	}
+
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.SetSearch()
+	if err := books.SetContact("admin@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = books.SetContact("") })
+	if _, err := svc.SearchOpenLibrary(context.Background(), "fox", 0); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(books.UserAgent, ")") + "; contact: admin@example.org)"
+	if ua, _ := ol.LastUserAgent.Load().(string); ua != want {
+		t.Errorf("User-Agent = %q, want %q", ua, want)
+	}
+}
+
+func TestLogStats(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.AddEdition("9780140328721", bookstest.Edition{Title: "Fantastic Mr. Fox"})
+	if _, _, err := svc.Lookup(context.Background(), "9780140328721"); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	books.LogStats(logger)
+	var line string
+	for l := range strings.Lines(buf.String()) {
+		if strings.Contains(l, "base="+ol.URL+" ") {
+			line = l
+		}
+	}
+	for _, want := range []string{"open library traffic", "total=1", "books.ok=1", "books.latency_max_ms="} {
+		if !strings.Contains(line, want) {
+			t.Errorf("summary %q lacks %q", line, want)
+		}
+	}
+	// Nothing new: no line for this server.
+	buf.Reset()
+	books.LogStats(logger)
+	if strings.Contains(buf.String(), "base="+ol.URL+" ") {
+		t.Errorf("quiet period logged: %q", buf.String())
 	}
 }

@@ -12,7 +12,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -202,30 +201,6 @@ type scanner interface {
 
 type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-const bookColumns = `b.id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.created_at`
-
-// scanBook scans bookColumns, followed by extra destinations.
-func scanBook(row scanner, extra ...any) (Book, error) {
-	var b Book
-	var isbn sql.NullString
-	var authors string
-	var year, pages sql.NullInt64
-	dest := append([]any{&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
-	if err := row.Scan(dest...); err != nil {
-		return Book{}, err
-	}
-	b.ISBN13 = isbn.String
-	b.PublishedYear = int(year.Int64)
-	b.PageCount = int(pages.Int64)
-	if err := json.Unmarshal([]byte(authors), &b.Authors); err != nil {
-		return Book{}, fmt.Errorf("book %d: bad authors JSON: %w", b.ID, err)
-	}
-	if b.Authors == nil {
-		b.Authors = []string{}
-	}
-	return b, nil
 }
 
 // ensureEntry creates the user_books row for (userID, bookID) if it is
