@@ -21,9 +21,9 @@ const (
 	clientBurst  = 20
 	clientRefill = 6 * time.Second
 	// Per login name (and per user for password changes), charged only on
-	// a wrong password. About 1,440 guesses a day against one account.
-	loginBurst  = 10
-	loginRefill = time.Minute
+	// a wrong password. About 2,880 guesses a day against one account.
+	loginBurst  = 20
+	loginRefill = 30 * time.Second
 	// maxBuckets bounds each table. A full table stops tracking new keys
 	// (fails open) rather than sharing a bucket, so filling it can't lock
 	// everyone out; buckets that have refilled are swept away.
@@ -79,6 +79,12 @@ func (bs *buckets) tokensAt(b *bucket, now time.Time) float64 {
 	return math.Min(bs.burst, b.tokens+float64(elapsed)/float64(bs.refill))
 }
 
+// untilToken is how long a balance of t (< 1) takes to reach one token,
+// rounded to the millisecond to hide float error; never 0.
+func (bs *buckets) untilToken(t float64) time.Duration {
+	return max(time.Millisecond, time.Duration((1-t)*float64(bs.refill)).Round(time.Millisecond))
+}
+
 // reserve spends one of key's tokens and returns 0, or, if it has none,
 // spends nothing and returns how long until it will have one. Checking
 // and spending under one lock means concurrent requests can't all pass
@@ -101,11 +107,26 @@ func (bs *buckets) reserve(key string, now time.Time) time.Duration {
 	}
 	b.tokens = t
 	if t < 1 {
-		// Rounded to the millisecond to hide float error; never 0.
-		return max(time.Millisecond, time.Duration((1-t)*float64(bs.refill)).Round(time.Millisecond))
+		return bs.untilToken(t)
 	}
 	b.tokens--
 	return 0
+}
+
+// wait reports how long until key has a token, spending nothing: 0 if it
+// has one now or isn't tracked.
+func (bs *buckets) wait(key string, now time.Time) time.Duration {
+	bs.mu.Lock()
+	defer bs.mu.Unlock()
+	b := bs.m[key]
+	if b == nil {
+		return 0
+	}
+	t := bs.tokensAt(b, now)
+	if t >= 1 {
+		return 0
+	}
+	return bs.untilToken(t)
 }
 
 // refund gives back a token reserve spent, for an attempt that turned

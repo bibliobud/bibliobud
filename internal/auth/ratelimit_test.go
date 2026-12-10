@@ -272,3 +272,18 @@ func TestRetryAfterSeconds(t *testing.T) {
 		}
 	}
 }
+
+// TestLoginLimitLongerWait checks that when the client limit refuses a
+// login whose own limit is also spent, the longer wait is reported.
+func TestLoginLimitLongerWait(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	s.now = newClock().now
+	mustSignup(t, s, "ada", "")
+	for range max(clientBurst, loginBurst) {
+		s.Login(t.Context(), "ada", "wrong", "192.0.2.1")
+	}
+	rl := wantLimited(t, func() error { _, err := s.Login(t.Context(), "ada", pw, "192.0.2.1"); return err }())
+	if rl.RetryAfter != loginRefill {
+		t.Errorf("RetryAfter = %v, want the login's %v", rl.RetryAfter, loginRefill)
+	}
+}

@@ -393,8 +393,8 @@ The code is `internal/auth`.
   count, so concurrent guesses can't all pass on the last one):
   - Per client address (the remote IP; IPv6 grouped by /64): 20
     attempts at once, then one every 6 s. Every attempt counts.
-  - Per login name (trimmed, lower-cased, so spellings share one): 10
-    wrong passwords, then one every minute, about 1,440 guesses a day
+  - Per login name (trimmed, lower-cased, so spellings share one): 20
+    wrong passwords, then one every 30 s, about 2,880 guesses a day
     against one account from any number of addresses. Only failures
     count. Unknown logins get buckets too, so a 429 doesn't reveal which
     accounts exist.
@@ -402,9 +402,10 @@ The code is `internal/auth`.
     login.
   - Past a limit the request is refused without checking the password:
     the API answers `429 too_many_attempts` with `Retry-After`; the web
-    pages answer `429` with "Too many attempts. Try again in N minutes."
+    pages answer `429` with "Too many attempts. Try again in N seconds"
+    (or minutes).
   - Trade-off: an attacker can keep an owner from logging in by password
-    while the attack lasts (one try a minute); existing sessions keep
+    while the attack lasts (one try every 30 s); existing sessions keep
     working. Accepted for a self-hosted app.
   - Forwarded headers are not trusted (as for the `Secure` flag), so
     behind a reverse proxy all clients share the proxy's address and

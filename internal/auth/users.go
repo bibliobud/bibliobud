@@ -216,8 +216,10 @@ func scanUser(row scanner, extra ...any) (User, error) {
 func (s *Service) Login(ctx context.Context, login, password, client string) (User, error) {
 	now := s.now()
 	if client != "" {
-		if err := refuse(s.throttle.client.reserve(client, now)); err != nil {
-			return User{}, err
+		if w := s.throttle.client.reserve(client, now); w > 0 {
+			// Report the longer wait, so the client isn't told to retry
+			// only to hit the login's limit.
+			return User{}, refuse(w, s.throttle.login.wait(loginKey(login), now))
 		}
 	}
 	// Reserve the login's token before checking, so concurrent guesses

@@ -260,7 +260,7 @@ func TestMethodNotAllowed(t *testing.T) {
 // after repeated wrong passwords, even for the right one.
 func TestLoginRateLimit(t *testing.T) {
 	e := newTestEnv(t)
-	for i := range 10 {
+	for i := range 20 {
 		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {"wrong password"}}, nil)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("attempt %d: status %d, want 422", i+1, rec.Code)
@@ -268,9 +268,9 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 	rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}}, nil)
 	body := wantHTML(t, rec, http.StatusTooManyRequests)
-	wantContains(t, body, "Too many attempts. Try again in a minute.")
-	if got := rec.Header().Get("Retry-After"); got != "60" {
-		t.Errorf("Retry-After = %q, want 60", got)
+	wantContains(t, body, "Too many attempts. Try again in 30 seconds.")
+	if got := rec.Header().Get("Retry-After"); got != "30" {
+		t.Errorf("Retry-After = %q, want 30", got)
 	}
 	if sessionCookie(rec) != nil {
 		t.Error("a refused login set a session cookie")
@@ -280,7 +280,7 @@ func TestLoginRateLimit(t *testing.T) {
 func TestChangePasswordRateLimit(t *testing.T) {
 	e := newTestEnv(t)
 	form := url.Values{"current_password": {"wrong password"}, "new_password": {"another password"}, "confirm_password": {"another password"}}
-	for i := range 10 {
+	for i := range 20 {
 		if rec := post(t, e.mux, "/settings/password", form, e.cookie()); rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("attempt %d: status %d, want 422", i+1, rec.Code)
 		}
@@ -292,9 +292,10 @@ func TestChangePasswordRateLimit(t *testing.T) {
 
 func TestTooManyAttempts(t *testing.T) {
 	for d, want := range map[time.Duration]string{
-		6 * time.Second:  "Try again in a minute.",
-		time.Minute:      "Try again in a minute.",
-		61 * time.Second: "Try again in 2 minutes.",
+		500 * time.Millisecond: "Try again in a second.",
+		6 * time.Second:        "Try again in 6 seconds.",
+		time.Minute:            "Try again in a minute.",
+		61 * time.Second:       "Try again in 2 minutes.",
 	} {
 		if got := tooManyAttempts(&auth.RateLimitError{RetryAfter: d}); !strings.HasSuffix(got, want) {
 			t.Errorf("tooManyAttempts(%v) = %q, want …%q", d, got, want)

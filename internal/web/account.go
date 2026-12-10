@@ -278,8 +278,14 @@ func (s *Web) changePassword(w http.ResponseWriter, r *http.Request) {
 
 // tooManyAttempts is the message for a refused login or password check.
 func tooManyAttempts(e *auth.RateLimitError) string {
+	if e.RetryAfter < time.Minute {
+		if secs := max(1, int((e.RetryAfter+time.Second-1)/time.Second)); secs > 1 {
+			return fmt.Sprintf("Too many attempts. Try again in %d seconds.", secs)
+		}
+		return "Too many attempts. Try again in a second."
+	}
 	minutes := int((e.RetryAfter + time.Minute - 1) / time.Minute)
-	if minutes <= 1 {
+	if minutes == 1 {
 		return "Too many attempts. Try again in a minute."
 	}
 	return fmt.Sprintf("Too many attempts. Try again in %d minutes.", minutes)
