@@ -423,7 +423,7 @@ func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
 		if f.Has("notes") {
 			data.EntryForm.Notes = form.Notes
 		}
-		data.EntryErrors = fieldErrors{verr.Field: libraryMessage(verr)}
+		data.EntryErrors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
 		s.bookFormError(w, r, data, "entry")
 		return
 	}
@@ -432,25 +432,6 @@ func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.afterBookPost(w, r, id, "entry")
-}
-
-// libraryMessage turns a validation error into a sentence for a form.
-func libraryMessage(e *library.ValidationError) string {
-	label := map[string]string{
-		"status":      "Status",
-		"rating":      "Rating",
-		"started_on":  "Start date",
-		"finished_on": "Finish date",
-		"acquired_on": "Date acquired",
-		"notes":       "Notes",
-		"format":      "Format",
-		"condition":   "Condition",
-		"name":        "Name",
-	}[e.Field]
-	if label == "" {
-		label = e.Field
-	}
-	return label + " " + e.Message + "."
 }
 
 func readCopyForm(f url.Values) copyForm {
@@ -483,7 +464,7 @@ func (s *Web) addCopy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.NewCopy.Form = form
-		data.NewCopy.Errors = fieldErrors{verr.Field: libraryMessage(verr)}
+		data.NewCopy.Errors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
 		s.bookFormError(w, r, data, "copies")
 		return
 	}
@@ -538,7 +519,7 @@ func (s *Web) updateCopy(w http.ResponseWriter, r *http.Request) {
 		for i := range data.CopyViews {
 			if data.CopyViews[i].ID == copyID {
 				data.CopyViews[i].Form = form
-				data.CopyViews[i].Errors = fieldErrors{verr.Field: libraryMessage(verr)}
+				data.CopyViews[i].Errors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
 			}
 		}
 		s.bookFormError(w, r, data, "copies")

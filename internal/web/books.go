@@ -113,7 +113,7 @@ func (s *Web) createBook(w http.ResponseWriter, r *http.Request) {
 	)
 	switch {
 	case errors.As(err, &verr):
-		fail(verr.Field, bookFieldMessage(verr))
+		fail(verr.Field, fieldSentence(verr.Field, verr.Message))
 	case errors.As(err, &exists):
 		http.Redirect(w, r, bookURL(exists.ID)+"?notice=exists", http.StatusSeeOther)
 	case err != nil:
@@ -130,23 +130,6 @@ func optionalPositive(s string) (int, bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n > 0
-}
-
-// bookFieldMessage turns a book validation error into a sentence for
-// the form.
-func bookFieldMessage(e *books.ValidationError) string {
-	label := map[string]string{
-		"isbn":           "ISBN",
-		"title":          "Title",
-		"authors":        "Authors",
-		"publisher":      "Publisher",
-		"published_year": "Year",
-		"page_count":     "Pages",
-	}[e.Field]
-	if label == "" {
-		label = e.Field
-	}
-	return label + " " + e.Message + "."
 }
 
 // searchPage serves GET /search?q=: books stored here, and with
