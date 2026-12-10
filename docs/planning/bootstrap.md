@@ -12,7 +12,7 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 | T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations | Merged (#25, #28). "Add a user" not taken; queued in next.md |
 | Milestone 5 smoke | Build and run the container; sign up, add a book, import, export | Pending; needs Docker on the maintainer's machine (CI / docker builds the image) |
 | T10 otel | OpenTelemetry tracing and metrics; migrates T5b's counters. Needs approval for the OTel dependency | Pending: scope and dependency approval |
-| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Queued |
+| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Web half (H2, H3): #29. Api half in progress |
 
 Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
 are in [`design.md`](../design.md).
