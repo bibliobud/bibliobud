@@ -182,9 +182,9 @@ func (s *Service) validate(nb NewBook) (Book, error) {
 		return Book{}, &ValidationError{"cover_url", "must be an Open Library cover"}
 	}
 	switch b.Source {
-	case SourceOpenLibrary, SourceManual, SourceGoodreads:
+	case SourceOpenLibrary, SourceManual, SourceGoodreads, SourceHardcover:
 	default:
-		return Book{}, &ValidationError{"source", "must be openlibrary, manual or goodreads"}
+		return Book{}, &ValidationError{"source", "must be openlibrary, manual, goodreads or hardcover"}
 	}
 	return b, nil
 }

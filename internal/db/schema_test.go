@@ -108,10 +108,10 @@ func TestBooksISBN(t *testing.T) {
 func TestBooksChecks(t *testing.T) {
 	f := newFixture(t)
 	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('', 'manual', $1)`, now)
-	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('T', 'amazon', $1)`, now)
+	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('T', '', $1)`, now)
 	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('T', 'manual', $1)`, nil)
 	f.fails(`INSERT INTO books (title, source, created_at, page_count) VALUES ('T', 'manual', $1, 0)`, now)
-	for _, src := range []string{"openlibrary", "manual", "goodreads"} {
+	for _, src := range []string{"openlibrary", "manual", "goodreads", "hardcover"} {
 		f.exec(`INSERT INTO books (title, source, created_at) VALUES ('T', $1, $2)`, src, now)
 	}
 

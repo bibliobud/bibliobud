@@ -837,6 +837,48 @@ textarea[aria-invalid="true"] {
   h1 { font-size: 2rem; }
 }
 
+/* Import */
+
+.import-page fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.import-page legend {
+  font-weight: 600;
+  padding: 0;
+}
+
+.import-result {
+  margin-bottom: var(--space-5);
+}
+
+.import-errors {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: var(--space-4);
+}
+
+.import-errors th,
+.import-errors td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.import-errors th:first-child,
+.import-errors td:first-child {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.data-links {
+  padding-left: var(--space-4);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

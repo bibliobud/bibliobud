@@ -1,7 +1,7 @@
 // Package api serves the JSON API under /api/v1.
 //
 // Handlers only parse requests and render responses; the rules and SQL
-// live in the auth, books and library packages.
+// live in the auth, books, library and importer packages.
 package api
 
 import (
@@ -10,6 +10,7 @@ import (
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/importer"
 	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/routing"
 )
@@ -23,12 +24,13 @@ type API struct {
 	auth  *auth.Service
 	books *books.Service
 	lib   *library.Service
+	imp   *importer.Service
 }
 
 // New returns an API that logs to logger and serves the given services.
 // The caller builds them once and shares them with the web UI.
-func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service) *API {
-	return &API{log: logger, auth: authSvc, books: booksSvc, lib: libSvc}
+func New(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service, libSvc *library.Service, imp *importer.Service) *API {
+	return &API{log: logger, auth: authSvc, books: booksSvc, lib: libSvc, imp: imp}
 }
 
 // publicRoutes are the routes that work without signing in. Every other
@@ -85,7 +87,7 @@ func (a *API) routes() []route {
 		{"DELETE", "/library/{book_id}/tags/{tag_id}", a.removeBookTag},
 
 		// Portability
-		{"POST", "/import/goodreads", a.importGoodreads},
+		{"POST", "/import/{source}", a.importLibrary},
 		{"GET", "/export", a.export},
 	}
 }

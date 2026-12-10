@@ -17,6 +17,9 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/books/bookstest"
 	"github.com/bibliobud/bibliobud/internal/db/dbtest"
+	"github.com/bibliobud/bibliobud/internal/importer"
+	"github.com/bibliobud/bibliobud/internal/importer/goodreads"
+	"github.com/bibliobud/bibliobud/internal/importer/hardcover"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -40,7 +43,8 @@ func newTestEnv(t *testing.T) *testEnv {
 func newTestEnvWith(t *testing.T, db *sql.DB, svc *auth.Service, withUser bool) *testEnv {
 	t.Helper()
 	booksSvc, ol := bookstest.NewService(t, db)
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, booksSvc, library.New(db), templateFS, staticFS)
+	lib := library.New(db)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, booksSvc, lib, importer.New(booksSvc, lib, goodreads.Source, hardcover.Source), templateFS, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +309,7 @@ func TestRenderErrorIsClean(t *testing.T) {
 			`{{define "title"}}Broken{{end}}{{define "content"}}<p>PARTIAL OUTPUT</p>{{.Data.Missing}}{{end}}`,
 		)},
 	}
-	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil, tmpl, staticFS)
+	s, err := newWeb(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil, nil, tmpl, staticFS)
 	if err != nil {
 		t.Fatal(err)
 	}

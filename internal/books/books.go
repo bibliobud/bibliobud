@@ -22,6 +22,7 @@ const (
 	SourceOpenLibrary = "openlibrary"
 	SourceManual      = "manual"
 	SourceGoodreads   = "goodreads"
+	SourceHardcover   = "hardcover"
 )
 
 // Limits on book fields. Open Library data longer than these is

@@ -1,0 +1,328 @@
+// Package importer imports other services' library exports.
+//
+// Each source (goodreads, hardcover, …) is a subpackage that parses its
+// CSV into Records. This package applies them: it finds or stores each
+// book, then records the entry, shelves, tags and copy in the user's
+// library. The rules are in "Import" in docs/design.md. It holds no SQL;
+// that stays in the books and library packages.
+package importer
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/library"
+)
+
+// Limits on one import.
+const (
+	MaxRows         = 50000 // data rows in a file
+	MaxListedErrors = 1000  // row errors listed in a Result; the rest are only counted
+)
+
+// Record is one row of an export, normalized by its source's parser.
+// Empty strings and zero numbers mean "not given"; the import never
+// clears a value because a field is empty.
+type Record struct {
+	Row int // spreadsheet row number: the header is row 1
+
+	ISBN13    string // as written; checked and normalized by the import
+	ISBN10    string
+	Title     string
+	Authors   []string
+	Publisher string
+	Year      int
+	Pages     int
+
+	Status     library.Status
+	Rating     int    // 1–5, or 0 for none
+	StartedOn  string // YYYY-MM-DD
+	FinishedOn string // YYYY-MM-DD
+	AddedOn    string // YYYY-MM-DD: when it was added at the source
+	Notes      string
+	Shelves    []string
+	Tags       []string
+	Owned      bool
+	Format     string // copy format when Owned: "" or one of library.Formats
+
+	// Skip, if not empty, says why the row is not imported. It counts
+	// as skipped, not failed.
+	Skip string
+}
+
+// RowError is a problem with one row. The row may still have been
+// imported without the field the message names.
+type RowError struct {
+	Row     int
+	Message string
+}
+
+// ParseFunc reads a whole export. It returns the records to import, the
+// problems it found in single rows (those rows are still returned when
+// usable), and a *FormatError if the file can't be read as this source's
+// export at all.
+type ParseFunc func(io.Reader) ([]Record, []RowError, error)
+
+// Source is one service whose exports can be imported.
+type Source struct {
+	Name       string // in the URL: /import/{name}
+	Label      string // for people: "Goodreads"
+	BookSource string // books.source for the books it adds
+	Parse      ParseFunc
+}
+
+// FormatError means the file isn't a readable export of the chosen
+// source: not CSV, a required column missing, or too many rows.
+type FormatError struct {
+	Message string
+}
+
+func (e *FormatError) Error() string { return e.Message }
+
+// ErrUnknownSource means no source has the requested name.
+var ErrUnknownSource = errors.New("unknown import source")
+
+// Result is the outcome of one import.
+type Result struct {
+	Source  string
+	Created int // entries added to the library
+	Updated int // entries that were already there
+	Skipped int // rows the source marks as not to import
+	Failed  int // rows that could not be imported at all
+	// Errors lists up to MaxListedErrors problems, by row; ErrorCount is
+	// how many there were in all.
+	Errors     []RowError
+	ErrorCount int
+}
+
+func (r *Result) addError(row int, msg string) {
+	r.ErrorCount++
+	if len(r.Errors) < MaxListedErrors {
+		r.Errors = append(r.Errors, RowError{row, msg})
+	}
+}
+
+// Service imports exports into users' libraries.
+type Service struct {
+	books   *books.Service
+	lib     *library.Service
+	sources []Source
+	now     func() time.Time
+}
+
+// New returns a Service that imports from sources, in the order given
+// (the web page lists them that way). Names must be unique.
+func New(booksSvc *books.Service, lib *library.Service, sources ...Source) *Service {
+	seen := map[string]bool{}
+	for _, src := range sources {
+		if src.Name == "" || seen[src.Name] || src.Parse == nil {
+			panic("importer: bad or duplicate source " + src.Name)
+		}
+		seen[src.Name] = true
+	}
+	return &Service{books: booksSvc, lib: lib, sources: sources, now: time.Now}
+}
+
+// Sources returns the sources, in order.
+func (s *Service) Sources() []Source { return s.sources }
+
+// Source returns the source with this name.
+func (s *Service) Source(name string) (Source, bool) {
+	for _, src := range s.sources {
+		if src.Name == name {
+			return src, true
+		}
+	}
+	return Source{}, false
+}
+
+// Import reads an export from source and applies it to the user's
+// library. It returns ErrUnknownSource, a *FormatError for a file it
+// can't read, or a database or context error. Problems with single rows
+// are reported in the Result, not as an error. Each row is committed on
+// its own, so after a context error the Result counts the rows applied
+// before it.
+func (s *Service) Import(ctx context.Context, userID int64, source string, r io.Reader) (Result, error) {
+	src, ok := s.Source(source)
+	if !ok {
+		return Result{}, ErrUnknownSource
+	}
+	recs, rowErrs, err := src.Parse(r)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Source: src.Name, Errors: []RowError{}}
+	for _, e := range rowErrs {
+		res.addError(e.Row, e.Message)
+	}
+	for _, rec := range recs {
+		if err := ctx.Err(); err != nil {
+			return res, err // rows so far are committed; say how many
+		}
+		if rec.Skip != "" {
+			res.Skipped++
+			continue
+		}
+		created, err := s.apply(ctx, userID, src, rec, &res)
+		var rowErr rowError
+		switch {
+		case errors.As(err, &rowErr):
+			res.Failed++
+			res.addError(rec.Row, rowErr.msg)
+		case err != nil:
+			return Result{}, err
+		case created:
+			res.Created++
+		default:
+			res.Updated++
+		}
+	}
+	sortErrors(res.Errors)
+	return res, nil
+}
+
+// rowError fails one row without stopping the import.
+type rowError struct{ msg string }
+
+func (e rowError) Error() string { return e.msg }
+
+// apply imports one record. Errors that concern only this row come back
+// as rowError; anything else stops the import.
+func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, res *Result) (bool, error) {
+	b, err := s.findOrAddBook(ctx, src, rec, res)
+	if err != nil {
+		return false, err
+	}
+
+	var in library.ImportEntry
+	if rec.Status != library.StatusNone {
+		in.Patch.Status = &rec.Status
+	}
+	if rec.Rating != 0 {
+		in.Patch.Rating = &rec.Rating
+	}
+	if rec.StartedOn != "" {
+		in.Patch.StartedOn = &rec.StartedOn
+	}
+	if rec.FinishedOn != "" {
+		in.Patch.FinishedOn = &rec.FinishedOn
+	}
+	if notes := truncate(strings.TrimSpace(rec.Notes), library.MaxNotes); notes != "" {
+		in.Patch.Notes = &notes
+	}
+	if rec.AddedOn != "" {
+		// Noon UTC keeps the calendar day in every time zone a page
+		// might show it in.
+		if t, err := time.Parse(time.DateOnly, rec.AddedOn); err == nil {
+			in.AddedAt = t.Add(12 * time.Hour)
+		}
+	}
+	in.Shelves = cleanNames(rec.Shelves)
+	in.Tags = cleanNames(rec.Tags)
+	if rec.Owned {
+		in.Copy = &library.CopyInput{Format: rec.Format}
+	}
+
+	created, err := s.lib.Import(ctx, userID, b.ID, in)
+	var ve *library.ValidationError
+	if errors.As(err, &ve) {
+		return false, rowError{ve.Field + ": " + ve.Message}
+	}
+	return created, err
+}
+
+// findOrAddBook matches the record to a stored book by ISBN-13, then
+// ISBN-10, or for a row without an ISBN by exact title and authors, and
+// stores a new book when none matches. Books are never changed.
+func (s *Service) findOrAddBook(ctx context.Context, src Source, rec Record, res *Result) (books.Book, error) {
+	var isbns []string
+	for _, raw := range []string{rec.ISBN13, rec.ISBN10} {
+		if raw = strings.TrimSpace(raw); raw == "" {
+			continue
+		}
+		isbn, err := books.NormalizeISBN(raw)
+		if err != nil {
+			res.addError(rec.Row, fmt.Sprintf("ignored ISBN %q: not a valid ISBN", raw))
+			continue
+		}
+		isbns = append(isbns, isbn)
+	}
+	for _, isbn := range isbns {
+		b, err := s.books.ByISBN(ctx, isbn)
+		if err == nil {
+			return b, nil
+		}
+		if !errors.Is(err, books.ErrNotFound) {
+			return books.Book{}, err
+		}
+	}
+
+	nb := books.NewBook{
+		Title:         rec.Title,
+		Authors:       rec.Authors,
+		Publisher:     rec.Publisher,
+		PublishedYear: rec.Year,
+		PageCount:     rec.Pages,
+		Source:        src.BookSource,
+	}
+	if strings.TrimSpace(nb.Title) == "" {
+		return books.Book{}, rowError{"title: is required for a book that isn't stored yet"}
+	}
+	if len(isbns) > 0 {
+		nb.ISBN = isbns[0]
+	} else {
+		b, err := s.books.FindUnnumbered(ctx, nb.Title, nb.Authors)
+		if err == nil {
+			return b, nil
+		}
+		if !errors.Is(err, books.ErrNotFound) {
+			return books.Book{}, err
+		}
+	}
+	b, _, err := s.books.AddImported(ctx, nb)
+	var ve *books.ValidationError
+	if errors.As(err, &ve) {
+		return books.Book{}, rowError{ve.Field + ": " + ve.Message}
+	}
+	return b, err
+}
+
+// cleanNames makes shelf and tag names fit: control characters become
+// spaces and long names are shortened. Blank names are dropped.
+func cleanNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		n = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, strings.ToValidUTF8(n, ""))
+		if n = truncate(strings.TrimSpace(n), library.MaxNameLength); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// truncate shortens s to at most n characters.
+func truncate(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return strings.TrimSpace(string([]rune(s)[:n]))
+}
+
+// sortErrors orders errors by row, keeping each row's in the order found.
+func sortErrors(errs []RowError) {
+	slices.SortStableFunc(errs, func(a, b RowError) int { return cmp.Compare(a.Row, b.Row) })
+}

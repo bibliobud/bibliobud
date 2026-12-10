@@ -5,7 +5,8 @@
 -- PostgreSQL. Never edit this file once merged: add a new migration.
 
 -- One row per edition, shared by every user. A local archive filled from
--- Open Library, GoodReads imports and manual entry; users never edit it.
+-- Open Library, imports (GoodReads, Hardcover) and manual entry; users
+-- never edit it.
 CREATE TABLE books (
     id             INTEGER   PRIMARY KEY,
     isbn13         TEXT      UNIQUE CHECK (length(isbn13) = 13),
@@ -15,7 +16,7 @@ CREATE TABLE books (
     published_year INTEGER,
     page_count     INTEGER   CHECK (page_count > 0),
     cover_url      TEXT      NOT NULL DEFAULT '',
-    source         TEXT      NOT NULL CHECK (source IN ('openlibrary', 'manual', 'goodreads')),
+    source         TEXT      NOT NULL CHECK (source <> ''), -- allowed values are checked in Go
     created_at     TIMESTAMP NOT NULL
 );
 

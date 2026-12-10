@@ -329,14 +329,9 @@ func (s *Service) addLinkNamed(ctx context.Context, k *kind, userID, bookID int6
 	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
 		return collection{}, err
 	}
-	var id int64
-	err = tx.QueryRowContext(ctx,
-		`SELECT id FROM `+k.table+` WHERE user_id = $1 AND lower(name) = lower($2)`, userID, name).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, k.insert, k.insertArgs(userID, name, 0)...).Scan(&id)
-	}
+	id, err := k.findOrCreate(ctx, tx, userID, name)
 	if err != nil {
-		return collection{}, fmt.Errorf("library: find or create %s: %w", k.table, err)
+		return collection{}, err
 	}
 	if err := s.insertLink(ctx, tx, k, userID, id, bookID); err != nil {
 		return collection{}, err
@@ -345,6 +340,21 @@ func (s *Service) addLinkNamed(ctx context.Context, k *kind, userID, bookID int6
 		return collection{}, fmt.Errorf("library: commit add to %s: %w", k.table, err)
 	}
 	return k.get(ctx, s.db, userID, id)
+}
+
+// findOrCreate returns the id of the user's shelf or tag with this name
+// (already normalized), ignoring case, creating it inside tx if needed.
+func (k *kind) findOrCreate(ctx context.Context, tx *sql.Tx, userID int64, name string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx,
+		`SELECT id FROM `+k.table+` WHERE user_id = $1 AND lower(name) = lower($2)`, userID, name).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRowContext(ctx, k.insert, k.insertArgs(userID, name, 0)...).Scan(&id)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("library: find or create %s: %w", k.table, err)
+	}
+	return id, nil
 }
 
 // removeLink takes a book off a shelf or removes a tag from it. It is not

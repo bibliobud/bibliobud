@@ -20,6 +20,9 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/db"
+	"github.com/bibliobud/bibliobud/internal/importer"
+	"github.com/bibliobud/bibliobud/internal/importer/goodreads"
+	"github.com/bibliobud/bibliobud/internal/importer/hardcover"
 	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/realip"
 	"github.com/bibliobud/bibliobud/internal/web"
@@ -58,6 +61,7 @@ type services struct {
 	auth  *auth.Service
 	books *books.Service
 	lib   *library.Service
+	imp   *importer.Service
 }
 
 // newServices builds the services on conn, which must already be migrated.
@@ -70,7 +74,9 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	if err != nil {
 		return services{}, err
 	}
-	return services{auth: authSvc, books: booksSvc, lib: library.New(conn)}, nil
+	lib := library.New(conn)
+	imp := importer.New(booksSvc, lib, goodreads.Source, hardcover.Source)
+	return services{auth: authSvc, books: booksSvc, lib: lib, imp: imp}, nil
 }
 
 // newHandler builds the full HTTP handler: routes, CSRF protection, HSTS,
@@ -78,8 +84,8 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 // API owns /api/v1/; the web UI owns everything else, including the HTML
 // 404 for unknown paths.
 func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http.Handler, error) {
-	a := api.New(logger, svc.auth, svc.books, svc.lib)
-	ui, err := web.New(logger, svc.auth, svc.books, svc.lib)
+	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
+	ui, err := web.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	if err != nil {
 		return nil, err
 	}
