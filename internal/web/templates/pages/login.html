@@ -4,6 +4,7 @@
 {{define "content"}}
 <section class="auth-page">
   <h1>Log in</h1>
+  {{template "plain-http" .Data.PlainHTTP}}
   {{with .Data.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
   <form class="stack" method="post" action="/login">
     <input type="hidden" name="next" value="{{.Data.Next}}">

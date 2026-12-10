@@ -1,0 +1,7 @@
+{{/*
+  Blocks shared by the login and signup pages.
+*/}}
+
+{{/* plain-http warns that the page came over plain HTTP from another
+     machine. Takes a bool. */}}
+{{define "plain-http"}}{{if .}}<p class="notice" role="alert">This connection isn't encrypted, so your password crosses the network in plain text. Ask the server's owner to set up HTTPS.</p>{{end}}{{end}}

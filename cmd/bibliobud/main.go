@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -71,7 +72,7 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	return services{auth: authSvc, books: booksSvc, lib: library.New(conn)}, nil
 }
 
-// newHandler builds the full HTTP handler: routes, CSRF protection and
+// newHandler builds the full HTTP handler: routes, CSRF protection, HSTS and
 // request logging. The API owns /api/v1/; the web UI owns everything else,
 // including the HTML 404 for unknown paths.
 func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
@@ -95,13 +96,23 @@ func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return logRequests(logger, cop.Handler(mux)), nil
+	return logRequests(logger, hsts(cop.Handler(mux))), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {
 	logger.Info("starting", "version", versionString())
 	for _, name := range cfg.UnknownEnv {
 		logger.Warn("ignoring unknown environment variable; no setting has that name", "name", name)
+	}
+	// Load the certificate before touching the database, so a bad path
+	// fails fast.
+	tlsConfig, err := loadTLS(cfg)
+	if err != nil {
+		return err
+	}
+	if tlsConfig == nil && !isLoopbackAddr(cfg.Addr) {
+		logger.Warn("serving plain HTTP on a network address: passwords and session tokens cross the network unencrypted unless a TLS proxy is in front; see --tls-cert",
+			"addr", cfg.Addr)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -139,7 +150,8 @@ func run(logger *slog.Logger, cfg config) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		ErrorLog:          log.New(serverLogWriter{logger}, "", 0),
+		TLSConfig:         tlsConfig,
 	}
 
 	go logOpenLibraryStats(ctx, logger, svc.books)
@@ -147,7 +159,11 @@ func run(logger *slog.Logger, cfg config) error {
 	errc := make(chan error, 1)
 	go func() {
 		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime,
-			"openlibrary_contact", cfg.OpenLibraryContact != "")
+			"openlibrary_contact", cfg.OpenLibraryContact != "", "tls", tlsConfig != nil)
+		if tlsConfig != nil {
+			errc <- srv.ListenAndServeTLS("", "") // certificate is in TLSConfig
+			return
+		}
 		errc <- srv.ListenAndServe()
 	}()
 
@@ -215,4 +231,33 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 			"duration", time.Since(start),
 		)
 	})
+}
+
+// hsts tells browsers that reached us over TLS to use HTTPS only, for a
+// year. Not includeSubDomains or preload: the host may share its domain
+// with services we know nothing about. Behind a TLS proxy, r.TLS is nil
+// and the proxy owns this header. Browsers ignore it over plain HTTP and
+// on connections with certificate errors.
+func hsts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// serverLogWriter routes http.Server's error log to logger. Failed TLS
+// handshakes (scanners, plain-HTTP clients on the HTTPS port) are routine
+// on an exposed port, so they go at debug level; the rest at error.
+type serverLogWriter struct{ logger *slog.Logger }
+
+func (w serverLogWriter) Write(p []byte) (int, error) {
+	msg := strings.TrimSpace(string(p))
+	level := slog.LevelError
+	if strings.Contains(msg, "TLS handshake error") {
+		level = slog.LevelDebug
+	}
+	w.logger.Log(context.Background(), level, msg)
+	return len(p), nil
 }

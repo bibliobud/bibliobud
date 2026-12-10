@@ -49,6 +49,9 @@ type config struct {
 	// OpenLibraryContact is the email sent to Open Library in the
 	// User-Agent, or "" for none.
 	OpenLibraryContact string
+	// TLSCert and TLSKey are PEM files for built-in HTTPS; both or neither.
+	TLSCert string
+	TLSKey  string
 	// UnknownEnv lists BIBLIOBUD_* variables that name no setting, sorted;
 	// likely typos, logged as a warning.
 	UnknownEnv []string
@@ -71,6 +74,10 @@ func newFlagSet(c *config, showVersion *bool) *flag.FlagSet {
 		"how long a login lasts without use, such as 30m, 4h or 720h (at least 1m); each use in its second half extends it again")
 	fs.StringVar(&c.OpenLibraryContact, "openlibrary-contact", "",
 		"email address added to the Open Library User-Agent, which raises its rate limit from 1 to 3 requests a second")
+	fs.StringVar(&c.TLSCert, "tls-cert", "",
+		"PEM certificate file (with any intermediates) for serving HTTPS directly; needs --tls-key")
+	fs.StringVar(&c.TLSKey, "tls-key", "",
+		"PEM private key file for --tls-cert")
 	fs.BoolVar(showVersion, "version", false, "print the version and exit")
 	return fs
 }
@@ -173,6 +180,9 @@ func loadConfig(args, environ []string) (config, error) {
 	}
 	if err := books.ValidateContact(c.OpenLibraryContact); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", from("openlibrary-contact"), err))
+	}
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		errs = append(errs, fmt.Errorf("%s and %s: set both or neither", from("tls-cert"), from("tls-key")))
 	}
 	return c, errors.Join(errs...)
 }

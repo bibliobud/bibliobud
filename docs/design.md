@@ -379,12 +379,18 @@ The code is `internal/auth`.
   `401 unauthorized` itself, and web pages redirect to `/login?next=…`
   (HTMX requests get `HX-Redirect` instead).
 - **`X-Forwarded-Proto` is always trusted, and only for the `Secure`
-  flag.** Only the client or its proxy can set it, and a forged `https`
-  only makes that client's own cookie `Secure`, so there is no setting
+  flag and the plain-HTTP notice.** Only the client or its proxy can set
+  it, and a forged `https` only affects that client (its own cookie
+  becomes `Secure`, its own notice is hidden), so there is no setting
   for trusted proxies. Behind a TLS proxy, make sure it sets the header:
   Caddy does by default; nginx needs
   `proxy_set_header X-Forwarded-Proto $scheme;`. Nothing else (redirects,
   logging) reads forwarded headers.
+- **Plain-HTTP notice:** the login and signup pages warn that the
+  password crosses the network unencrypted when the request is not
+  HTTPS (as above) and the client address is not loopback. A plain-HTTP
+  proxy on the same host looks like loopback, so it gets no notice; the
+  startup warning (see "Transport security") covers that case.
 - `http.CrossOriginProtection` wraps every state-changing route,
   including login and logout.
 - **Login rate limiting** (`internal/auth/ratelimit.go`, in-memory token
@@ -685,6 +691,8 @@ The code is `cmd/bibliobud/config.go`.
 | `--signup`              | `BIBLIOBUD_SIGNUP`              | `closed`              | `open` or `closed` (see "Auth") |
 | `--session-lifetime`    | `BIBLIOBUD_SESSION_LIFETIME`    | `4h`                  | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
 | `--openlibrary-contact` | `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                 | Bare email address for Open Library's User-Agent (see "Open Library etiquette") |
+| `--tls-cert`            | `BIBLIOBUD_TLS_CERT`            | unset                 | PEM certificate (with intermediates) for serving HTTPS directly; needs `--tls-key` |
+| `--tls-key`             | `BIBLIOBUD_TLS_KEY`             | unset                 | PEM private key for `--tls-cert` |
 
 Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
@@ -698,7 +706,34 @@ Room for later settings, none implemented yet:
   they are, not mirrored as `BIBLIOBUD_*` settings, so existing collector
   docs apply. Any BiblioBud-specific switch follows the scheme above.
 
-TLS is left to a reverse proxy.
+### Transport security
+
+Passwords and session tokens must not cross a network in plain text,
+but plain-HTTP LAN installs keep working. Two ways to get HTTPS:
+
+- **A TLS reverse proxy** (Caddy, nginx, …) in front. It owns
+  certificates, redirects and HSTS; BiblioBud listens on loopback.
+- **Built-in TLS:** set `--tls-cert` and `--tls-key` (standard library
+  only; TLS 1.2 minimum). The pair is loaded at startup, before the
+  database is opened, so a bad file fails fast; replacing it needs a
+  restart. There is no HTTP-to-HTTPS redirect listener. Failed TLS
+  handshakes (scanners, plain-HTTP clients) are logged at debug level,
+  not error.
+
+Over built-in TLS, every response carries
+`Strict-Transport-Security: max-age=31536000`: no `includeSubDomains`
+(the domain may host other services) and no `preload`. Browsers ignore
+it over plain HTTP and on certificate errors, so a self-signed LAN
+certificate does no harm. Behind a proxy the header is the proxy's job.
+
+Warnings when neither applies:
+- At startup, a `WARN` log when TLS is off and `--addr` is not
+  loopback-only (an empty host, `0.0.0.0` or a LAN address).
+- On the login and signup pages, the plain-HTTP notice (see "Auth").
+
+Automatic certificates (Let's Encrypt via
+`golang.org/x/crypto/acme/autocert`, with a `:80` listener for
+challenges and redirects) are planned for the Ship milestone.
 
 ## Testing
 

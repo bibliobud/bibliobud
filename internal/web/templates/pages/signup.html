@@ -5,10 +5,11 @@
 <section class="auth-page">
   {{if .Data.Closed}}
   <h1>Signups are closed</h1>
-  <p>This server isn't taking new accounts. Ask its owner to set <code>BIBLIOBUD_SIGNUP=open</code> if you need one.</p>
+  <p>This server isn't taking new accounts. Ask its owner to start it with <code>--signup open</code> (or <code>BIBLIOBUD_SIGNUP=open</code>) if you need one.</p>
   <p class="form-alt">Already have an account? <a href="/login">Log in</a>.</p>
   {{else}}
   <h1>{{if .Data.First}}Create the first account{{else}}Sign up{{end}}</h1>
+  {{template "plain-http" .Data.PlainHTTP}}
   {{if .Data.First}}<p>Nobody has an account on this server yet. The first one is yours.</p>{{end}}
   <form class="stack" method="post" action="/signup">
     {{template "field" (field "username" "Username" "text" .Data.Username "username" .Data.Errors true)}}

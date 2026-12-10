@@ -256,6 +256,49 @@ func TestMethodNotAllowed(t *testing.T) {
 	}
 }
 
+// TestPlainHTTPNotice checks the login and signup pages warn when the
+// password would cross the network unencrypted, and only then.
+func TestPlainHTTPNotice(t *testing.T) {
+	e := newTestEnv(t)
+	const notice = "This connection isn't encrypted"
+	tests := []struct {
+		name   string
+		remote string
+		https  bool
+		xfp    string
+		want   bool
+	}{
+		{"plain HTTP from the LAN", "192.0.2.1:1234", false, "", true},
+		{"plain HTTP over IPv6", "[2001:db8::1]:1234", false, "", true},
+		{"loopback", "127.0.0.1:1234", false, "", false},
+		{"IPv6 loopback", "[::1]:1234", false, "", false},
+		{"IPv4-mapped loopback", "[::ffff:127.0.0.1]:1234", false, "", false},
+		{"direct TLS", "192.0.2.1:1234", true, "", false},
+		{"TLS proxy", "192.0.2.1:1234", false, "https", false},
+	}
+	for _, tt := range tests {
+		for _, path := range []string{"/login", "/signup"} {
+			t.Run(tt.name+" "+path, func(t *testing.T) {
+				target := path
+				if tt.https {
+					target = "https://example.org" + path // sets req.TLS
+				}
+				req := httptest.NewRequest(http.MethodGet, target, nil)
+				req.RemoteAddr = tt.remote
+				if tt.xfp != "" {
+					req.Header.Set("X-Forwarded-Proto", tt.xfp)
+				}
+				rec := httptest.NewRecorder()
+				e.mux.ServeHTTP(rec, req)
+				body := wantHTML(t, rec, http.StatusOK)
+				if got := strings.Contains(body, notice); got != tt.want {
+					t.Errorf("notice shown = %v, want %v", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 // TestLoginRateLimit checks the login page answers 429 with a message
 // after repeated wrong passwords, even for the right one.
 func TestLoginRateLimit(t *testing.T) {
