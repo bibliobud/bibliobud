@@ -354,15 +354,15 @@ The code is `internal/auth`.
   hash, and both failures give the same error. Changing the password ends
   every other session of that user.
 - **Signups:** the first account can always sign up. After that,
-  `BIBLIOBUD_SIGNUP` (`open` or `closed`, default `closed`) controls
+  `--signup` / `BIBLIOBUD_SIGNUP` (`open` or `closed`, default `closed`) controls
   signups. The "any users yet?" check and the insert run in one
   transaction; ours begin `IMMEDIATE`, so concurrent signups queue on the
   write lock and only one can be first. A PostgreSQL port needs a table
   lock there. There is no signup route in the API: the first account is
   made in the browser, and API clients are for existing users.
 - **Sessions:** a random 32-byte token, hex-encoded (64 characters). Only
-  its SHA-256 hash is stored. A session lasts 4 hours by default (the
-  `--session-lifetime` flag changes it) and slides: when it is used with
+  its SHA-256 hash is stored. A session lasts 4 hours by default
+  (`--session-lifetime` changes it) and slides: when it is used with
   less than half its lifetime left, it is extended to a full lifetime
   again (and the cookie re-sent). So an idle session ends after one
   lifetime, an active one stays signed in, and renewal costs at most one
@@ -624,25 +624,49 @@ GET    /export                       full JSON export
 
 ## Configuration
 
-| Variable                        | Default               |
-|---------------------------------|-----------------------|
-| `BIBLIOBUD_ADDR`                | `:8080`               |
-| `BIBLIOBUD_DB`                  | `./data/bibliobud.db` |
-| `BIBLIOBUD_SIGNUP`              | `closed`              |
-| `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                 |
+The code is `cmd/bibliobud/config.go`.
 
-The directory for `BIBLIOBUD_DB` is created if it's missing.
-`BIBLIOBUD_OPENLIBRARY_CONTACT` is a bare email address for Open
-Library's User-Agent (see "Open Library etiquette"). It is to be folded
-into T9a's config scheme.
+- **Every setting is both a flag and an environment variable.** The
+  variable's name is mechanical: `BIBLIOBUD_` plus the flag name in upper
+  case with `-` as `_` (`--session-lifetime` ↔
+  `BIBLIOBUD_SESSION_LIFETIME`). Flags suit `go run` and systemd units;
+  variables suit containers.
+- **Precedence:** flag, then variable, then default. An empty variable
+  counts as unset. Variable names match as `os.Getenv` matches them
+  (ignoring case on Windows; the first of duplicates wins).
+- **Validation** happens at startup, before the database is opened. Every
+  bad value is reported at once, each naming its source (`--signup` or
+  `BIBLIOBUD_SIGNUP`), and the process exits with status 2.
+- A `BIBLIOBUD_*` variable that names no setting (a likely typo) is
+  logged as a warning, not an error, so dropping a setting later doesn't
+  break existing deployments.
+- `--help` lists every setting with its variable and default.
+  `--version` prints the version, VCS revision and time, and Go version,
+  and exits. The version comes from `-ldflags "-X main.version=…"` when
+  set (release and Docker builds), otherwise from the module build info:
+  a tag or pseudo-version with `go build`/`go install`, `(devel)` with
+  `go run`. `--help` and `--version` have no variable. The version is
+  also logged at startup.
 
-| Flag                 | Default | Meaning                                    |
-|----------------------|---------|--------------------------------------------|
-| `--session-lifetime` | `4h`    | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
+| Flag                    | Variable                        | Default               | Meaning |
+|-------------------------|---------------------------------|-----------------------|---------|
+| `--addr`                | `BIBLIOBUD_ADDR`                | `:8080`               | Listen address, `host:port`; an empty host means every interface |
+| `--db`                  | `BIBLIOBUD_DB`                  | `./data/bibliobud.db` | SQLite file; its directory is created if missing |
+| `--signup`              | `BIBLIOBUD_SIGNUP`              | `closed`              | `open` or `closed` (see "Auth") |
+| `--session-lifetime`    | `BIBLIOBUD_SESSION_LIFETIME`    | `4h`                  | How long a login lasts without use (a Go duration such as `30m`, `4h` or `720h`; at least `1m`) |
+| `--openlibrary-contact` | `BIBLIOBUD_OPENLIBRARY_CONTACT` | unset                 | Bare email address for Open Library's User-Agent (see "Open Library etiquette") |
 
 Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
 dash, so `-name` works too.
+
+Room for later settings, none implemented yet:
+- **Docker (T9):** the image sets `ENV BIBLIOBUD_DB=/data/bibliobud.db`
+  (and `BIBLIOBUD_ADDR` if needed); no code change.
+- **OpenTelemetry (T10):** the SDK's standard `OTEL_*` variables
+  (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, …) are honoured as
+  they are, not mirrored as `BIBLIOBUD_*` settings, so existing collector
+  docs apply. Any BiblioBud-specific switch follows the scheme above.
 
 TLS is left to a reverse proxy.
 

@@ -29,71 +29,21 @@ const shutdownTimeout = 10 * time.Second
 // was any.
 const statsInterval = 15 * time.Minute
 
-type config struct {
-	Addr            string
-	DB              string
-	Signup          string
-	SessionLifetime time.Duration
-	// OpenLibraryContact is the email sent to Open Library in the
-	// User-Agent, or "" for none. TODO(T9a): fold into the config scheme.
-	OpenLibraryContact string
-}
-
-// loadConfig reads the environment and the command-line flags in args
-// (without the program name).
-func loadConfig(args []string) (config, error) {
-	c := config{
-		Addr:               envOr("BIBLIOBUD_ADDR", ":8080"),
-		DB:                 envOr("BIBLIOBUD_DB", "./data/bibliobud.db"),
-		Signup:             envOr("BIBLIOBUD_SIGNUP", "closed"),
-		OpenLibraryContact: strings.TrimSpace(os.Getenv("BIBLIOBUD_OPENLIBRARY_CONTACT")),
-	}
-	if c.Signup != "open" && c.Signup != "closed" {
-		return c, fmt.Errorf("BIBLIOBUD_SIGNUP must be \"open\" or \"closed\", got %q", c.Signup)
-	}
-	if err := books.ValidateContact(c.OpenLibraryContact); err != nil {
-		return c, fmt.Errorf("BIBLIOBUD_OPENLIBRARY_CONTACT: %w", err)
-	}
-
-	fs := flag.NewFlagSet("bibliobud", flag.ContinueOnError)
-	fs.DurationVar(&c.SessionLifetime, "session-lifetime", auth.DefaultSessionLifetime,
-		"how long a login lasts without use, such as 30m, 4h or 720h; each use in its second half extends it again")
-	// The flag package accepts -name and --name alike; document the
-	// Unix-style --name.
-	fs.Usage = func() {
-		out := fs.Output()
-		fmt.Fprintf(out, "Usage: bibliobud [flags]\n\nFlags:\n")
-		fs.VisitAll(func(f *flag.Flag) {
-			typ, usage := flag.UnquoteUsage(f)
-			fmt.Fprintf(out, "  --%s %s\n\t%s (default %s)\n", f.Name, typ, usage, f.DefValue)
-		})
-		fmt.Fprintf(out, "\nOther settings come from BIBLIOBUD_* environment variables; see docs/design.md.\n")
-	}
-	if err := fs.Parse(args); err != nil {
-		return c, err
-	}
-	if fs.NArg() > 0 {
-		return c, fmt.Errorf("unexpected arguments: %v", fs.Args())
-	}
-	if c.SessionLifetime < auth.MinSessionLifetime {
-		return c, fmt.Errorf("--session-lifetime must be at least %v, got %v", auth.MinSessionLifetime, c.SessionLifetime)
-	}
-	return c, nil
-}
-
-func envOr(key, def string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v
-	}
-	return def
-}
-
 func main() {
+	cfg, err := loadConfig(os.Args[1:], os.Environ())
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		writeUsage(os.Stdout)
+		return
+	case errors.Is(err, errVersion):
+		fmt.Println(versionString())
+		return
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "bibliobud: invalid configuration:\n%v\n", err)
+		os.Exit(2)
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(logger, os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return // -h: the flag package printed the usage
-		}
+	if err := run(logger, cfg); err != nil {
 		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -148,10 +98,10 @@ func newHandler(logger *slog.Logger, svc services) (http.Handler, error) {
 	return logRequests(logger, cop.Handler(mux)), nil
 }
 
-func run(logger *slog.Logger, args []string) error {
-	cfg, err := loadConfig(args)
-	if err != nil {
-		return err
+func run(logger *slog.Logger, cfg config) error {
+	logger.Info("starting", "version", versionString())
+	for _, name := range cfg.UnknownEnv {
+		logger.Warn("ignoring unknown environment variable; no setting has that name", "name", name)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
