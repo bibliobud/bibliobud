@@ -80,9 +80,9 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 }
 
 // newHandler builds the full HTTP handler: routes, CSRF protection, HSTS,
-// request logging, and the client resolved behind trusted proxies. The
-// API owns /api/v1/; the web UI owns everything else, including the HTML
-// 404 for unknown paths.
+// the CSP, panic recovery, request logging, and the client resolved
+// behind trusted proxies. The API owns /api/v1/; the web UI owns
+// everything else, including the HTML 404 for unknown paths.
 func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http.Handler, error) {
 	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	ui, err := web.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
@@ -104,7 +104,13 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies) (http
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return proxies.Middleware(logRequests(logger, hsts(cop.Handler(mux)))), nil
+	// Outermost first: resolve the client, log, recover panics (inside the
+	// logger, so it records the 500), then the security headers, CSRF and
+	// the routes.
+	var h http.Handler = cop.Handler(mux)
+	h = hsts(csp(h))
+	h = recoverPanics(logger, a.InternalError, ui.InternalError, h)
+	return proxies.Middleware(logRequests(logger, h)), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {

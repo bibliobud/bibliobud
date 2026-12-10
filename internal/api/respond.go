@@ -110,7 +110,7 @@ func (a *API) methodNotAllowed(allow string) http.HandlerFunc {
 // error itself is not shown to the client.
 func (a *API) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	a.log.Error("api handler failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	a.writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong on our side")
+	a.InternalError(w, r)
 }
 
 // unauthorized writes 401 unauthorized.
@@ -148,4 +148,10 @@ func (a *API) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 		return 0, false
 	}
 	return id, true
+}
+
+// InternalError writes the 500 internal_error response without logging;
+// for callers that have logged the cause, such as panic recovery.
+func (a *API) InternalError(w http.ResponseWriter, r *http.Request) {
+	a.writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong on our side")
 }
