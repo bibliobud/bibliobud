@@ -108,7 +108,7 @@ var (
 // ValidationError reports a bad value for one input field. Its message is
 // written for the person who typed the value.
 type ValidationError struct {
-	Field   string // "username", "email", "password" or "current_password"
+	Field   string // "username", "email", "password", "current_password" or "new_password"
 	Message string
 }
 

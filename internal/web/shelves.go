@@ -109,7 +109,7 @@ func (k *collectionKind) nameError(err error, name string) string {
 	var verr *library.ValidationError
 	switch {
 	case errors.As(err, &verr):
-		return libraryMessage(verr)
+		return fieldSentence(verr.Field, verr.Message)
 	case errors.Is(err, k.exists):
 		return "You already have a " + k.Singular + " called “" + strings.TrimSpace(name) + "”."
 	}

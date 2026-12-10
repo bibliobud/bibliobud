@@ -47,10 +47,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return nil, fmt.Errorf("db: database path %q must be a file path, not :memory: or a file: URI", path)
 	}
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return nil, fmt.Errorf("db: create directory: %w", err)
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return nil, fmt.Errorf("db: create directory: %w", err)
 	}
 
 	db, err := sql.Open("sqlite", dsn(path))

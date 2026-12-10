@@ -173,7 +173,7 @@ func (s *Service) validate(nb NewBook) (Book, error) {
 		return Book{}, &ValidationError{"publisher", fmt.Sprintf("must be at most %d characters", MaxPublisherLen)}
 	}
 	if maxYear := s.now().Year() + 1; b.PublishedYear < 0 || b.PublishedYear > maxYear {
-		return Book{}, &ValidationError{"published_year", fmt.Sprintf("must be a year from 1 to %d", maxYear)}
+		return Book{}, &ValidationError{"published_year", fmt.Sprintf("must be from 1 to %d", maxYear)}
 	}
 	if b.PageCount < 0 || b.PageCount > MaxPageCount {
 		return Book{}, &ValidationError{"page_count", fmt.Sprintf("must be from 1 to %d", MaxPageCount)}
