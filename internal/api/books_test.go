@@ -92,6 +92,21 @@ func TestCreateBook(t *testing.T) {
 		t.Errorf("created = %v", b)
 	}
 
+	// Exactly isbn, title and authors: 201 with a JSON body.
+	resp = request(t, srv, "POST", Prefix+"/books", srv.token,
+		`{"isbn": "9780140328721", "title": "Fantastic Mr. Fox", "authors": ["Roald Dahl"]}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("isbn/title/authors: status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	b = decodeJSON(t, resp)
+	if a, _ := b["authors"].([]any); b["isbn13"] != "9780140328721" || b["title"] != "Fantastic Mr. Fox" ||
+		len(a) != 1 || a[0] != "Roald Dahl" || b["id"] == nil || b["page_count"] != nil {
+		t.Errorf("isbn/title/authors: created = %v", b)
+	}
+
 	// Minimal: nulls for everything unknown.
 	resp = request(t, srv, "POST", Prefix+"/books", srv.token, `{"title": "Bare"}`)
 	b = decodeJSON(t, resp)
