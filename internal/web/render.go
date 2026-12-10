@@ -191,8 +191,7 @@ func (s *Web) execute(v view, name, block string) (*bytes.Buffer, error) {
 // not shown to the user.
 func (s *Web) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Error("web handler failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	s.renderError(w, r, http.StatusInternalServerError,
-		"Something went wrong on our side. Try again in a moment.")
+	s.InternalError(w, r)
 }
 
 // renderError writes the "error" page with status. If even that page

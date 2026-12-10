@@ -88,9 +88,9 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	return services{auth: authSvc, books: booksSvc, lib: lib, imp: imp}, nil
 }
 
-// newHandler builds the full HTTP handler: routes, CSRF protection,
-// request body deadlines, HSTS, request logging, and the client resolved
-// behind trusted proxies. The API owns /api/v1/; the web UI owns
+// newHandler builds the full HTTP handler: the routes, wrapped in the
+// middleware chain of wrap, and the client resolved behind trusted
+// proxies. The API owns /api/v1/; the web UI owns
 // everything else, including the HTML 404 for unknown paths.
 func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limits deadline.Policy) (http.Handler, error) {
 	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
@@ -113,7 +113,7 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limit
 		ui.DenyCrossOrigin(w, r)
 	}))
 
-	return proxies.Middleware(logRequests(logger, hsts(deadline.Middleware(limits, cop.Handler(mux))))), nil
+	return proxies.Middleware(wrap(logger, limits, a.InternalError, ui.InternalError, cop.Handler(mux))), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {
