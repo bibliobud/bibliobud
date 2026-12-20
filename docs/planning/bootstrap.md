@@ -2,6 +2,35 @@
 
 Status: **Active.** This is the plan of record for current work. Started 2026-12-08.
 
+## Current status (2026-12-20)
+
+- `main` is at `31de620` (#30). No open PRs, no tags.
+- All code work for phase 1 is merged, and the reviewer's last pass (`31de620`)
+  was clean. The reviewer is paused.
+- **Only the milestone 5 container smoke test is left.** It hasn't run because
+  the first dev machine had no Docker.
+- **Next, in order:**
+  1. Container smoke test (below).
+  2. Close phase 1:
+     - review `next.md` with the maintainer and answer its open questions;
+     - promote it to `phase-2-<theme>.md`;
+     - start a fresh `next.md`;
+     - set this file to Done.
+  3. Tag v1. This depends on the release questions in `next.md`.
+- How the sessions run, and how to resume on another computer:
+  [workflow.md](workflow.md).
+
+Container smoke test:
+
+```
+docker build -t bibliobud:smoke .
+docker run --rm -p 8080:8080 -v bibliobud-smoke:/data -e BIBLIOBUD_SIGNUP=open bibliobud:smoke
+```
+
+Then sign up, add a book by ISBN, import
+`internal/importer/goodreads/testdata/goodreads.csv`, and export from settings.
+Re-run the import: it should update entries and create no duplicates.
+
 ## Remaining work
 
 Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
@@ -11,7 +40,7 @@ Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
 | N3 | Request read deadlines, server timeouts | Merged (#26) |
 | T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations | Merged (#25, #28). "Add a user" not taken; queued in next.md |
 | Milestone 5 smoke | Build and run the container; sign up, add a book, import, export | Pending; needs Docker on the maintainer's machine (CI / docker builds the image) |
-| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Web half (H2, H3): merged (#29). Api half (H1, H4, H5, N4, N5): #30 |
+| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Merged (#29 web: H2, H3; #30 api: H1, H4, H5, N4, N5) |
 
 Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
 are in [`design.md`](../design.md).
