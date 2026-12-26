@@ -75,13 +75,17 @@ go test ./...                  # CI adds -race
 ```
 
 If you touched the Dockerfile or anything the container depends on,
-build the image and run the smoke test (needs `sh` and `curl`: Git Bash,
-WSL or any Linux/macOS shell):
+build the image and run the smoke test:
 
 ```sh
 docker build --build-arg VERSION=dev -t bibliobud:dev .
-sh scripts/container-smoke.sh bibliobud:dev
+SMOKE_IMAGE=bibliobud:dev go test -count=1 -v ./test/container
 ```
+
+In PowerShell, set the variable first: `$env:SMOKE_IMAGE = "bibliobud:dev"`.
+Without it, the test is skipped. The package comment in
+[`test/container`](test/container/container_test.go) lists the other
+settings.
 
 Then run the server and try what you changed in a browser.
 

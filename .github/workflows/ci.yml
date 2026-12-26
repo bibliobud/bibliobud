@@ -85,8 +85,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: build image
-        run: docker build --build-arg VERSION="ci-${GITHUB_SHA::12}" -t bibliobud:ci .
-
       - name: smoke test
-        run: sh scripts/container-smoke.sh bibliobud:ci
+        uses: ./.github/actions/container-smoke

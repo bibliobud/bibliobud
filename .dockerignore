@@ -6,7 +6,7 @@
 .vscode
 .idea
 docs
-scripts
+test
 data
 *.md
 

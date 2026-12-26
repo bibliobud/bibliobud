@@ -952,11 +952,7 @@ out of the build context. User docs are in `docs/self-hosting.md`.
   `EXPOSE 8080`. No `HEALTHCHECK`: there's no shell, curl or health
   endpoint.
 - No image is published yet; users build from a checkout.
-- `scripts/container-smoke.sh IMAGE` checks `--version`, the user and the
-  volume. It then runs the image on a new volume, signs up, adds a book,
-  imports the Goodreads fixture and exports, restarts the container and
-  checks that the data survived. With `SMOKE_URL` set, it runs only the
-  HTTP steps against a server that is already running.
+- `test/container` smoke-tests a built image (see [Testing](#testing)).
 
 ### Timeouts
 
@@ -1005,6 +1001,15 @@ use it, so no test reaches the real network. Import tests use synthetic
 exports in `internal/importer/*/testdata`, with the real header and
 invented rows; never commit a real export.
 
+`test/container` tests a built image from the outside, through the `docker`
+CLI and HTTP. It checks the image's user and volume, signs up, adds a book,
+imports the Goodreads fixture twice (the second time must change nothing),
+then stops the container and starts a new one on the same volume. The
+session and password must still work and the export must be identical. It
+also checks that the process runs as non-root, stops with status 0 and logs
+no errors, panics or 5xx answers. `go test ./...` skips it unless `SMOKE_IMAGE` names
+an image; the package comment lists its other settings.
+
 CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry
 and push to `main`, inside a digest-pinned `golang` Alpine image; actions are
@@ -1012,7 +1017,11 @@ pinned by SHA. It also checks that the image matches go.mod's toolchain
 and the Dockerfile's build stage. `CI / test` is a required check on
 `main`. `CI / docker` builds the image and runs the container smoke test
 on the runner's Docker; it isn't required unless the maintainer makes it
-so.
+so. `smoke-live.yml` runs the same test weekly and on demand, plus a lookup
+on the real Open Library; it is separate so that an outage there can't
+block a merge. Both use `.github/actions/container-smoke`, which puts a
+report (commit, image ID, Docker version, each step) on the run page and
+keeps it with the container logs for 90 days as an artifact.
 
 ## Milestones
 
