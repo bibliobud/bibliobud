@@ -53,10 +53,10 @@ type bookData struct {
 	TagError     string
 }
 
-// LastCopy is the newest copy, which the "copy-added" block shows. Call it
-// only when there is one.
-func (d bookData) LastCopy() copyView {
-	return d.CopyViews[len(d.CopyViews)-1]
+// LastCopy is the newest copy, which the "copy-added" block shows, or none
+// if it was deleted again meanwhile.
+func (d bookData) LastCopy() []copyView {
+	return d.CopyViews[max(0, len(d.CopyViews)-1):]
 }
 
 // loadBook builds the book page data for the signed-in user. It writes

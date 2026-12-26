@@ -12,26 +12,32 @@
   // What we know about each request in flight, keyed by its XMLHttpRequest.
   var requests = new WeakMap();
 
-  // The form's current values as one string, to see whether they changed.
+  // The latest request and the last pressed button of each form.
+  var latest = new WeakMap();
+  var pressed = new WeakMap();
+
+  // What the form would send now, as one string, to see whether it changed.
+  // The pressed button counts: the status buttons differ only in that.
   function values(form) {
-    return new URLSearchParams(new FormData(form)).toString();
+    var button = pressed.get(form);
+    if (button && button.form !== form) {
+      button = null; // removed from the page since; FormData would throw
+    }
+    return new URLSearchParams(new FormData(form, button)).toString();
   }
 
-  // Where the message for a request goes. A swap replaces the form, so this
-  // looks everything up again by id.
-  function statusFor(req) {
-    var form = document.getElementById(req.form.id) || req.form;
-    var target = document.getElementById(req.targetID);
-    var places = [form, target, req.section];
-    for (var i = 0; i < places.length; i++) {
-      var found = places[i] && places[i].querySelector(".form-status");
-      if (found) {
-        return found;
-      }
+  // Where the message goes: the form's own .form-status, or else the element
+  // that data-status names by id, or else a new one at the end of the form.
+  // A swap may have replaced the form, so it is looked up again by id.
+  function statusFor(form) {
+    var current = document.getElementById(form.id);
+    var status = (current && current.querySelector(".form-status")) ||
+      document.getElementById(form.dataset.status);
+    if (!status) {
+      status = document.createElement("p");
+      status.className = "form-status";
+      (current || form).appendChild(status);
     }
-    var status = document.createElement("p");
-    status.className = "form-status";
-    form.appendChild(status);
     return status;
   }
 
@@ -44,6 +50,15 @@
     }
     document.getElementById("announce-done").textContent = kind === "problem" ? "" : status.textContent;
     document.getElementById("announce-problem").textContent = kind === "problem" ? status.textContent : "";
+  }
+
+  // One "Saved" is enough for a group of shelf buttons. Problems stay.
+  function clearDone(group) {
+    if (group) {
+      group.querySelectorAll(".form-status.is-done").forEach(function (status) {
+        show(status, "", "");
+      });
+    }
   }
 
   function loginLink() {
@@ -66,66 +81,86 @@
     } else if (code >= 500) {
       show(status, "problem", "Something went wrong on the server. Nothing you typed is lost; try again.");
     } else {
-      show(status, "problem", "That didn't work. Reload the page and try again.");
+      show(status, "problem", "That didn't work. Copy anything you typed, then reload the page and try again.");
     }
   }
 
+  // Capturing (true), to note the button before HTMX acts on the event.
+  document.addEventListener("submit", function (event) {
+    pressed.set(event.target, event.submitter);
+  }, true);
+
   document.body.addEventListener("htmx:beforeRequest", function (event) {
-    var form = event.detail.elt;
-    var req = {
-      form: form,
-      targetID: event.detail.target.id,
-      section: form.closest("section"),
-      sent: values(form),
-      changed: false
-    };
-    show(statusFor(req), "", "");
-    req.timer = setTimeout(function () {
-      show(statusFor(req), "", "Saving…");
-    }, SLOW_MS);
-    requests.set(event.detail.xhr, req);
-  });
-
-  // Keep the form as it is if someone went on typing while it was saving.
-  // Parts outside the form (hx-select-oob) are still updated.
-  document.body.addEventListener("htmx:beforeSwap", function (event) {
-    var req = requests.get(event.detail.xhr);
-    if (req && event.detail.shouldSwap && values(req.form) !== req.sent) {
-      req.changed = true;
-      event.detail.swapOverride = "none";
-    }
-  });
-
-  // Fires after every request, once any swap is done, however it ended.
-  document.body.addEventListener("htmx:afterRequest", function (event) {
     var xhr = event.detail.xhr;
-    var req = requests.get(xhr);
+    var form = event.detail.elt;
+    var target = event.detail.target;
+    var req = { form: form, targetID: target.id, sent: values(form), changed: false };
+    requests.set(xhr, req);
+    latest.set(form, req);
+    clearDone(form.closest("fieldset"));
+    show(statusFor(form), "", "");
+    var timer = setTimeout(function () {
+      show(statusFor(form), "", "Saving…");
+    }, SLOW_MS);
+
+    // These listen on the request and its target rather than for events on
+    // the body: another answer can remove the form while this one is on its
+    // way, and events from removed elements don't reach the body.
+    target.addEventListener("htmx:beforeSwap", beforeSwap);
+    // Fires after every request, once any swap is done, however it ended.
+    xhr.addEventListener("loadend", function () {
+      clearTimeout(timer);
+      showResult(req, xhr);
+    });
+  });
+
+  function beforeSwap(event) {
+    var req = requests.get(event.detail.xhr);
     if (!req) {
       return;
     }
-    clearTimeout(req.timer);
+    // If another answer has replaced the target, swap what is there now.
+    event.detail.target = document.getElementById(req.targetID) || event.detail.target;
+    // Keep the form as it is if someone went on typing, or pressed another
+    // button, while it was saving. HTMX sends a second press when the first
+    // is done, but only if the form is still there. Parts outside the form
+    // (hx-select-oob) are still updated.
+    if (event.detail.shouldSwap && values(req.form) !== req.sent) {
+      req.changed = true;
+      event.detail.swapOverride = "none";
+    }
+  }
+
+  function showResult(req, xhr) {
+    if (xhr.getResponseHeader("HX-Redirect")) {
+      return; // the browser is on its way to another page
+    }
+    if (latest.get(req.form) !== req) {
+      return; // the form was sent again; that request will say how it went
+    }
+    var status = statusFor(req.form);
     if (xhr.status >= 200 && xhr.status < 300) {
-      if (xhr.getResponseHeader("HX-Redirect")) {
-        return; // the browser is on its way to another page
-      }
       var saved = req.form.dataset.saved || "Saved";
       if (req.changed) {
-        show(statusFor(req), "problem", saved + ", but not what you typed since. Save again.");
+        show(status, "problem", saved + ", but not what you typed since. Save again.");
       } else {
-        show(statusFor(req), "done", saved);
+        clearDone(status.closest("fieldset"));
+        show(status, "done", saved);
       }
     } else if (xhr.status === 422 && req.changed) {
       // The error came with the form that wasn't swapped in.
-      show(statusFor(req), "problem", "Not saved: a value wasn't valid. Check them and save again.");
+      show(status, "problem", "Not saved: a value wasn't valid. Check them and save again.");
     } else {
-      showProblem(statusFor(req), xhr.status);
+      showProblem(status, xhr.status);
     }
     // The pressed button was removed with its target (a deleted copy): move
-    // the focus to the section's heading, not to the top of the page.
-    if (req.targetID && !document.getElementById(req.targetID) && req.section) {
-      req.section.querySelector("h2").focus();
+    // the focus to the section's heading, not to the top of the page. Leave
+    // it alone if the user has gone on to another field.
+    var removed = req.targetID && !document.getElementById(req.targetID);
+    if (removed && document.activeElement === document.body) {
+      status.closest("section").querySelector("h2").focus();
     }
-  });
+  }
 
   // "Saved" stops being true once the form is edited again.
   document.body.addEventListener("input", function (event) {

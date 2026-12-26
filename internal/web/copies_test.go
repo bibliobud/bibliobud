@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -68,4 +69,16 @@ func TestCopiesPages(t *testing.T) {
 		t.Fatalf("after delete: %+v, %v", d, err)
 	}
 	wantHTML(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), http.StatusNotFound)
+}
+
+// TestCopyAddedThenDeleted covers a copy that is deleted elsewhere before the
+// answer to adding it is rendered: there is no newest copy to show.
+func TestCopyAddedThenDeleted(t *testing.T) {
+	var buf strings.Builder
+	data := sampleBook()
+	data.CopyViews = nil
+	if err := newTestWeb(t).pages["book"].ExecuteTemplate(&buf, "copy-added", view{Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	wantContains(t, buf.String(), `<ul hx-swap-oob="beforeend:#copy-list"></ul>`)
 }

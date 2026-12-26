@@ -360,6 +360,11 @@ input[aria-invalid="true"] {
   color: inherit;
 }
 
+/* Each shelf and tag button has its own; show them after the last button. */
+.status-buttons .form-status {
+  order: 1;
+}
+
 /* Buttons with a .form-status beside them. */
 .form-actions {
   display: flex;

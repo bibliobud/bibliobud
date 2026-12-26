@@ -63,7 +63,8 @@
   focus back on it after the swap.
 
   static/feedback.js writes "Saved" or what went wrong into the form's
-  .form-status. data-saved on a form replaces the word "Saved".
+  .form-status, or into the element that data-status names. data-saved on a
+  form replaces the word "Saved".
 */}}
 
 {{/* The status, rating, dates and notes. */}}
@@ -131,22 +132,23 @@
 
 {{/*
   One group of toggles. Its data is a toggleSet (internal/web/shelves.go).
-  A toggle swaps all the toggles. Adding a new one swaps its own form, plus the
-  toggles through hx-select-oob ("out of band": outside the form's target).
+  Adding a new one swaps its own form, plus all the toggles through
+  hx-select-oob ("out of band": outside the form's target).
 */}}
 {{define "collection-toggles"}}
 <div class="collection-toggles">
   <fieldset id="{{.Path}}-toggles" class="status-buttons">
     <legend>{{.Legend}}</legend>
     {{- range .Toggles}}
-    <form method="post" action="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}"
-          hx-post="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}" hx-target="#{{$.Path}}-toggles" hx-select="#{{$.Path}}-toggles" hx-swap="outerHTML">
+    {{- $form := printf "%s-toggle-%d-form" $.Singular .ID}}
+    <form id="{{$form}}" method="post" action="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}"
+          hx-post="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}" hx-target="#{{$form}}" hx-select="#{{$form}}" hx-swap="outerHTML">
       <button id="{{$.Singular}}-toggle-{{.ID}}" type="submit" name="on" value="{{if .On}}0{{else}}1{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Name}}</button>
+      <p class="form-status"></p>
     </form>
     {{- else}}
     <p class="field-hint">None yet.</p>
     {{- end}}
-    <p class="form-status"></p>
   </fieldset>
   <form id="{{.Path}}-add" method="post" action="/books/{{.BookID}}/{{.Path}}" class="inline-form"
         hx-post="/books/{{.BookID}}/{{.Path}}" hx-target="#{{.Path}}-add" hx-select="#{{.Path}}-add" hx-swap="outerHTML"
@@ -168,7 +170,7 @@
   <div id="copies-summary">
     {{/* Deleting a copy removes its button, so the focus goes to this heading. */}}
     <h2 tabindex="-1">Copies you own{{with $d.Entry.Copies}} <span class="badge owned">{{len .}}</span>{{end}}</h2>
-    <p class="form-status"></p>
+    <p id="copies-status" class="form-status"></p>
     {{- if not $d.CopyViews}}
     <p>You haven't recorded a copy. A book is “owned” when you have at least one.</p>
     {{- end}}
@@ -198,7 +200,7 @@
   to put at the end of the list, so the other copies' forms are left alone.
 */}}
 {{define "copy-added"}}
-<ul hx-swap-oob="beforeend:#copy-list">{{template "copy" .Data.LastCopy}}</ul>
+<ul hx-swap-oob="beforeend:#copy-list">{{range .Data.LastCopy}}{{template "copy" .}}{{end}}</ul>
 {{template "copies" .}}
 {{- end}}
 
@@ -216,7 +218,9 @@
   </form>
   <form id="{{.Prefix}}-delete" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
         hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
-        hx-select-oob="#copies-summary" hx-confirm="Delete this copy?" data-saved="Copy deleted"></form>
+        hx-select-oob="#copies-summary" hx-confirm="Delete this copy?" data-saved="Copy deleted" data-status="copies-status">
+    <p class="form-status"></p>
+  </form>
 </li>
 {{- end}}
 
