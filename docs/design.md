@@ -307,18 +307,17 @@ Every request goes through `openLibrary.get`:
   limiter doesn't apply to them. Open Library limits only cover URLs by
   ISBN, OCLC or LCCN (100 per IP per 5 min). We only link by cover ID
   (`/b/id/…`), which isn't limited.
-- **Metrics.**
-  - Counted in memory:
-    - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
-      `search`, and the outcome is `ok`, `not_found`, `unavailable`,
-      `rate_limited` or `cached_not_found`;
-    - upstream latency, as a count, total, max and buckets from 100 ms to 5 s;
-    - time spent waiting in the limiter.
-  - They stay in memory (`Service.OpenLibraryStats`) and aren't served:
-    there's no admin role. No `expvar` until T10 adds an exporter.
-  - The server logs a summary every 15 min when there was traffic, and at
-    shutdown.
-  - OpenTelemetry tracing and metrics: T10 `otel`.
+- **Metrics** are counted in memory and only logged: there's no admin role
+  to serve them to. The server logs a summary every 15 min when there was
+  traffic, and at shutdown. It has totals since start:
+  - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
+    `search`, and the outcome is `ok`, `not_found`, `unavailable`,
+    `rate_limited` or `cached_not_found`;
+  - average and maximum upstream latency by endpoint;
+  - the longest wait in the limiter.
+
+  There are no histograms: OpenTelemetry has its own, if it is added
+  ([#53](https://github.com/bibliobud/bibliobud/issues/53)).
 
 ## Library
 
@@ -862,7 +861,8 @@ The code is `cmd/bibliobud/config.go`.
 
 Flags are written Unix-style, `--name value` or `--name=value`, in docs,
 help output and messages. Go's `flag` package also accepts a single
-dash, so `-name` works too.
+dash, so `-name` works too, and its own errors (an unknown flag, a value
+that doesn't parse) name the flag that way.
 
 The container image sets `BIBLIOBUD_DB=/data/bibliobud.db` and
 `BIBLIOBUD_ADDR=:8080` (see "Container image").

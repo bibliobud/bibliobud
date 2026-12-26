@@ -104,14 +104,10 @@ const (
 // acquired_on), in and out.
 const dateLayout = "2006-01-02"
 
-// Book is a shared book, as the books package defines it. The library
-// only reads books rows.
-type Book = books.Book
-
 // Entry is one book in a user's library. Rating is 0 and the dates are ""
 // when unset; dates are YYYY-MM-DD.
 type Entry struct {
-	Book       Book
+	Book       books.Book
 	Status     Status
 	Rating     int
 	StartedOn  string

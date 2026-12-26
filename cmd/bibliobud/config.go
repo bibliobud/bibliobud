@@ -27,13 +27,6 @@ var cliOnly = map[string]bool{"version": true}
 // does on Windows.
 var ignoreEnvCase = runtime.GOOS == "windows"
 
-// dashes rewrites the flag package's "-name" in parse errors as "--name".
-var dashes = strings.NewReplacer(
-	"defined: -", "defined: --",
-	"for flag -", "for flag --",
-	"argument: -", "argument: --",
-)
-
 // errVersion is returned by loadConfig for --version.
 var errVersion = errors.New("version requested")
 
@@ -107,9 +100,7 @@ func loadConfig(args, environ []string) (config, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return c, err
 		}
-		// The flag package writes "-name"; our messages say "--name".
-		msg := dashes.Replace(err.Error())
-		return c, fmt.Errorf("%s (run 'bibliobud --help' for the settings)", msg)
+		return c, fmt.Errorf("%w (run 'bibliobud --help' for the settings)", err)
 	}
 	if fs.NArg() > 0 {
 		return c, fmt.Errorf("unexpected arguments: %q (run 'bibliobud --help' for the settings)", fs.Args())

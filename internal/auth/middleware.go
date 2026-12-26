@@ -95,7 +95,7 @@ func SetCookie(w http.ResponseWriter, r *http.Request, token string, expires tim
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
 		HttpOnly: true,
-		Secure:   IsHTTPS(r),
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -108,16 +108,16 @@ func ClearCookie(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   IsHTTPS(r),
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// IsHTTPS reports whether the client reached us over HTTPS: directly, or
+// isHTTPS reports whether the client reached us over HTTPS: directly, or
 // through a trusted proxy that set "X-Forwarded-Proto: https" (see
 // realip.Proxies.Resolve). A proxy that passes the client's header through
 // lets the client forge "https"; that only marks its own cookie Secure.
 // Don't use this for anything that affects other users.
-func IsHTTPS(r *http.Request) bool {
+func isHTTPS(r *http.Request) bool {
 	return realip.From(r).HTTPS
 }

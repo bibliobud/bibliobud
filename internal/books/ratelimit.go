@@ -29,6 +29,15 @@ const (
 	maxBackoff     = 10 * time.Minute
 )
 
+// intervalFor is Open Library's published limit for a client with or
+// without a contact email.
+func intervalFor(contact string) time.Duration {
+	if contact != "" {
+		return identifiedInterval
+	}
+	return anonymousInterval
+}
+
 // errRateLimited means a request was not sent: its turn was too far off,
 // or Open Library asked us to back off. It is an ErrUnavailable.
 var errRateLimited = fmt.Errorf("%w: rate limited", ErrUnavailable)

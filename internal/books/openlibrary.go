@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -19,6 +20,27 @@ import (
 // to say who they are. It names the project, never the person running it,
 // unless they opt in with Options.Contact.
 const UserAgent = "BiblioBud (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)"
+
+// ValidateContact checks a contact email for the Open Library User-Agent:
+// empty, or a bare address such as admin@example.org.
+func ValidateContact(addr string) error {
+	if addr == "" {
+		return nil
+	}
+	a, err := mail.ParseAddress(addr)
+	if err != nil || a.Name != "" || a.Address != addr || strings.ContainsAny(addr, "()\\\"; \t\r\n") {
+		return fmt.Errorf("%q is not a bare email address such as admin@example.org", addr)
+	}
+	return nil
+}
+
+// userAgentFor is UserAgent with the contact email, if there is one.
+func userAgentFor(contact string) string {
+	if contact == "" {
+		return UserAgent
+	}
+	return strings.TrimSuffix(UserAgent, ")") + "; contact: " + contact + ")"
+}
 
 // maxResponse bounds an Open Library response body.
 const maxResponse = 1 << 20
@@ -34,12 +56,44 @@ type Result struct {
 	CoverURL      string
 }
 
+// openLibrary is one Service's Open Library client, with its rate limiter,
+// negative cache and metrics. Open Library limits the whole process (by IP
+// and User-Agent), so a process builds one Service and shares it between
+// the web UI and the API.
 type openLibrary struct {
 	base      string
 	client    *http.Client
 	userAgent string
-	now       func() time.Time // the book-data clock (years); state.now times requests
-	state     *olState
+	now       func() time.Time
+	limiter   *limiter
+	misses    *negCache // ISBNs Open Library doesn't know
+	metrics   *metrics
+}
+
+// newOpenLibrary returns a client for opts, filling in the defaults. The
+// clock and sleep are time.Now and sleepCtx except in tests.
+func newOpenLibrary(opts Options, now func() time.Time, sleep func(context.Context, time.Duration) error) *openLibrary {
+	base := opts.OpenLibraryURL
+	if base == "" {
+		base = "https://openlibrary.org"
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: DefaultTimeout}
+	}
+	interval := opts.RequestInterval
+	if interval <= 0 {
+		interval = intervalFor(opts.Contact)
+	}
+	return &openLibrary{
+		base:      strings.TrimSuffix(base, "/"),
+		client:    client,
+		userAgent: userAgentFor(opts.Contact),
+		now:       now,
+		limiter:   newLimiter(interval, now, sleep),
+		misses:    newNegCache(negCacheTTL, negCacheMax, now),
+		metrics:   newMetrics(),
+	}
 }
 
 // get fetches path (with its query) from Open Library and decodes the
@@ -50,16 +104,15 @@ type openLibrary struct {
 // Transport failures, timeouts, rate limiting and error statuses other
 // than 404 are ErrUnavailable; 404 is ErrNotFound.
 func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) error {
-	st := o.state
-	waited, err := st.limiter.acquire(ctx)
+	waited, err := o.limiter.acquire(ctx)
 	if err == nil || waited > 0 {
-		st.metrics.observeWait(waited)
+		o.metrics.observeWait(waited)
 	}
 	if err != nil {
 		return err
 	}
-	start := st.now()
-	defer func() { st.metrics.observeLatency(endpoint, st.now().Sub(start)) }()
+	start := o.now()
+	defer func() { o.metrics.observeLatency(endpoint, o.now().Sub(start)) }()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+path, nil)
 	if err != nil {
@@ -81,19 +134,19 @@ func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) err
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode == http.StatusTooManyRequests:
-		d, ok := retryAfter(resp.Header.Get("Retry-After"), st.now())
+		d, ok := retryAfter(resp.Header.Get("Retry-After"), o.now())
 		if !ok || d <= 0 {
 			// A 429 always pauses us: "0" or a past date would otherwise
 			// mean retrying at full rate while throttled.
 			d = defaultBackoff
 		}
-		st.limiter.backoff(d)
+		o.limiter.backoff(d)
 		return fmt.Errorf("%w: %s answered %s; backing off %s", errRateLimited, req.URL.Path, resp.Status, min(d, maxBackoff))
 	case resp.StatusCode != http.StatusOK:
 		// A 503 may say when to come back; nothing else is retried sooner
 		// than the limiter allows anyway.
-		if d, ok := retryAfter(resp.Header.Get("Retry-After"), st.now()); ok && resp.StatusCode == http.StatusServiceUnavailable {
-			st.limiter.backoff(d)
+		if d, ok := retryAfter(resp.Header.Get("Retry-After"), o.now()); ok && resp.StatusCode == http.StatusServiceUnavailable {
+			o.limiter.backoff(d)
 		}
 		return fmt.Errorf("%w: %s answered %s", ErrUnavailable, req.URL.Path, resp.Status)
 	}
@@ -131,14 +184,14 @@ type olEdition struct {
 // know within the last negCacheTTL is answered ErrNotFound without asking
 // again.
 func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, error) {
-	if o.state.misses.has(isbn13) {
-		o.state.metrics.count(endpointBooks, outcomeCachedNotFound)
+	if o.misses.has(isbn13) {
+		o.metrics.count(endpointBooks, outcomeCachedNotFound)
 		return NewBook{}, ErrNotFound
 	}
 	nb, err := o.fetchEdition(ctx, isbn13)
-	o.state.metrics.count(endpointBooks, outcome(err))
+	o.metrics.count(endpointBooks, outcome(err))
 	if errors.Is(err, ErrNotFound) {
-		o.state.misses.add(isbn13)
+		o.misses.add(isbn13)
 	}
 	return nb, err
 }
@@ -207,7 +260,7 @@ const searchFields = "key,title,author_name,first_publish_year," +
 	"editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
 
 func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Result, err error) {
-	defer func() { o.state.metrics.count(endpointSearch, outcome(err)) }()
+	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
 	v := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}, "fields": {searchFields}}
 	var resp olSearch
 	if err := o.get(ctx, endpointSearch, "/search.json?"+v.Encode(), &resp); err != nil {

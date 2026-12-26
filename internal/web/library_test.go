@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -14,7 +15,7 @@ func sampleLibrary() libraryData {
 	return libraryData{
 		Tabs: []statusTab{{Label: "All", Href: "/library", Current: true}},
 		Items: []library.Entry{{
-			Book:   library.Book{ID: 1, Title: "Dune", Authors: []string{"Frank Herbert"}, CoverURL: "https://covers.example/1.jpg"},
+			Book:   books.Book{ID: 1, Title: "Dune", Authors: []string{"Frank Herbert"}, CoverURL: "https://covers.example/1.jpg"},
 			Status: library.StatusRead, Rating: 4, CopyCount: 1,
 		}},
 		Filter:  libraryFilter{Status: "read", Shelf: 2, Tag: 3},
