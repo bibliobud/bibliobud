@@ -78,7 +78,7 @@ func TestBookShelfTagToggles(t *testing.T) {
 	}
 
 	// Adding by name anchors the book and creates the tag.
-	wantRedirect(t, post(t, e.mux, path+"/tags", name("classic"), e.cookie()), path)
+	wantRedirect(t, post(t, e.mux, path+"/tags", name("classic"), e.cookie()), path+"?notice=saved")
 	body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 	wantContains(t, body, `id="shelves-tags"`,
 		fmt.Sprintf(`action="%s/shelves/%d"`, path, sh.ID),
@@ -87,7 +87,7 @@ func TestBookShelfTagToggles(t *testing.T) {
 
 	// Toggle on, plain and HTMX; posting the same state twice keeps it.
 	toggle := fmt.Sprintf("%s/shelves/%d", path, sh.ID)
-	wantRedirect(t, post(t, e.mux, toggle, url.Values{"on": {"1"}}, e.cookie()), path)
+	wantRedirect(t, post(t, e.mux, toggle, url.Values{"on": {"1"}}, e.cookie()), path+"?notice=saved")
 	body = wantHTML(t, post(t, e.mux, toggle, url.Values{"on": {"1"}}, e.hx()), http.StatusOK)
 	wantContains(t, body, `<section id="shelves-tags"`, `name="on" value="0" aria-pressed="true">SF</button>`)
 	wantNotContains(t, body, `id="entry"`, "<html")

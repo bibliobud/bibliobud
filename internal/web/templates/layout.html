@@ -19,6 +19,7 @@
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <script src="{{asset "htmx.min.js"}}" defer></script>
+<script src="{{asset "feedback.js"}}" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -46,6 +47,9 @@
 <main id="main" class="wrap" tabindex="-1">
 {{template "content" .}}
 </main>
+{{/* feedback.js repeats its messages here for screen readers, which only
+     announce changes to elements that were there before. */}}
+<div class="visually-hidden"><p id="announce-done" role="status"></p><p id="announce-problem" role="alert"></p></div>
 <footer class="site-footer">
   <div class="wrap">BiblioBud · your books, on your server</div>
 </footer>

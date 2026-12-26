@@ -413,8 +413,16 @@ The code is `internal/auth`.
   still work. API clients send it as `Authorization: Bearer <token>`. One
   middleware accepts either (the bearer header wins if present) and puts
   the user in the request context; it never rejects. The API answers
-  `401 unauthorized` itself, and web pages redirect to `/login?next=…`
-  (HTMX requests get `HX-Redirect` instead).
+  `401 unauthorized` itself, and web pages redirect to `/login?next=…`.
+- **A session that ends while a form is open.** An HTMX edit gets a `401`
+  and the page stays as it is, so nothing typed is lost; `feedback.js` says
+  to log in from another tab. A plain form redirects to
+  `/login?next=<the form's page>&expired=1`, where the login page explains.
+  Its text is lost: keeping it would mean storing submitted forms on the
+  server. The return page comes from the posted path (`formPage`), not from
+  `Referer`, because after a rejected form the browser's address is the
+  posted path, which can't be opened. Login only ever returns to a path on
+  this site (`safeNext`).
 - **The client** (address and scheme) is resolved once per request by
   `internal/realip`, honouring forwarded headers only from trusted
   proxies (see "Reverse proxies"). The cookie's `Secure` flag, the
@@ -479,7 +487,8 @@ Book pages:
 - `/books/new` (form) and `POST /books` add a book by hand.
 - `/books/{id}` is the book detail page: the book's facts, and the
   library controls (see the library pages below). After the add-book
-  form, `?notice=added` or `?notice=exists` shows a banner.
+  form, `?notice=added` or `?notice=exists` shows a banner; so does
+  `?notice=saved` after an edit without HTMX.
 - `/search?q=` searches local books, with a "Search Open Library" button
   (`&source=openlibrary`). Each Open Library result links to
   `/scan?isbn=…`.
@@ -529,10 +538,27 @@ form when the user has any.
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
 use the `POST /books/{id}/library` form to add it. A plain form POST
 redirects back to the book page (303). An HTMX POST gets the changed
-section (`entry`, `shelves-tags` or `copies`) to swap in, or 422
-with the section showing its errors; the `htmx-config` meta tag tells
-HTMX to swap 422 responses. An unknown or non-canonical id is the 404
-page.
+section (`entry`, `shelves-tags` or `copies`), or 422 with the section
+showing its errors; the `htmx-config` meta tag tells HTMX to swap 422
+responses. An unknown or non-canonical id is the 404 page.
+
+**What an edit replaces.** Each form on the book page takes only its own
+part out of that section (`hx-target` and `hx-select` name the same id), so
+unsaved edits in the other forms stay. Counts and toggles that hold no typed
+text are updated with `hx-select-oob`. Adding a copy also sends the new copy
+by itself, for the end of the list. Buttons have ids, so HTMX puts the focus
+back on the one that was pressed.
+
+**Saying how an edit ended.** `static/feedback.js`, on every page, listens
+for HTMX's events and writes the result beside the button (the form's `.form-status`): "Saved"
+until the form is edited again, "Saving…" when it takes over half a second,
+or what went wrong (server error, no connection, signed out, gone). A form
+without that element gets one, so no HTMX action can fail silently. The
+layout has two hidden live regions that repeat the message for screen
+readers. If someone types or presses another button of the form while it is
+saving, the form isn't replaced: HTMX then still sends the second press, and
+later text stays, with a message that it isn't saved. A failed request never
+changes the form.
 
 Templates live in `internal/web/templates`: `layout.html` (the document
 shell, plus shared blocks), optional `partials/*.html`, and one file per
@@ -573,7 +599,7 @@ connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
 ```
 
 - There is no inline script, `style=` attribute or `hx-on` anywhere. The
-  only scripts are `/static/htmx.min.js` and `/static/scan.js`.
+  only scripts are `htmx.min.js`, `feedback.js` and `scan.js` in `/static/`.
 - Covers need the archive.org hosts: `covers.openlibrary.org` redirects
   to `archive.org` and then to an `iaNNN.us.archive.org` host, and CSP
   checks every hop.
@@ -582,7 +608,7 @@ connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
 - `frame-ancestors 'none'` blocks framing (clickjacking).
 - The `htmx-config` meta tag sets three keys so htmx fits the policy:
   - `includeIndicatorStyles: false`: htmx would inject a `<style>` element
-    for `.htmx-indicator`; `app.css` styles it instead.
+    for `.htmx-indicator`, which we don't use.
   - `allowEval: false`: htmx would use `Function()` for `hx-on` and
     trigger filters, which we don't use.
   - `allowScriptTags: false`: swapped-in HTML never runs scripts.

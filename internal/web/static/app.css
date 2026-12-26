@@ -332,15 +332,45 @@ input[aria-invalid="true"] {
   border-radius: var(--radius);
 }
 
-/* HTMX shows elements with this class while a request is in flight. */
-.htmx-indicator {
-  opacity: 0;
-  transition: opacity 150ms ease-in;
+/* How the last save went; feedback.js fills it in. */
+.form-status {
+  margin: 0;
+  align-self: center;
+  color: var(--muted);
+  font-weight: 600;
 }
 
-.htmx-request .htmx-indicator,
-.htmx-request.htmx-indicator {
-  opacity: 1;
+.form-status:empty {
+  display: none;
+}
+
+.form-status.is-done {
+  color: var(--accent);
+}
+
+.form-status.is-done::before {
+  content: "✓ ";
+}
+
+.form-status.is-problem {
+  color: var(--danger);
+}
+
+.form-status.is-problem a {
+  color: inherit;
+}
+
+/* Each shelf and tag button has its own; show them after the last button. */
+.status-buttons .form-status {
+  order: 1;
+}
+
+/* Buttons with a .form-status beside them. */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
 }
 
 /* Pages */
@@ -731,10 +761,17 @@ textarea[aria-invalid="true"] {
   border-bottom: 1px solid var(--border);
 }
 
-.copy-actions {
-  display: flex;
-  gap: var(--space-2);
+.copy-fields + .form-actions {
   margin-top: var(--space-3);
+}
+
+/* Focused by feedback.js after a copy is deleted, not by the user. */
+#copies-summary h2:focus {
+  outline: none;
+}
+
+#copies-summary .form-status {
+  margin-bottom: var(--space-3);
 }
 
 .add-copy summary {
@@ -762,6 +799,11 @@ textarea[aria-invalid="true"] {
 .inline-form input {
   flex: 1 1 12rem;
   width: auto;
+}
+
+.inline-form .field-error {
+  flex-basis: 100%;
+  margin-top: 0;
 }
 
 .collection-toggles + .collection-toggles {

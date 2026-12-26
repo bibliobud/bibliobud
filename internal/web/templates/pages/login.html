@@ -5,6 +5,9 @@
 <section class="auth-page">
   <h1>Log in</h1>
   {{template "plain-http" .Data.PlainHTTP}}
+  {{- if .Data.Expired}}
+  <p class="notice" role="status">You've been signed out, so your last change wasn't saved. Log in to go back to where you were.</p>
+  {{- end}}
   {{with .Data.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
   <form class="stack" method="post" action="/login">
     <input type="hidden" name="next" value="{{.Data.Next}}">
