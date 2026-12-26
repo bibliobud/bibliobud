@@ -19,7 +19,7 @@ func TestCopiesPages(t *testing.T) {
 	// Adding a copy adds the book to the library.
 	wantRedirect(t, post(t, e.mux, path+"/copies", url.Values{
 		"format": {"paperback"}, "condition": {"very_good"}, "signed": {"1"}, "acquired_on": {"2020-05-01"}, "notes": {"gift"},
-	}, e.cookie()), path)
+	}, e.cookie()), path+"?notice=saved")
 	copies, err := lib.Copies(t.Context(), e.user.ID, id)
 	if err != nil || len(copies) != 1 {
 		t.Fatalf("copies = %v, %v", copies, err)
@@ -33,7 +33,17 @@ func TestCopiesPages(t *testing.T) {
 
 	// HTMX add with an error: the copies section with the message.
 	body = wantHTML(t, post(t, e.mux, path+"/copies", url.Values{"format": {"scroll"}}, e.hx()), http.StatusUnprocessableEntity)
-	wantContains(t, body, `<section id="copies"`, "Format is not one of the allowed values.")
+	wantContains(t, body, `<section id="copies"`, `aria-invalid="true" aria-describedby="new-copy-format-error"`,
+		`id="new-copy-format-error">Format is not one of the allowed values.</p>`)
+
+	// HTMX add: the new copy comes separately, to go at the end of the list.
+	body = wantHTML(t, post(t, e.mux, path+"/copies", url.Values{"notes": {"second"}}, e.hx()), http.StatusOK)
+	added := element(t, body, "#copy-2")
+	wantContains(t, body, `<ul hx-swap-oob="beforeend:#copy-list">`+"\n"+`<li id="copy-2"`)
+	wantContains(t, added, `value="second"`)
+	if err := lib.DeleteCopy(t.Context(), e.user.ID, 2); err != nil {
+		t.Fatal(err)
+	}
 
 	// Edit: the form posts every field; an unchecked box clears signed.
 	copyPath := fmt.Sprintf("%s/copies/%d", path, c.ID)
@@ -52,7 +62,7 @@ func TestCopiesPages(t *testing.T) {
 	wantHTML(t, post(t, e.mux, fmt.Sprintf("/books/%d/copies/%d", other, c.ID), url.Values{"notes": {"x"}}, e.cookie()), http.StatusNotFound)
 
 	// Delete: the book stays, no longer owned.
-	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path)
+	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path+"?notice=saved")
 	d, err := lib.Get(t.Context(), e.user.ID, id)
 	if err != nil || d.Owned() {
 		t.Fatalf("after delete: %+v, %v", d, err)

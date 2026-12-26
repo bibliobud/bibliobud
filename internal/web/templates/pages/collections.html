@@ -18,7 +18,7 @@
         <input id="{{$k.Param}}-{{.ID}}-name" name="name" type="text" maxlength="100" required value="{{.Form}}"
           {{- with .Error}} aria-invalid="true" aria-describedby="{{$k.Param}}-{{$row.ID}}-error"{{end}}>
         <button type="submit" class="button-secondary">Rename</button>
-        <button type="submit" class="button-secondary" form="delete-{{$k.Param}}-{{.ID}}">Delete</button>
+        <button id="delete-{{$k.Param}}-{{.ID}}-button" type="submit" class="button-secondary" form="delete-{{$k.Param}}-{{.ID}}">Delete</button>
       </form>
       {{- with .Error}}<p class="field-error" id="{{$k.Param}}-{{$row.ID}}-error">{{.}}</p>{{end}}
       <form id="delete-{{$k.Param}}-{{.ID}}" method="post" action="{{$k.Base}}/{{.ID}}/delete"

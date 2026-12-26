@@ -26,6 +26,7 @@ type copyForm struct {
 // copyView is one copy form: an existing copy's edit form (ID > 0) or
 // the "add a copy" form (ID 0).
 type copyView struct {
+	BookID     int64
 	ID         int64
 	Prefix     string // makes the form's element ids unique
 	Form       copyForm
@@ -34,12 +35,12 @@ type copyView struct {
 	Conditions []string
 }
 
-func newCopyView(id int64, form copyForm) copyView {
+func newCopyView(bookID, id int64, form copyForm) copyView {
 	prefix := "new-copy"
 	if id != 0 {
 		prefix = "copy-" + strconv.FormatInt(id, 10)
 	}
-	return copyView{ID: id, Prefix: prefix, Form: form, Formats: library.Formats, Conditions: library.Conditions}
+	return copyView{BookID: bookID, ID: id, Prefix: prefix, Form: form, Formats: library.Formats, Conditions: library.Conditions}
 }
 
 func readCopyForm(f url.Values) copyForm {
@@ -80,7 +81,7 @@ func (s *Web) addCopy(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	s.afterBookPost(w, r, id, "copies")
+	s.afterBookPost(w, r, id, "copy-added")
 }
 
 // bookCopy reads the book and copy ids of a request under

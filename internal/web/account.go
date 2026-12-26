@@ -22,6 +22,7 @@ type fieldErrors map[string]string
 type loginData struct {
 	Login         string
 	Next          string
+	Expired       bool        // a form was sent after the session ended
 	Error         string      // wrong credentials; shown above the form
 	Errors        fieldErrors // always empty; the field template wants one
 	SignupAllowed bool
@@ -43,26 +44,42 @@ type settingsData struct {
 }
 
 // requireUser sends visitors who aren't signed in to the login page. A
-// GET remembers where they were going in ?next=. HTMX requests get an
-// HX-Redirect header instead, so the whole page navigates rather than the
-// login form being swapped into part of it.
+// GET remembers where they were going in ?next=. A form that was sent after
+// the session ended goes back to its own page after login, and ?expired=1
+// makes the login page explain. An HTMX request gets a 401 instead: the page
+// stays as it is, with everything typed on it, and feedback.js says to log
+// in from another tab.
 func (s *Web) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := auth.UserFrom(r.Context()); ok {
 			next.ServeHTTP(w, r)
 			return
 		}
-		target := "/login"
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			target += "?next=" + url.QueryEscape(r.URL.RequestURI())
-		}
 		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Redirect", target)
-			w.WriteHeader(http.StatusNoContent)
+			s.renderError(w, r, http.StatusUnauthorized, "You've been signed out.")
 			return
+		}
+		target := "/login?next=" + url.QueryEscape(r.URL.RequestURI())
+		if r.Method == http.MethodPost {
+			target = "/login?next=" + url.QueryEscape(formPage(r.URL.Path)) + "&expired=1"
 		}
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	})
+}
+
+// formPage returns the page whose form posts to path. It goes by the path
+// alone rather than the Referer header: after a form was rejected, the
+// browser's address is the posted path, which has no page to go back to.
+func formPage(path string) string {
+	first, rest, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	if first != "books" {
+		return "/" + first // /shelves/3/delete is on /shelves
+	}
+	if rest == "" {
+		return "/books/new"
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	return "/books/" + id // /books/7/copies/2 is on /books/7
 }
 
 // safeNext returns next if it is a path on this site, else "/". It
@@ -107,7 +124,9 @@ func (s *Web) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/signup", http.StatusSeeOther)
 		return
 	}
-	s.renderLogin(w, r, http.StatusOK, loginData{Next: r.URL.Query().Get("next")})
+	s.renderLogin(w, r, http.StatusOK, loginData{
+		Next: r.URL.Query().Get("next"), Expired: r.URL.Query().Get("expired") == "1",
+	})
 }
 
 func (s *Web) renderLogin(w http.ResponseWriter, r *http.Request, status int, data loginData) {

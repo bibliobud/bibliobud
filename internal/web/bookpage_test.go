@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -14,7 +16,7 @@ import (
 
 func sampleBook() bookData {
 	errs := fieldErrors{"status": "bad", "rating": "bad", "started_on": "bad", "finished_on": "bad", "notes": "bad"}
-	cv := newCopyView(7, copyForm{Format: "hardcover", Condition: "good", Signed: true, AcquiredOn: "2020-01-01", Notes: "n"})
+	cv := newCopyView(1, 7, copyForm{Format: "hardcover", Condition: "good", Signed: true, AcquiredOn: "2020-01-01", Notes: "n"})
 	cv.Errors = fieldErrors{"format": "bad"}
 	return bookData{
 		Book:      books.Book{ID: 1, ISBN13: "9780441013593", Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", PublishedYear: 1965, PageCount: 600},
@@ -25,7 +27,7 @@ func sampleBook() bookData {
 		},
 		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
 		EntryForm: entryForm{Rating: "3"}, EntryErrors: errs,
-		CopyViews: []copyView{cv}, NewCopy: newCopyView(0, copyForm{}),
+		CopyViews: []copyView{cv}, NewCopy: newCopyView(1, 0, copyForm{}),
 		ShelfToggles: []collectionToggle{{ID: 2, Name: "SF", On: true}, {ID: 3, Name: "Later"}},
 		NewShelf:     "x", ShelfError: "bad", NewTag: "y", TagError: "bad",
 	}
@@ -82,10 +84,11 @@ func TestUpdateEntry(t *testing.T) {
 
 	// A plain form: redirect back. Only posted fields change, and the
 	// entry is created if needed.
-	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{"status": {"reading"}}, e.cookie()), path)
+	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{"status": {"reading"}}, e.cookie()), path+"?notice=saved")
+	wantContains(t, wantHTML(t, get(t, e.mux, path+"?notice=saved", e.cookie()), http.StatusOK), `role="status">Saved.</p>`)
 	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{
 		"rating": {"5"}, "started_on": {"2024-01-02"}, "finished_on": {""}, "notes": {"line 1\r\nline 2"},
-	}, e.cookie()), path)
+	}, e.cookie()), path+"?notice=saved")
 	d, err := lib.Get(t.Context(), e.user.ID, id)
 	if err != nil {
 		t.Fatal(err)
@@ -174,4 +177,110 @@ func TestRemoveFromLibrary(t *testing.T) {
 	}
 	// Removing again is harmless.
 	wantRedirect(t, post(t, e.mux, path+"/library/delete", nil, e.cookie()), "/library")
+}
+
+// htmxForm is a form tag's HTMX attributes. Targets and selects are ids.
+type htmxForm struct{ post, target, sel, oob, swap string }
+
+var (
+	formTag  = regexp.MustCompile(`(?s)<form [^>]*hx-post=[^>]*>`)
+	formAttr = regexp.MustCompile(`([a-z-]+)="([^"]*)"`)
+)
+
+func htmxForms(body string) []htmxForm {
+	var forms []htmxForm
+	for _, tag := range formTag.FindAllString(body, -1) {
+		attr := map[string]string{}
+		for _, m := range formAttr.FindAllStringSubmatch(tag, -1) {
+			attr[m[1]] = m[2]
+		}
+		forms = append(forms, htmxForm{
+			attr["hx-post"], attr["hx-target"], attr["hx-select"], attr["hx-select-oob"], attr["hx-swap"],
+		})
+	}
+	return forms
+}
+
+// element returns the part of body from the start of the element with this
+// id ("#copies") to the first closing tag of its kind.
+func element(t *testing.T, body, id string) string {
+	t.Helper()
+	m := regexp.MustCompile(`<([a-z]+) [^>]*id="` + regexp.QuoteMeta(strings.TrimPrefix(id, "#")) + `"`).FindStringSubmatchIndex(body)
+	if m == nil {
+		t.Fatalf("no element %s in:\n%s", id, body)
+	}
+	rest := body[m[0]:]
+	end := strings.Index(rest, "</"+body[m[2]:m[3]]+">")
+	return rest[:end]
+}
+
+// TestBookFormsSwapThemselves submits every HTMX form of the book page and
+// checks that the page and the answer both have the parts it swaps, and
+// that no part holds a field of another form: that field's unsaved text
+// would be lost.
+func TestBookFormsSwapThemselves(t *testing.T) {
+	e := newTestEnv(t)
+	lib := library.New(e.db)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	for range 2 {
+		if _, err := lib.AddCopy(t.Context(), e.user.ID, id, library.CopyInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := lib.AddToShelfNamed(t.Context(), e.user.ID, id, "SF"); err != nil {
+		t.Fatal(err)
+	}
+	page := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+
+	forms := htmxForms(page)
+	if len(forms) != 11 { // status, details, 1 shelf, 2 "new" boxes, 2 x 2 copy forms, new copy, remove
+		t.Fatalf("found %d HTMX forms: %+v", len(forms), forms)
+	}
+	for _, f := range forms {
+		if f.target == "" { // "Remove from library" leaves the page
+			continue
+		}
+		element(t, page, f.target)
+		rec := post(t, e.mux, f.post, url.Values{"on": {"1"}, "name": {"new"}}, e.hx())
+		answer := wantHTML(t, rec, http.StatusOK)
+
+		if f.swap != "delete" {
+			if f.sel != f.target {
+				t.Errorf("%s: hx-select %q, want the target %q", f.post, f.sel, f.target)
+			}
+			part := element(t, answer, f.sel)
+			if strings.Contains(part, "<input") || strings.Contains(part, "<textarea") {
+				if n := strings.Count(part, "<form"); n != 1 || !strings.HasPrefix(part, "<form") {
+					t.Errorf("%s swaps fields of another form:\n%s", f.post, part)
+				}
+			}
+		}
+		if f.oob != "" {
+			element(t, page, f.oob)
+			wantNotContains(t, element(t, answer, f.oob), "<input", "<textarea", "<select")
+		}
+	}
+}
+
+// TestBookButtonsHaveIDs checks what HTMX needs to put the focus back on
+// the pressed button after a swap.
+func TestBookButtonsHaveIDs(t *testing.T) {
+	var buf strings.Builder
+	w := newTestWeb(t)
+	if err := w.pages["book"].ExecuteTemplate(&buf, "content", view{Data: sampleBook()}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\sid="([^"]*)"`).FindAllStringSubmatch(buf.String(), -1) {
+		if ids[m[1]] {
+			t.Errorf("id %q is used twice", m[1])
+		}
+		ids[m[1]] = true
+	}
+	for _, b := range regexp.MustCompile(`<button[^>]*>`).FindAllString(buf.String(), -1) {
+		if !strings.Contains(b, `id="`) && !strings.Contains(b, "button-danger") {
+			t.Errorf("button without an id: %s", b)
+		}
+	}
 }

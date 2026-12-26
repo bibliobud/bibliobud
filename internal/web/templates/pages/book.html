@@ -7,6 +7,8 @@
 <p class="notice" role="status">Book added.</p>
 {{- else if eq .Data.Notice "exists"}}
 <p class="notice" role="status">A book with that ISBN was already here, so nothing was added. This is it.</p>
+{{- else if eq .Data.Notice "saved"}}
+<p class="notice" role="status">Saved.</p>
 {{- end}}
 <article class="book-page">
   <header class="book-head">
@@ -37,7 +39,7 @@
   <section class="card danger-zone">
     <h2>Remove from library</h2>
     <p>This also deletes your copies, shelf entries and tags for this book.</p>
-    <form method="post" action="/books/{{$b.ID}}/library/delete"
+    <form id="remove-book" method="post" action="/books/{{$b.ID}}/library/delete"
           hx-post="/books/{{$b.ID}}/library/delete" hx-confirm="Remove “{{$b.Title}}” from your library?">
       <button type="submit" class="button-danger">Remove from library</button>
     </form>
@@ -53,25 +55,37 @@
 </article>
 {{end}}
 
-{{/* The status, rating, dates and notes. HTMX swaps it after an edit. */}}
+{{/*
+  The three sections below (entry, shelves-tags, copies) are what the server
+  answers an HTMX edit with. Each form then takes only its own part out of the
+  section: hx-target and hx-select name the same id. That leaves unsaved edits
+  in the other forms alone. Every button has an id, so that HTMX can put the
+  focus back on it after the swap.
+
+  static/feedback.js writes "Saved" or what went wrong into the form's
+  .form-status. data-saved on a form replaces the word "Saved".
+*/}}
+
+{{/* The status, rating, dates and notes. */}}
 {{define "entry"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
 <section id="entry" class="card">
   <h2>Reading</h2>
-  <form method="post" action="/books/{{$id}}/entry"
-        hx-post="/books/{{$id}}/entry" hx-target="#entry" hx-swap="outerHTML">
+  <form id="entry-status" method="post" action="/books/{{$id}}/entry"
+        hx-post="/books/{{$id}}/entry" hx-target="#entry-status" hx-select="#entry-status" hx-swap="outerHTML">
     <fieldset class="status-buttons">
       <legend>Status</legend>
       {{- range $d.Statuses}}
-      <button type="submit" name="status" value="{{.}}" aria-pressed="{{if eq . $d.Entry.Status}}true{{else}}false{{end}}">{{.Label}}</button>
+      <button id="status-{{.}}" type="submit" name="status" value="{{.}}" aria-pressed="{{if eq . $d.Entry.Status}}true{{else}}false{{end}}">{{.Label}}</button>
       {{- end}}
-      <button type="submit" name="status" value="" aria-pressed="{{if $d.Entry.Status}}false{{else}}true{{end}}">No status</button>
+      <button id="status-none" type="submit" name="status" value="" aria-pressed="{{if $d.Entry.Status}}false{{else}}true{{end}}">No status</button>
+      <p class="form-status"></p>
     </fieldset>
     {{- with index $d.EntryErrors "status"}}<p class="field-error">{{.}}</p>{{end}}
   </form>
 
-  <form method="post" action="/books/{{$id}}/entry" class="entry-details"
-        hx-post="/books/{{$id}}/entry" hx-target="#entry" hx-swap="outerHTML">
+  <form id="entry-details" method="post" action="/books/{{$id}}/entry" class="entry-details"
+        hx-post="/books/{{$id}}/entry" hx-target="#entry-details" hx-select="#entry-details" hx-swap="outerHTML">
     <div class="field">
       <label for="rating">Rating</label>
       <select id="rating" name="rating"{{with index $d.EntryErrors "rating"}} aria-invalid="true" aria-describedby="rating-error"{{end}}>
@@ -97,12 +111,15 @@
       <textarea id="notes" name="notes" rows="4" maxlength="10000"{{with index $d.EntryErrors "notes"}} aria-invalid="true" aria-describedby="notes-error"{{end}}>{{$d.EntryForm.Notes}}</textarea>
       {{- with index $d.EntryErrors "notes"}}<p class="field-error" id="notes-error">{{.}}</p>{{end}}
     </div>
-    <div class="field-wide"><button type="submit">Save</button></div>
+    <div class="field-wide form-actions">
+      <button id="entry-save" type="submit">Save</button>
+      <p class="form-status"></p>
+    </div>
   </form>
 </section>
 {{- end}}
 
-{{/* Shelf and tag toggles and the "new shelf"/"new tag" boxes. HTMX swaps it after an edit. */}}
+{{/* Shelf and tag toggles and the "new shelf"/"new tag" boxes. */}}
 {{define "shelves-tags"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
 <section id="shelves-tags" class="card">
@@ -112,66 +129,95 @@
 </section>
 {{- end}}
 
-{{/* One group of toggles. Its data is a toggleSet (internal/web/shelves.go). */}}
+{{/*
+  One group of toggles. Its data is a toggleSet (internal/web/shelves.go).
+  A toggle swaps all the toggles. Adding a new one swaps its own form, plus the
+  toggles through hx-select-oob ("out of band": outside the form's target).
+*/}}
 {{define "collection-toggles"}}
 <div class="collection-toggles">
-  <fieldset class="status-buttons">
+  <fieldset id="{{.Path}}-toggles" class="status-buttons">
     <legend>{{.Legend}}</legend>
     {{- range .Toggles}}
     <form method="post" action="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}"
-          hx-post="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}" hx-target="#shelves-tags" hx-swap="outerHTML">
-      <button type="submit" name="on" value="{{if .On}}0{{else}}1{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Name}}</button>
+          hx-post="/books/{{$.BookID}}/{{$.Path}}/{{.ID}}" hx-target="#{{$.Path}}-toggles" hx-select="#{{$.Path}}-toggles" hx-swap="outerHTML">
+      <button id="{{$.Singular}}-toggle-{{.ID}}" type="submit" name="on" value="{{if .On}}0{{else}}1{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Name}}</button>
     </form>
     {{- else}}
     <p class="field-hint">None yet.</p>
     {{- end}}
+    <p class="form-status"></p>
   </fieldset>
-  <form method="post" action="/books/{{.BookID}}/{{.Path}}" class="inline-form"
-        hx-post="/books/{{.BookID}}/{{.Path}}" hx-target="#shelves-tags" hx-swap="outerHTML">
+  <form id="{{.Path}}-add" method="post" action="/books/{{.BookID}}/{{.Path}}" class="inline-form"
+        hx-post="/books/{{.BookID}}/{{.Path}}" hx-target="#{{.Path}}-add" hx-select="#{{.Path}}-add" hx-swap="outerHTML"
+        hx-select-oob="#{{.Path}}-toggles" data-saved="Added">
     <label for="new-{{.Singular}}" class="visually-hidden">New {{.Singular}}</label>
     <input id="new-{{.Singular}}" name="name" type="text" maxlength="100" required placeholder="New {{.Singular}}" value="{{.NewName}}"
       {{- with .Error}} aria-invalid="true" aria-describedby="new-{{$.Singular}}-error"{{end}}>
-    <button type="submit" class="button-secondary">Add</button>
+    <button id="{{.Path}}-add-button" type="submit" class="button-secondary">Add</button>
+    <p class="form-status"></p>
+    {{- with .Error}}<p class="field-error" id="new-{{$.Singular}}-error">{{.}}</p>{{end}}
   </form>
-  {{- with .Error}}<p class="field-error" id="new-{{$.Singular}}-error">{{.}}</p>{{end}}
 </div>
 {{- end}}
 
-{{/* The copies list and the "add a copy" form. HTMX swaps it after an edit. */}}
+{{/* The copies list and the "add a copy" form. */}}
 {{define "copies"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
 <section id="copies" class="card">
-  <h2>Copies you own{{with $d.Entry.Copies}} <span class="badge owned">{{len .}}</span>{{end}}</h2>
-  {{- if $d.CopyViews}}
-  <ul class="copy-list">
+  <div id="copies-summary">
+    {{/* Deleting a copy removes its button, so the focus goes to this heading. */}}
+    <h2 tabindex="-1">Copies you own{{with $d.Entry.Copies}} <span class="badge owned">{{len .}}</span>{{end}}</h2>
+    <p class="form-status"></p>
+    {{- if not $d.CopyViews}}
+    <p>You haven't recorded a copy. A book is “owned” when you have at least one.</p>
+    {{- end}}
+  </div>
+  <ul id="copy-list" class="copy-list">
     {{- range $d.CopyViews}}
-    <li class="copy">
-      <form method="post" action="/books/{{$id}}/copies/{{.ID}}"
-            hx-post="/books/{{$id}}/copies/{{.ID}}" hx-target="#copies" hx-swap="outerHTML">
-        {{template "copy-fields" .}}
-        <div class="copy-actions">
-          <button type="submit">Save</button>
-          <button type="submit" class="button-secondary" form="delete-copy-{{.ID}}">Delete</button>
-        </div>
-      </form>
-      <form id="delete-copy-{{.ID}}" method="post" action="/books/{{$id}}/copies/{{.ID}}/delete"
-            hx-post="/books/{{$id}}/copies/{{.ID}}/delete" hx-target="#copies" hx-swap="outerHTML"
-            hx-confirm="Delete this copy?"></form>
-    </li>
+    {{template "copy" .}}
     {{- end}}
   </ul>
-  {{- else}}
-  <p>You haven't recorded a copy. A book is “owned” when you have at least one.</p>
-  {{- end}}
   <details class="add-copy"{{if or (not $d.CopyViews) $d.NewCopy.Errors}} open{{end}}>
     <summary>Add a copy</summary>
-    <form method="post" action="/books/{{$id}}/copies"
-          hx-post="/books/{{$id}}/copies" hx-target="#copies" hx-swap="outerHTML">
+    <form id="add-copy" method="post" action="/books/{{$id}}/copies"
+          hx-post="/books/{{$id}}/copies" hx-target="#add-copy" hx-select="#add-copy" hx-swap="outerHTML"
+          hx-select-oob="#copies-summary" data-saved="Copy added">
       {{template "copy-fields" $d.NewCopy}}
-      <div class="copy-actions"><button type="submit">Add copy</button></div>
+      <div class="form-actions">
+        <button id="add-copy-button" type="submit">Add copy</button>
+        <p class="form-status"></p>
+      </div>
     </form>
   </details>
 </section>
+{{- end}}
+
+{{/*
+  The answer to adding a copy with HTMX: the section, and the new copy for HTMX
+  to put at the end of the list, so the other copies' forms are left alone.
+*/}}
+{{define "copy-added"}}
+<ul hx-swap-oob="beforeend:#copy-list">{{template "copy" .Data.LastCopy}}</ul>
+{{template "copies" .}}
+{{- end}}
+
+{{/* One copy in the list. Its data is a copyView. */}}
+{{define "copy"}}
+<li id="{{.Prefix}}" class="copy">
+  <form id="{{.Prefix}}-form" method="post" action="/books/{{.BookID}}/copies/{{.ID}}"
+        hx-post="/books/{{.BookID}}/copies/{{.ID}}" hx-target="#{{.Prefix}}-form" hx-select="#{{.Prefix}}-form" hx-swap="outerHTML">
+    {{template "copy-fields" .}}
+    <div class="form-actions">
+      <button id="{{.Prefix}}-save" type="submit">Save</button>
+      <button id="{{.Prefix}}-delete-button" type="submit" class="button-secondary" form="{{.Prefix}}-delete">Delete</button>
+      <p class="form-status"></p>
+    </div>
+  </form>
+  <form id="{{.Prefix}}-delete" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
+        hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
+        hx-select-oob="#copies-summary" hx-confirm="Delete this copy?" data-saved="Copy deleted"></form>
+</li>
 {{- end}}
 
 {{/* The fields of one copy form. Its data is a copyView. */}}
@@ -179,25 +225,28 @@
 <div class="copy-fields">
   <div class="field">
     <label for="{{.Prefix}}-format">Format</label>
-    <select id="{{.Prefix}}-format" name="format">
+    <select id="{{.Prefix}}-format" name="format"{{with index .Errors "format"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-format-error"{{end}}>
       <option value="">Not set</option>
       {{- range .Formats}}
       <option value="{{.}}"{{if eq . $.Form.Format}} selected{{end}}>{{label .}}</option>
       {{- end}}
     </select>
+    {{- with index .Errors "format"}}<p class="field-error" id="{{$.Prefix}}-format-error">{{.}}</p>{{end}}
   </div>
   <div class="field">
     <label for="{{.Prefix}}-condition">Condition</label>
-    <select id="{{.Prefix}}-condition" name="condition">
+    <select id="{{.Prefix}}-condition" name="condition"{{with index .Errors "condition"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-condition-error"{{end}}>
       <option value="">Not set</option>
       {{- range .Conditions}}
       <option value="{{.}}"{{if eq . $.Form.Condition}} selected{{end}}>{{label .}}</option>
       {{- end}}
     </select>
+    {{- with index .Errors "condition"}}<p class="field-error" id="{{$.Prefix}}-condition-error">{{.}}</p>{{end}}
   </div>
   <div class="field">
     <label for="{{.Prefix}}-acquired_on">Acquired</label>
-    <input id="{{.Prefix}}-acquired_on" name="acquired_on" type="date" value="{{.Form.AcquiredOn}}">
+    <input id="{{.Prefix}}-acquired_on" name="acquired_on"{{with index .Errors "acquired_on"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-acquired_on-error"{{end}} type="date" value="{{.Form.AcquiredOn}}">
+    {{- with index .Errors "acquired_on"}}<p class="field-error" id="{{$.Prefix}}-acquired_on-error">{{.}}</p>{{end}}
   </div>
   <div class="field field-check">
     <input id="{{.Prefix}}-signed" name="signed" type="checkbox" value="1"{{if .Form.Signed}} checked{{end}}>
@@ -205,10 +254,8 @@
   </div>
   <div class="field field-wide">
     <label for="{{.Prefix}}-notes">Notes</label>
-    <input id="{{.Prefix}}-notes" name="notes" type="text" maxlength="10000" value="{{.Form.Notes}}">
+    <input id="{{.Prefix}}-notes" name="notes"{{with index .Errors "notes"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-notes-error"{{end}} type="text" maxlength="10000" value="{{.Form.Notes}}">
+    {{- with index .Errors "notes"}}<p class="field-error" id="{{$.Prefix}}-notes-error">{{.}}</p>{{end}}
   </div>
-  {{- range .Errors}}
-  <p class="field-error field-wide">{{.}}</p>
-  {{- end}}
 </div>
 {{- end}}

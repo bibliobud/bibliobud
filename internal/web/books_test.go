@@ -16,7 +16,7 @@ func TestBookPagesNeedUser(t *testing.T) {
 	for _, path := range []string{"/scan", "/search?q=x", "/books/new", "/books/1"} {
 		wantRedirect(t, get(t, e.mux, path, nil), "/login?next="+url.QueryEscape(path))
 	}
-	wantRedirect(t, post(t, e.mux, "/books", url.Values{"title": {"x"}}, nil), "/login")
+	wantRedirect(t, post(t, e.mux, "/books", url.Values{"title": {"x"}}, nil), "/login?next=%2Fbooks%2Fnew&expired=1")
 }
 
 func TestScanPage(t *testing.T) {

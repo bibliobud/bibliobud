@@ -196,6 +196,7 @@ func TestLibraryFullPage(t *testing.T) {
 		`<a href="/library" aria-current="page">Library</a>`,
 		`href="/static/app.css?v=`,
 		`src="/static/htmx.min.js?v=`,
+		`src="/static/feedback.js?v=`, `id="announce-done" role="status"`, `id="announce-problem" role="alert"`,
 		"Your library",
 		`<meta name="htmx-config" content='{"historyCacheSize":0,`,
 		"Signed in as <strong>"+e.user.Username+"</strong>",

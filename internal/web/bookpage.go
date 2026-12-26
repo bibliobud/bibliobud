@@ -29,7 +29,7 @@ type entryForm struct {
 
 type bookData struct {
 	Book      books.Book
-	Notice    string // "added" or "exists", after the add-book form
+	Notice    string // "added" or "exists" after the add-book form, "saved" after an edit
 	InLibrary bool
 	Entry     library.Detail
 
@@ -53,13 +53,19 @@ type bookData struct {
 	TagError     string
 }
 
+// LastCopy is the newest copy, which the "copy-added" block shows. Call it
+// only when there is one.
+func (d bookData) LastCopy() copyView {
+	return d.CopyViews[len(d.CopyViews)-1]
+}
+
 // loadBook builds the book page data for the signed-in user. It writes
 // the 404 page and returns false if the book doesn't exist.
 func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bookData, bool) {
 	u, _ := auth.UserFrom(r.Context())
 	data := bookData{
 		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
-		NewCopy: newCopyView(0, copyForm{}),
+		NewCopy: newCopyView(bookID, 0, copyForm{}),
 	}
 	var err error
 	data.Book, err = s.books.ByID(r.Context(), bookID)
@@ -88,7 +94,7 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 			data.EntryForm.Rating = strconv.Itoa(d.Rating)
 		}
 		for _, c := range d.Copies {
-			data.CopyViews = append(data.CopyViews, newCopyView(c.ID, copyForm{
+			data.CopyViews = append(data.CopyViews, newCopyView(bookID, c.ID, copyForm{
 				Format: c.Format, Condition: c.Condition, Signed: c.Signed,
 				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
 			}))
@@ -131,8 +137,9 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 }
 
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
-// library, its status, rating, dates, notes and copies. ?notice=added or
-// exists shows a banner after the add-book form.
+// library, its status, rating, dates, notes and copies. ?notice= shows a
+// banner: added or exists after the add-book form, saved after an edit
+// made without HTMX.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
@@ -143,18 +150,19 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists":
+	case "added", "exists", "saved":
 		data.Notice = n
 	}
 	s.render(w, r, http.StatusOK, "book", data)
 }
 
 // afterBookPost finishes a successful POST to a book page section. A
-// plain form submission is redirected back to the book page; an HTMX
-// request gets the fresh section to swap in.
+// plain form submission is redirected back to the book page, which says
+// "Saved."; an HTMX request gets the fresh section, and the form takes its
+// own part out of it (see book.html).
 func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64, block string) {
 	if !isFragment(r) {
-		http.Redirect(w, r, bookURL(bookID), http.StatusSeeOther)
+		http.Redirect(w, r, bookURL(bookID)+"?notice=saved", http.StatusSeeOther)
 		return
 	}
 	data, ok := s.loadBook(w, r, bookID)

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -45,14 +46,59 @@ func TestProtectedPagesRedirect(t *testing.T) {
 
 	wantRedirect(t, get(t, e.mux, "/", nil), "/login?next=%2F")
 	wantRedirect(t, get(t, e.mux, "/settings?tab=a", nil), "/login?next=%2Fsettings%3Ftab%3Da")
-	wantRedirect(t, post(t, e.mux, "/settings/password", url.Values{}, nil), "/login")
+	wantRedirect(t, post(t, e.mux, "/settings/password", url.Values{}, nil), "/login?next=%2Fsettings&expired=1")
 	wantRedirect(t, get(t, e.mux, "/", cookieHeader(strings.Repeat("0", 64))), "/login?next=%2F")
 
-	// HTMX requests navigate the whole page instead.
-	rec := get(t, e.mux, "/settings", map[string]string{"HX-Request": "true"})
-	if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != "/login?next=%2Fsettings" {
-		t.Fatalf("HTMX: status %d, HX-Redirect %q", rec.Code, rec.Header().Get("HX-Redirect"))
+	// HTMX requests get a 401 and stay on their page, to keep what was typed.
+	rec := post(t, e.mux, "/books/1/entry", url.Values{"notes": {"typed"}}, map[string]string{"HX-Request": "true"})
+	wantHTML(t, rec, http.StatusUnauthorized)
+	if h := rec.Header().Get("HX-Redirect"); h != "" {
+		t.Fatalf("HTMX: HX-Redirect %q, want none", h)
 	}
+}
+
+// TestExpiredFormReturnsToItsPage sends every form that needs a session
+// without one, and checks that login explains why and leads back to a page
+// that opens.
+func TestExpiredFormReturnsToItsPage(t *testing.T) {
+	e := newTestEnv(t)
+	book := fmt.Sprint(e.insertBook(t, "Dune"))
+	fill := strings.NewReplacer("/books/{id}", "/books/"+book, "{source}", "goodreads",
+		"{id}", "1", "{copy_id}", "1", "{shelf_id}", "1", "{tag_id}", "1")
+	want := map[string]string{
+		"/books":                       "/books/new",
+		"/books/{id}/entry":            "/books/" + book,
+		"/books/{id}/copies/{copy_id}": "/books/" + book,
+		"/shelves/{id}/delete":         "/shelves",
+		"/tags":                        "/tags",
+		"/settings/password":           "/settings",
+		"/import/{source}":             "/import",
+	}
+	for _, rt := range e.web.routes() {
+		if rt.method != http.MethodPost || rt.access != signedIn {
+			continue
+		}
+		rec := post(t, e.mux, fill.Replace(rt.path), nil, nil)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: status %d, want a redirect", rt.path, rec.Code)
+		}
+		login := rec.Header().Get("Location")
+		wantContains(t, wantHTML(t, get(t, e.mux, login, nil), http.StatusOK), "You've been signed out")
+
+		u, err := url.Parse(login)
+		if err != nil || u.Path != "/login" {
+			t.Fatalf("%s: redirected to %q, %v", rt.path, login, err)
+		}
+		next := u.Query().Get("next")
+		if w, ok := want[rt.path]; ok && next != w {
+			t.Errorf("%s: next = %q, want %q", rt.path, next, w)
+		}
+		rec = post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}, "next": {next}}, nil)
+		wantRedirect(t, rec, next)
+		wantHTML(t, get(t, e.mux, next, e.cookie()), http.StatusOK)
+	}
+	// Opening a page while signed out is not a lost change.
+	wantNotContains(t, wantHTML(t, get(t, e.mux, "/login?next=/settings", nil), http.StatusOK), "You've been signed out")
 }
 
 func TestLogin(t *testing.T) {
