@@ -30,8 +30,8 @@ type errorData struct {
 
 // parseTemplates parses dir/layout.html and any dir/partials/*.html once
 // as a shared base, then clones the base for each dir/pages/*.html. The
-// result is keyed by page file name without extension ("home" for
-// pages/home.html). Every page must define "title" and "content".
+// result is keyed by page file name without extension ("book" for
+// pages/book.html). Every page must define "title" and "content".
 func parseTemplates(fsys fs.FS, dir string, funcs template.FuncMap) (map[string]*template.Template, error) {
 	basePatterns := []string{dir + "/layout.html"}
 	if partials, _ := fs.Glob(fsys, dir+"/partials/*.html"); len(partials) > 0 {
@@ -86,6 +86,8 @@ func (s *Web) funcs() template.FuncMap {
 		"lookupURL":  lookupURL,
 		"newBookURL": newBookURL,
 		"authors":    func(a []string) string { return strings.Join(a, ", ") },
+		// sourceLabel says where a book's metadata came from.
+		"sourceLabel": s.sourceLabel,
 		// toggleSet builds the data for the "collection-toggles" template.
 		"toggleSet": newToggleSet,
 	}

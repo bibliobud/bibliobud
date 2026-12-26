@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -52,6 +53,25 @@ func TestBookPage(t *testing.T) {
 
 	// Signed out: to the login page.
 	wantRedirect(t, get(t, e.mux, path, nil), "/login?next=%2Fbooks%2F"+fmt.Sprint(id))
+}
+
+// TestBookPageSource checks the label of every source a book can have:
+// add new books.Source constants here.
+func TestBookPageSource(t *testing.T) {
+	e := newTestEnv(t)
+	for source, label := range map[string]string{
+		books.SourceOpenLibrary: "Open Library",
+		books.SourceManual:      "Added by hand",
+		books.SourceGoodreads:   "Goodreads import",
+		books.SourceHardcover:   "Hardcover import",
+	} {
+		b, err := e.web.books.Add(t.Context(), books.NewBook{Title: "Dune", Source: source})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := wantHTML(t, get(t, e.mux, fmt.Sprintf("/books/%d", b.ID), e.cookie()), http.StatusOK)
+		wantContains(t, body, "<dt>Source</dt><dd>"+label+"</dd>")
+	}
 }
 
 func TestUpdateEntry(t *testing.T) {
