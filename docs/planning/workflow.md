@@ -22,8 +22,8 @@ that made them; everything needed to resume is here and in the other
    branched from `main`, in **plan mode**, with a descriptive branch name
    (`claude/<what-it-does>`). A generated name is renamed with
    `git branch -m claude/<purpose>` before the first push.
-2. **Brief.** The issue number, plus anything the issue lacks: scope, dependencies, constraints, required checks, what done
-   looks like. Terse. Every brief carries the rules under *Standing rules*.
+2. **Brief.** The issue number, plus anything the issue lacks: scope,
+   dependencies, constraints, required checks, what done looks like. Terse. Every brief carries the rules under *Standing rules*.
 3. **Plan.** The session reads `CLAUDE.md`, `docs/design.md`, the relevant
    `docs/planning/` files and the code, then presents a plan. Disagreements with
    the docs go in the plan. The maintainer approves before any edit.
@@ -109,9 +109,9 @@ pieces is not simpler by itself.
 
 ## Repo and GitHub facts
 
-- `main` is protected: the `CI / test` check is required and merges go through
-  a **merge queue**. CI also runs `CI / docker` (image build and
-  the smoke test in `test/container`), which isn't a required check.
+- `main` is protected: `CI / test` and `CI / docker` (image build and the smoke
+  test in `test/container`) are required, and merges go through a **merge
+  queue**.
 - **Auto-merge is disabled**, so `gh pr merge` fails. To queue a PR (only when
   the maintainer says to merge), use the GraphQL mutation:
 
