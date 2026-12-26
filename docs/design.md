@@ -589,7 +589,7 @@ connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
 - A page that needs another source adds it here and in
   `cmd/bibliobud/middleware.go` in the same change.
 
-**Panics.** A middleware in `cmd/bibliobud` recovers handler panics. It
+**Panics.** `recoverPanics` in `cmd/bibliobud` recovers handler panics. It
 logs the value and stack at error level and answers 500: the JSON
 `internal_error` under `/api/v1/`, the HTML error page (or fragment for
 HTMX) elsewhere. Headers the handler had set are dropped; those of the
@@ -901,7 +901,8 @@ Warnings when neither applies:
 ### Reverse proxies
 
 The code is `internal/realip`; one middleware, outermost in
-`cmd/bibliobud`, resolves each request's client once.
+`withMiddleware` (`cmd/bibliobud/middleware.go`), resolves each request's
+client once.
 
 - `--trusted-proxies` lists the proxies whose `X-Forwarded-For` and
   `X-Forwarded-Proto` are believed: comma-separated IPs and CIDRs

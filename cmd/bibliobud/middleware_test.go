@@ -17,7 +17,7 @@ import (
 )
 
 // panicHandler wraps a handler that panics with v after doing pre in the
-// real middleware chain (wrap), with the real API and web error pages. The
+// real middleware chain (withMiddleware), with the real API and web error pages. The
 // chain logs to logTo.
 func panicHandler(t *testing.T, logTo io.Writer, pre func(w http.ResponseWriter), v any) http.Handler {
 	t.Helper()
@@ -35,7 +35,7 @@ func panicHandler(t *testing.T, logTo io.Writer, pre func(w http.ResponseWriter)
 		pre(w)
 		panic(v)
 	})
-	return wrap(logger, deadline.Default, a.InternalError, ui.InternalError, inner)
+	return withMiddleware(logger, nil, deadline.Default, a, ui, inner)
 }
 
 func setHeaders(w http.ResponseWriter) {
@@ -146,7 +146,7 @@ func TestRecoverPanicsAbort(t *testing.T) {
 }
 
 func TestRecoverPanicsPassesThrough(t *testing.T) {
-	h := recoverPanics(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil,
+	h := recoverPanics(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusTeapot)
 		}))
