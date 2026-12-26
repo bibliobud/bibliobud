@@ -18,7 +18,7 @@ import (
 // UserAgent identifies BiblioBud to Open Library, which asks API clients
 // to say who they are. It names the project, never the person running it,
 // unless they opt in with Options.Contact.
-const UserAgent = "BiblioBud/0.1 (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)"
+const UserAgent = "BiblioBud (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)"
 
 // maxResponse bounds an Open Library response body.
 const maxResponse = 1 << 20
@@ -46,7 +46,7 @@ type openLibrary struct {
 // JSON body into v. It is the only place requests are sent: it waits its
 // turn in the rate limiter, honours backoffs and records the limiter wait
 // and upstream latency under endpoint. Callers count the outcome (see
-// countOutcome), since only they know whether an answer found anything.
+// metrics.count), since only they know whether an answer found anything.
 // Transport failures, timeouts, rate limiting and error statuses other
 // than 404 are ErrUnavailable; 404 is ErrNotFound.
 func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) error {
@@ -307,9 +307,9 @@ func coverURL(u string) string {
 	return ""
 }
 
-// sanitize makes Open Library data fit the limits Add enforces, so a
-// long title or an odd page count shortens or drops a field instead of
-// failing the whole lookup.
+// sanitize makes data from Open Library or an import fit the limits Add
+// enforces, so a long title or an odd page count shortens or drops a field
+// instead of failing the whole lookup or imported row.
 func sanitize(nb *NewBook, maxYear int) {
 	nb.Title = truncate(strings.TrimSpace(nb.Title), MaxTitleLen)
 	nb.Publisher = truncate(strings.TrimSpace(nb.Publisher), MaxPublisherLen)

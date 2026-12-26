@@ -101,6 +101,24 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 	}
 }
 
+// sourceLabel is a books.source value for people to read. Import sources
+// are named by their importers, so a new one needs no change here. An
+// unknown source is shown as stored.
+func (s *Web) sourceLabel(source string) string {
+	switch source {
+	case books.SourceOpenLibrary:
+		return "Open Library"
+	case books.SourceManual:
+		return "Added by hand"
+	}
+	for _, src := range s.imp.Sources() {
+		if src.BookSource == source {
+			return src.Label + " import"
+		}
+	}
+	return source
+}
+
 // pathID parses the id in path value name (see routing.ParseID). On
 // failure it writes the 404 page and returns false.
 func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {

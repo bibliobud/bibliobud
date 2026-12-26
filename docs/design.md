@@ -49,7 +49,7 @@ Third-party Go dependencies are limited to the SQLite driver and
 ## Layout
 
 ```
-cmd/bibliobud/       main: config from env, open DB, wire handlers, serve
+cmd/bibliobud/       main: config from flags and env, open DB, wire handlers, serve
 internal/
   db/                open SQLite, run migrations; migrations/*.sql
   auth/              users, password hashing, sessions, middleware
@@ -60,7 +60,7 @@ internal/
     hardcover/       Hardcover CSV parser
   web/               HTML handlers; templates/ and static/ embedded
   api/               JSON handlers under /api/v1
-  routing/           405 Allow lookup shared by web and api
+  routing/           id parsing (ParseID) and 405 Allow lookup, shared by web and api
   realip/            client address and scheme behind trusted proxies
   deadline/          request body and large-transfer deadlines
 ```
@@ -69,6 +69,25 @@ internal/
 `auth`, `books` and `library` hold the SQL and the rules; `importer` holds
 no SQL and calls `books` and `library`. The handlers only parse requests
 and render responses.
+
+The other imports between these packages:
+
+- `cmd/bibliobud` imports nearly all of them: it builds the services,
+  hands them to `web` and `api`, and installs the `realip` and `deadline`
+  middleware.
+- `library` uses `books` for the `Book` type and for reading `books`
+  columns in its joins.
+- `auth` uses `realip` for the client address (rate limits) and scheme
+  (`Secure` cookies).
+- `importer` uses `deadline` to allow uploads more time. Its two parsers
+  import it, `books` and `library` for the types they fill in.
+- `web` uses `routing`, and `realip` for the plain-HTTP warning.
+- `api` uses `routing`, and `deadline` for the export and for timed-out
+  request bodies.
+
+`db`, `books`, `routing`, `realip` and `deadline` import none of the
+others. For one request traced through the code, see "How the code fits
+together" in the README.
 
 ## Data model
 
@@ -226,12 +245,14 @@ The code is `internal/books`.
   has none. A stored cover URL must be on `https://covers.openlibrary.org/`,
   so manual entry can't add arbitrary image links (the API doesn't accept
   one).
-- **Requests** send `User-Agent: BiblioBud/<version>
+- **Requests** send `User-Agent: BiblioBud
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see
-  below). Each has a 5 s timeout and a 1 MiB response cap. A transport
-  error, a timeout, rate limiting or a non-404 error status means Open
-  Library is unavailable, and the user can still enter the book by hand.
+  below). It carries no version: Open Library doesn't ask for one, and it
+  would tell a third party which release each server runs. Each request has
+  a 5 s timeout and a 1 MiB response cap. A transport error, a timeout, rate
+  limiting or a non-404 error status means Open Library is unavailable, and
+  the user can still enter the book by hand.
 
 - **Manual entry** requires only a title. The limits are:
   - title 500 characters;

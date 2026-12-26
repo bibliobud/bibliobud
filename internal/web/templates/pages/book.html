@@ -1,4 +1,4 @@
-{{/* Data is bookData (internal/web/library.go). */}}
+{{/* Data is bookData (internal/web/bookpage.go). */}}
 {{define "title"}}{{.Data.Book.Title}}{{end}}
 
 {{define "content"}}
@@ -25,7 +25,7 @@
         {{- with $b.PublishedYear}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
         {{- with $b.PageCount}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
         {{- with $b.ISBN13}}<dt>ISBN</dt><dd>{{.}}</dd>{{end}}
-        <dt>Source</dt><dd>{{if eq $b.Source "openlibrary"}}Open Library{{else if eq $b.Source "goodreads"}}GoodReads import{{else}}Added by hand{{end}}</dd>
+        <dt>Source</dt><dd>{{sourceLabel $b.Source}}</dd>
       </dl>
     </div>
   </header>
