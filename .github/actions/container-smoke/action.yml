@@ -1,0 +1,48 @@
+name: Container smoke test
+description: >-
+  Builds the image, smoke-tests it (test/container), and keeps the evidence:
+  a report on the run page, and the report and container logs as an artifact.
+
+inputs:
+  live:
+    description: '"1" also looks a book up on the real Open Library'
+    default: "0"
+
+runs:
+  using: composite
+  steps:
+    - name: install go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false # the test uses only the standard library
+
+    - name: build image
+      shell: bash
+      run: docker build --build-arg VERSION="ci-${GITHUB_SHA::12}" -t bibliobud:ci .
+
+    - name: smoke test
+      id: smoke
+      shell: bash
+      env:
+        SMOKE_IMAGE: bibliobud:ci
+        SMOKE_LIVE: ${{ inputs.live }}
+        SMOKE_REPORT: ${{ runner.temp }}/container-smoke
+      run: go test -count=1 -v ./test/container
+
+    # Fails without a report: the test was skipped, so nothing was tested.
+    - name: show report
+      if: always() && steps.smoke.outcome != 'skipped'
+      shell: bash
+      env:
+        REPORT: ${{ runner.temp }}/container-smoke/report.md
+      run: cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: keep report and logs
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: container-smoke-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/container-smoke
+        if-no-files-found: ignore # the image didn't build
+        retention-days: 90
