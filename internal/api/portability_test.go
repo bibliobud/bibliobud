@@ -107,6 +107,9 @@ func TestImportAPIErrors(t *testing.T) {
 		{"too large", func() *http.Response {
 			return upload(t, srv, "/import/goodreads", "file", strings.Repeat("x", importer.MaxUpload+1))
 		}, http.StatusRequestEntityTooLarge, "request_too_large"},
+		{"too large before the file", func() *http.Response {
+			return upload(t, srv, "/import/goodreads", "other", strings.Repeat("x", importer.MaxUpload+1))
+		}, http.StatusRequestEntityTooLarge, "request_too_large"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := tc.resp()

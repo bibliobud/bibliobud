@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/importer"
 )
 
 // postImport posts the import form with source's button.
@@ -78,6 +80,8 @@ func TestImportUpload(t *testing.T) {
 	}{
 		{"unknown source", "amazon", "file", string(csv), http.StatusNotFound, "There&#39;s no page at this address."},
 		{"no file", "hardcover", "other", "x", http.StatusBadRequest, "Choose an export file to upload."},
+		{"too large before the file", "hardcover", "other", strings.Repeat("x", importer.MaxUpload+1),
+			http.StatusRequestEntityTooLarge, "The file is too large: the limit is 16 MiB."},
 		{"wrong source", "goodreads", "file", string(csv), http.StatusUnprocessableEntity, "Can&#39;t import this file from Goodreads"},
 	} {
 		rec := e.postImport(t, tc.source, tc.field, tc.content)
