@@ -88,9 +88,8 @@ func newServices(conn *sql.DB, cfg config) (services, error) {
 	return services{auth: authSvc, books: booksSvc, lib: lib, imp: imp}, nil
 }
 
-// newHandler builds the full HTTP handler: the routes, wrapped in the
-// middleware chain of wrap, and the client resolved behind trusted
-// proxies. The API owns /api/v1/; the web UI owns
+// newHandler builds the full HTTP handler: the routes inside the
+// middleware of withMiddleware. The API owns /api/v1/; the web UI owns
 // everything else, including the HTML 404 for unknown paths.
 func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limits deadline.Policy) (http.Handler, error) {
 	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
@@ -103,17 +102,7 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limit
 	mux := http.NewServeMux()
 	a.Register(mux)
 	ui.Register(mux)
-
-	cop := http.NewCrossOriginProtection()
-	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, api.Prefix+"/") {
-			a.DenyCrossOrigin(w, r)
-			return
-		}
-		ui.DenyCrossOrigin(w, r)
-	}))
-
-	return proxies.Middleware(wrap(logger, limits, a.InternalError, ui.InternalError, cop.Handler(mux))), nil
+	return withMiddleware(logger, proxies, limits, a, ui, mux), nil
 }
 
 func run(logger *slog.Logger, cfg config) error {
@@ -229,47 +218,6 @@ func logOpenLibraryStats(ctx context.Context, logger *slog.Logger, booksSvc *boo
 			return
 		}
 	}
-}
-
-// statusRecorder captures the response status for logging.
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
-	r.ResponseWriter.WriteHeader(code)
-}
-
-func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
-
-func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		logger.Info("request",
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", rec.status,
-			"duration", time.Since(start),
-		)
-	})
-}
-
-// hsts tells browsers that reached us over TLS to use HTTPS only, for a
-// year. Not includeSubDomains or preload: the host may share its domain
-// with services we know nothing about. Behind a TLS proxy, r.TLS is nil
-// and the proxy owns this header. Browsers ignore it over plain HTTP and
-// on connections with certificate errors.
-func hsts(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS != nil {
-			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // serverLogWriter routes http.Server's error log to logger. Failed TLS

@@ -57,7 +57,7 @@ On a network, use HTTPS: either a TLS reverse proxy (set `--trusted-proxies` if 
 
 One request, `GET /library`, from route to database:
 
-1. **Startup.** [`cmd/bibliobud/main.go`](cmd/bibliobud/main.go) opens the database, builds the services (`auth`, `books`, `library`, `importer`) and wraps the router in middleware.
+1. **Startup.** [`cmd/bibliobud/main.go`](cmd/bibliobud/main.go) opens the database, builds the services (`auth`, `books`, `library`, `importer`) and wraps the router in middleware. `withMiddleware` in [`middleware.go`](cmd/bibliobud/middleware.go) lists it in order.
 2. **Route.** `routes()` in [`internal/web/web.go`](internal/web/web.go) maps the path to a handler, `libraryPage`. `Register` puts the session check from `internal/auth` in front of it.
 3. **Handler.** `libraryPage` in [`internal/web/library.go`](internal/web/library.go) parses the filters and calls `library.Service.List`. It holds no rules and no SQL.
 4. **Service and SQL.** `List` in [`internal/library/entries.go`](internal/library/entries.go) checks the options, then builds and runs the `SELECT` on `user_books` joined to `books`. The tables are in [`internal/db/migrations`](internal/db/migrations).
