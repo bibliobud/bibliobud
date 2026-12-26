@@ -25,11 +25,11 @@ One module, one binary, no Node or asset build step.
 ### Docker
 
 ```sh
-git clone https://github.com/bibliobud/bibliobud && cd bibliobud
-docker build --build-arg VERSION=$(git describe --tags --always) -t bibliobud:local .
 docker run -d --name bibliobud --restart unless-stopped \
-  -p 8080:8080 -v bibliobud-data:/data bibliobud:local
+  -p 8080:8080 -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest
 ```
+
+Images are published for releases after `v0.1.0`. Until there is a newer stable release on the [releases page](https://github.com/bibliobud/bibliobud/releases), [build the image yourself](docs/self-hosting.md#build-the-image-yourself).
 
 Open <http://localhost:8080> and sign up: the first account can always sign up, and later signups are closed unless you set `BIBLIOBUD_SIGNUP=open`. The database lives on the `bibliobud-data` volume.
 
@@ -72,6 +72,7 @@ Every package, its job and what it imports: [`docs/design.md` › Layout](docs/d
 - [`docs/self-hosting.md`](docs/self-hosting.md): Docker, compose, HTTPS and reverse proxies, backups, upgrades.
 - [`docs/design.md`](docs/design.md): goals, data model, API routes, configuration and milestones.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): development setup (including Windows) and checks before a PR.
+- [`docs/releasing.md`](docs/releasing.md): making a release, and who can do what.
 
 ## License
 

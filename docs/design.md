@@ -1015,7 +1015,13 @@ out of the build context. User docs are in `docs/self-hosting.md`.
 - Defaults: `BIBLIOBUD_DB=/data/bibliobud.db`, `BIBLIOBUD_ADDR=:8080`,
   `EXPOSE 8080`. No `HEALTHCHECK`: there's no shell, curl or health
   endpoint.
-- No image is published yet; users build from a checkout.
+- **Published** to `ghcr.io/bibliobud/bibliobud` by
+  `.github/workflows/release.yml`, for `linux/amd64` and `linux/arm64`, on
+  every release after `v0.1.0`. Each platform's image is built and
+  smoke-tested on its own kind of runner. The files that passed are the ones
+  pushed; nothing is rebuilt. A maintainer approves the push. `latest` is the
+  newest stable version. [releasing.md](releasing.md) has the steps, the
+  locks and who can do what.
 - `test/container` smoke-tests a built image (see [Testing](#testing)).
 
 ### Timeouts
@@ -1080,9 +1086,11 @@ and push to `main`, inside a digest-pinned `golang` Alpine image; actions are
 pinned by SHA. It also checks that the image matches go.mod's toolchain
 and the Dockerfile's build stage. `CI / docker` builds the image and runs
 the container smoke test on the runner's Docker. Both checks are required on
-`main`. `smoke-live.yml` runs the smoke test weekly and on demand, plus a
+`main`. `release.yml` runs `CI / test` again on a tagged commit, and the
+container smoke test on each image it is about to publish.
+`smoke-live.yml` runs the smoke test weekly and on demand, plus a
 lookup on the real Open Library; it is separate so that an outage there can't
-block a merge. `CI / docker` and `smoke-live.yml` use `.github/actions/container-smoke`, which puts a
+block a merge. All three use `.github/actions/container-smoke`, which puts a
 report (commit, image ID, Docker version, each step) on the run page and
 keeps it with the container logs for 90 days as an artifact.
 
