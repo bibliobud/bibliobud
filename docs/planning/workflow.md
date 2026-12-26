@@ -42,8 +42,12 @@ that made them; everything needed to resume is here and in the other
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
-7. **Review.** The reviewer checks the PR and reports "ready to merge".
-8. **Merge.** The maintainer merges (merge queue). After the merge the
+7. **Review.** The reviewer checks the PR and reports "ready to merge", then
+   adds the `reviewed` label. The label covers the commit that was reviewed:
+   whoever pushes to the PR afterwards removes it and asks for another look.
+   Only the reviewer adds it (maintainer, 2026-12-26).
+8. **Merge.** The maintainer merges (merge queue) once the PR has the
+   `reviewed` label and its checks pass. After the merge the
    overview pings the reviewer, updates `docs/planning/`, and starts any
    unblocked tasks.
 9. **Clean up.** Archive the finished session; remove its worktree and branch
@@ -55,11 +59,13 @@ that made them; everything needed to resume is here and in the other
 - After each merge it reviews the new range on `main`. It checks structure,
   dependency direction, SOLID as it fits Go, clarity, comments, duplication,
   drift from `design.md`, the quality focus below, and the return test.
-- It files each finding as a GitHub issue, with its severity, in the current
-  release's milestone if it blocks the release and otherwise in the next phase's.
-  Findings that share code go in one issue. It checks for an existing issue first.
-- It runs fix sessions for its findings (same lifecycle as tasks) and manages
-  them. Fix PRs close their issues.
+- It files each finding as a GitHub issue, with its severity, in the *Later*
+  milestone ([why](README.md#tasks-are-github-issues)). Urgent ones also go at the
+  top of its report. Findings that share code go in one issue. It checks for an
+  existing issue first.
+- It runs fix sessions for findings the maintainer has moved into the active
+  milestone (same lifecycle as tasks) and manages them. Fix PRs close their
+  issues.
 
 ### The return test
 

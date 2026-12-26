@@ -40,6 +40,10 @@ decisions, order and the reasons.
   shelves and tags".
 - **Body:** scope, dependencies ("Waits for #42"), trade-offs, and **Done
   when**. State the severity of a bug or risk: high, medium or low.
+- **Milestone:** every new issue starts in *Later*, however severe, so the
+  active milestone doesn't keep growing. Only the maintainer moves one into the
+  active milestone, or says to. Whoever finds something urgent (data loss,
+  security, a release blocker) tells them right away (maintainer, 2026-12-26).
 - **Labels:** the kind of work, plus `needs-maintainer` when the maintainer has
   to decide or do something.
 - **Closing:** the PR body says `Closes #N`, so merging it closes the issue.
@@ -50,8 +54,9 @@ N, H and C for review findings). They are history; don't add more.
 
 ## Lifecycle
 
-1. **Collect.** New work becomes an issue as it comes up: review findings,
-   deferred items, ideas, maintainer requests. Don't leave it in session notes.
+1. **Collect.** New work becomes an issue in *Later* as it comes up: review
+   findings, deferred items, ideas, maintainer requests. Don't leave it in
+   session notes.
 2. **Review.** When a phase closes, the maintainer and agents review the open
    issues: close, order and move them between milestones, and answer the open
    questions in `next.md`.
