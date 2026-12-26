@@ -2,7 +2,7 @@
 
 A self-hostable book tracking app. Scan barcodes, organize your library, import from GoodReads. Built with Go, HTMX, and SQLite.
 
-**Status: pre-release.** The v1 features (scanning, library, shelves, tags, import and export) work; expect rough edges.
+**Status: early release.** [`v0.1.0`](https://github.com/bibliobud/bibliobud/releases/tag/v0.1.0) has the v1 features (scanning, library, shelves, tags, import and export); expect rough edges.
 
 ## What is this?
 

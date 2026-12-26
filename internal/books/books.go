@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -132,26 +131,5 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 	if err := ValidateContact(opts.Contact); err != nil {
 		return nil, fmt.Errorf("books: contact: %w", err)
 	}
-	interval := opts.RequestInterval
-	if interval <= 0 {
-		interval = intervalFor(opts.Contact)
-	}
-	s := &Service{db: db, now: time.Now}
-	base := opts.OpenLibraryURL
-	if base == "" {
-		base = "https://openlibrary.org"
-	}
-	client := opts.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: DefaultTimeout}
-	}
-	base = strings.TrimSuffix(base, "/")
-	s.ol = &openLibrary{
-		base:      base,
-		client:    client,
-		userAgent: userAgentFor(opts.Contact),
-		now:       func() time.Time { return s.now() },
-		state:     newState(interval, time.Now, sleepCtx),
-	}
-	return s, nil
+	return &Service{db: db, ol: newOpenLibrary(opts, time.Now, sleepCtx), now: time.Now}, nil
 }

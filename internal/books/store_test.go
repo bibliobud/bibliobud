@@ -326,13 +326,8 @@ func TestOpenLibraryBackoffAndStats(t *testing.T) {
 		t.Error("a request was sent during the backoff")
 	}
 
-	got := svc.OpenLibraryStats()
-	want := map[string]int64{"books.ok": 1, "search.rate_limited": 1, "books.rate_limited": 1}
-	if !reflect.DeepEqual(got.Requests, want) {
-		t.Errorf("Requests = %v, want %v", got.Requests, want)
-	}
-	if got.Latency["books"].Count != 1 || got.Latency["search"].Count != 1 {
-		t.Errorf("Latency = %+v; want one sent request per endpoint", got.Latency)
+	if got, want := statsLine(svc), " total=3 books.ok=1 books.rate_limited=1 search.rate_limited=1 "; !strings.Contains(got, want) {
+		t.Errorf("stats %q lack %q", got, want)
 	}
 }
 
@@ -399,35 +394,34 @@ func TestServicesIndependent(t *testing.T) {
 	if _, err := b.SearchOpenLibrary(context.Background(), "fox", 0); err != nil {
 		t.Errorf("b was throttled by a's backoff: %v", err)
 	}
-	if got := b.OpenLibraryStats().Requests; !reflect.DeepEqual(got, map[string]int64{"search.ok": 1}) {
-		t.Errorf("b.Requests = %v; want only its own search", got)
+	if got, want := statsLine(b), " total=1 search.ok=1 "; !strings.Contains(got, want) {
+		t.Errorf("b's stats %q lack %q: want only its own search", got, want)
 	}
+}
+
+// statsLine is what svc.LogStats logs.
+func statsLine(svc *books.Service) string {
+	var b strings.Builder
+	svc.LogStats(slog.New(slog.NewTextHandler(&b, nil)))
+	return b.String()
 }
 
 func TestLogStats(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.AddEdition("9780140328721", bookstest.Edition{Title: "Fantastic Mr. Fox"})
-	var buf strings.Builder
-	logger := slog.New(slog.NewTextHandler(&buf, nil))
-	// No traffic yet: nothing logged.
-	svc.LogStats(logger)
-	if buf.Len() != 0 {
-		t.Errorf("idle service logged: %q", buf.String())
+	if line := statsLine(svc); line != "" {
+		t.Errorf("idle service logged: %q", line)
 	}
 	if _, _, err := svc.Lookup(context.Background(), "9780140328721"); err != nil {
 		t.Fatal(err)
 	}
-	svc.LogStats(logger)
-	line := buf.String()
+	line := statsLine(svc)
 	for _, want := range []string{"open library traffic", "base=" + ol.URL + " ", "total=1", "books.ok=1", "books.latency_max_ms="} {
 		if !strings.Contains(line, want) {
 			t.Errorf("summary %q lacks %q", line, want)
 		}
 	}
-	// Nothing new: no line.
-	buf.Reset()
-	svc.LogStats(logger)
-	if buf.Len() != 0 {
-		t.Errorf("quiet period logged: %q", buf.String())
+	if line := statsLine(svc); line != "" {
+		t.Errorf("quiet period logged: %q", line)
 	}
 }

@@ -3,9 +3,12 @@ package books
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -177,94 +180,105 @@ func TestNegCache(t *testing.T) {
 	}
 }
 
-// TestGetOutcomes drives get against a fake server with a fake clock and
-// checks the limiter, backoff, negative cache and metrics together.
-func TestGetOutcomes(t *testing.T) {
-	var (
-		mu     sync.Mutex
-		status = http.StatusOK
-		header = ""
-		hits   int
-	)
-	clock := newFakeClock()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		hits++
-		clock.advance(300 * time.Millisecond) // upstream latency
-		if header != "" {
-			w.Header().Set("Retry-After", header)
-		}
-		if status != http.StatusOK {
-			w.WriteHeader(status)
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
+// newTestClient returns a client on clock whose requests go to handler,
+// one second apart.
+func newTestClient(t *testing.T, clock *fakeClock, handler http.HandlerFunc) *openLibrary {
+	t.Helper()
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	st := newState(time.Second, clock.now, clock.sleep)
-	o := &openLibrary{base: srv.URL, client: srv.Client(), now: clock.now, state: st}
-	ctx := context.Background()
-	set := func(s int, h string) { mu.Lock(); status, header = s, h; mu.Unlock() }
-	search := func() error { _, err := o.search(ctx, "fox", 5); return err }
+	return newOpenLibrary(Options{OpenLibraryURL: srv.URL, HTTPClient: srv.Client(), RequestInterval: time.Second},
+		clock.now, clock.sleep)
+}
 
-	// Unknown ISBN: one request, then the cache answers.
+// TestAnswers checks what each kind of answer from Open Library leads to:
+// the error, the outcome counted, and how long we stop asking.
+func TestAnswers(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		status     int
+		retryAfter string
+		wantErr    error // nil, or matched with errors.Is
+		outcome    string
+		backoff    time.Duration
+	}{
+		{"ok", http.StatusOK, "", nil, outcomeOK, 0},
+		{"500", http.StatusInternalServerError, "", ErrUnavailable, outcomeUnavailable, 0},
+		{"503 with Retry-After", http.StatusServiceUnavailable, "5", ErrUnavailable, outcomeUnavailable, 5 * time.Second},
+		{"429 with Retry-After", http.StatusTooManyRequests, "30", errRateLimited, outcomeRateLimited, 30 * time.Second},
+		{"429 without Retry-After", http.StatusTooManyRequests, "", errRateLimited, outcomeRateLimited, defaultBackoff},
+		{"429 with Retry-After 0", http.StatusTooManyRequests, "0", errRateLimited, outcomeRateLimited, defaultBackoff},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := newFakeClock()
+			var hits atomic.Int64
+			o := newTestClient(t, clock, func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				if tt.retryAfter != "" {
+					w.Header().Set("Retry-After", tt.retryAfter)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(`{}`))
+			})
+			search := func() error { _, err := o.search(t.Context(), "fox", 5); return err }
+
+			if err := search(); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if n := o.metrics.requests["search."+tt.outcome]; n != 1 {
+				t.Errorf("counted %v, want one search.%s", o.metrics.requests, tt.outcome)
+			}
+			if tt.backoff > 0 {
+				clock.advance(tt.backoff - time.Nanosecond)
+				if err := search(); !errors.Is(err, errRateLimited) || hits.Load() != 1 {
+					t.Errorf("just before the backoff ends: err = %v, %d requests sent; want 1", err, hits.Load())
+				}
+				clock.advance(time.Nanosecond)
+			}
+			if err := search(); !errors.Is(err, tt.wantErr) || hits.Load() != 2 {
+				t.Errorf("next search: err = %v, %d requests sent; want 2", err, hits.Load())
+			}
+			// Without a backoff, the second search waited its turn.
+			if tt.backoff == 0 && o.metrics.maxWait != time.Second {
+				t.Errorf("recorded wait = %v, want 1s", o.metrics.maxWait)
+			}
+		})
+	}
+}
+
+func TestUnknownISBNAskedOnce(t *testing.T) {
+	var hits atomic.Int64
+	o := newTestClient(t, newFakeClock(), func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	})
 	for range 2 {
-		if _, err := o.edition(ctx, "9780306406157"); !errors.Is(err, ErrNotFound) {
+		if _, err := o.edition(t.Context(), "9780306406157"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("edition err = %v", err)
 		}
 	}
-	if hits != 1 {
-		t.Fatalf("hits = %d, want 1", hits)
+	if hits.Load() != 1 {
+		t.Errorf("%d requests sent, want 1", hits.Load())
 	}
-	// A 503 with Retry-After backs off too.
-	set(http.StatusServiceUnavailable, "5")
-	if err := search(); !errors.Is(err, ErrUnavailable) || errors.Is(err, errRateLimited) {
-		t.Fatalf("503 err = %v", err)
+	if want := map[string]int64{"books.not_found": 1, "books.cached_not_found": 1}; !maps.Equal(o.metrics.requests, want) {
+		t.Errorf("counted %v, want %v", o.metrics.requests, want)
 	}
-	set(http.StatusOK, "")
-	if err := search(); !errors.Is(err, errRateLimited) {
-		t.Fatalf("during 503 backoff err = %v", err)
-	}
-	clock.advance(5 * time.Second)
-	// 429 with no Retry-After: the default backoff.
-	set(http.StatusTooManyRequests, "")
-	if err := search(); !errors.Is(err, errRateLimited) {
-		t.Fatalf("429 err = %v", err)
-	}
-	set(http.StatusOK, "")
-	clock.advance(defaultBackoff - time.Second)
-	if err := search(); !errors.Is(err, errRateLimited) {
-		t.Fatalf("before default backoff ends err = %v", err)
-	}
-	clock.advance(time.Second)
-	if err := search(); err != nil {
-		t.Fatalf("after backoff err = %v", err)
-	}
-	// The next call right away waits its turn on the fake clock.
-	if err := search(); err != nil {
-		t.Fatal(err)
-	}
+}
 
-	s := st.metrics.snapshot()
-	want := map[string]int64{
-		"books.not_found": 1, "books.cached_not_found": 1,
-		"search.unavailable": 1, "search.rate_limited": 3, "search.ok": 2,
+func TestMetricsSummary(t *testing.T) {
+	m := newMetrics()
+	m.count(endpointBooks, outcomeCachedNotFound)
+	if got := m.summary(); got != nil {
+		t.Errorf("summary after only a cache hit = %v, want nil", got)
 	}
-	for k, v := range want {
-		if s.Requests[k] != v {
-			t.Errorf("Requests[%q] = %d, want %d (all: %v)", k, s.Requests[k], v, s.Requests)
-		}
+	for _, d := range []time.Duration{100 * time.Millisecond, 300 * time.Millisecond} {
+		m.count(endpointBooks, outcomeOK)
+		m.observeLatency(endpointBooks, d)
+		m.observeWait(2 * d)
 	}
-	if len(s.Requests) != len(want) {
-		t.Errorf("Requests = %v", s.Requests)
-	}
-	lat := s.Latency[endpointSearch]
-	if lat.Count != 4 || lat.MaxMS != 300 || lat.Buckets["le_500ms"] != 4 {
-		t.Errorf("search latency = %+v", lat)
-	}
-	if s.LimiterWait.MaxMS != 700 {
-		t.Errorf("limiter wait = %+v; want max 700ms (1s interval minus 300ms latency)", s.LimiterWait)
+	want := []any{"total", int64(2), "books.cached_not_found", int64(1), "books.ok", int64(2),
+		"books.latency_avg_ms", int64(200), "books.latency_max_ms", int64(300), "limiter_wait_max_ms", int64(600)}
+	if got := m.summary(); !slices.Equal(got, want) {
+		t.Errorf("summary = %v\nwant %v", got, want)
 	}
 }
 
@@ -283,26 +297,8 @@ func TestNewInterval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := s.ol.state.limiter.interval; got != tt.want {
+		if got := s.ol.limiter.interval; got != tt.want {
 			t.Errorf("%s: interval = %v, want %v", tt.name, got, tt.want)
 		}
-	}
-}
-
-func TestTooManyRequestsZeroRetryAfter(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	t.Cleanup(srv.Close)
-	clock := newFakeClock()
-	st := newState(time.Second, clock.now, clock.sleep)
-	o := &openLibrary{base: srv.URL, client: srv.Client(), now: clock.now, state: st}
-	if _, err := o.search(context.Background(), "x", 5); !errors.Is(err, errRateLimited) {
-		t.Fatalf("429 err = %v", err)
-	}
-	clock.advance(defaultBackoff - time.Second)
-	if _, err := o.search(context.Background(), "x", 5); !errors.Is(err, errRateLimited) {
-		t.Fatalf("Retry-After: 0 didn't back off: %v", err)
 	}
 }
