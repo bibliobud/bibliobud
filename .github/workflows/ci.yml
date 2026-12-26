@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # In a release, github.workflow is Release, so it gets its own group.
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -79,7 +80,7 @@ jobs:
 
   docker:
     name: docker
-    if: github.workflow == 'CI' # a release builds and tests its own images
+    if: github.workflow != 'Release' # it builds and tests its own images
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

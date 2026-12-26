@@ -170,7 +170,8 @@ jobs:
 
       - name: draft the release
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then # drafted by an earlier attempt
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<< "$releases"; then # drafted by an earlier attempt
             gh release upload "$TAG" --clobber smoke-test-*.md
             exit
           fi

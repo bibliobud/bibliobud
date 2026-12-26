@@ -67,6 +67,7 @@ Nothing is published, and `latest` doesn't move, unless every test passes.
 | A test found a real problem | Fix it on `main` and release the next version. Leave the tag. |
 | `publish` failed halfway | **Re-run failed jobs** and approve again. It pushes the same tested images. |
 | `check` says the approval isn't set up | Do the [first-time setup](#first-time-setup), then re-run |
+| `latest` didn't move | A newer `v*` tag exists, even if its release failed. Release a version newer than that tag. |
 | A published release is bad | Release a fixed version. Don't move or delete the old tag. |
 
 ## Who can do what
@@ -93,7 +94,9 @@ What these locks don't do:
 - **The approval covers only jobs that name the `release` environment.** A
   maintainer could push a branch with a different workflow and publish
   without approval. The team is the real lock, so keep it small. The
-  attestation check catches such an image, because it names `release.yml`.
+  [attestation check](self-hosting.md#check-where-an-image-came-from) catches
+  such an image, because it names both `release.yml` and the tag. It needs
+  both: an edited `release.yml` on a branch has the same name.
 - **With one maintainer, the same person pushes the tag and approves.** When
   there is a second, turn on **Prevent self-review** on the environment.
 - **GitHub can't tell an agent from the person whose login it uses.** Agents
