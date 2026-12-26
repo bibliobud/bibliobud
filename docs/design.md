@@ -1036,12 +1036,11 @@ CI (`.github/workflows/ci.yml`, check `CI / test`) runs gofmt, `go vet`,
 staticcheck, `go build` and `go test -race` on every PR, merge-queue entry
 and push to `main`, inside a digest-pinned `golang` Alpine image; actions are
 pinned by SHA. It also checks that the image matches go.mod's toolchain
-and the Dockerfile's build stage. `CI / test` is a required check on
-`main`. `CI / docker` builds the image and runs the container smoke test
-on the runner's Docker; it isn't required unless the maintainer makes it
-so. `smoke-live.yml` runs the same test weekly and on demand, plus a lookup
-on the real Open Library; it is separate so that an outage there can't
-block a merge. Both use `.github/actions/container-smoke`, which puts a
+and the Dockerfile's build stage. `CI / docker` builds the image and runs
+the container smoke test on the runner's Docker. Both checks are required on
+`main`. `smoke-live.yml` runs the smoke test weekly and on demand, plus a
+lookup on the real Open Library; it is separate so that an outage there can't
+block a merge. `CI / docker` and `smoke-live.yml` use `.github/actions/container-smoke`, which puts a
 report (commit, image ID, Docker version, each step) on the run page and
 keeps it with the container logs for 90 days as an artifact.
 
