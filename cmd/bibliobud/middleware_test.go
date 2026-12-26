@@ -17,14 +17,15 @@ import (
 )
 
 // panicHandler wraps a handler that panics with v after doing pre in the
-// real middleware chain (wrap), with the real API and web error pages.
-func panicHandler(t *testing.T, pre func(w http.ResponseWriter), v any) http.Handler {
+// real middleware chain (withMiddleware), with the real API and web error
+// pages. The chain logs to logTo.
+func panicHandler(t *testing.T, logTo io.Writer, pre func(w http.ResponseWriter), v any) http.Handler {
 	t.Helper()
 	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.NewTextHandler(logTo, nil))
 	a := api.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	ui, err := web.New(logger, svc.auth, svc.books, svc.lib, svc.imp)
 	if err != nil {
@@ -34,7 +35,7 @@ func panicHandler(t *testing.T, pre func(w http.ResponseWriter), v any) http.Han
 		pre(w)
 		panic(v)
 	})
-	return wrap(logger, deadline.Default, a.InternalError, ui.InternalError, inner)
+	return withMiddleware(logger, nil, deadline.Default, a, ui, inner)
 }
 
 func setHeaders(w http.ResponseWriter) {
@@ -43,7 +44,7 @@ func setHeaders(w http.ResponseWriter) {
 }
 
 func TestRecoverPanicsAPI(t *testing.T) {
-	h := panicHandler(t, setHeaders, "boom")
+	h := panicHandler(t, io.Discard, setHeaders, "boom")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, tlsRequest("GET", "/api/v1/me"))
 
@@ -69,7 +70,7 @@ func TestRecoverPanicsWeb(t *testing.T) {
 		{"htmx", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := panicHandler(t, setHeaders, "boom")
+			h := panicHandler(t, io.Discard, setHeaders, "boom")
 			req := tlsRequest("POST", "/books/1/entry")
 			if tc.htmx {
 				req.Header.Set("HX-Request", "true")
@@ -128,7 +129,7 @@ func TestRecoverPanicsAbort(t *testing.T) {
 		{"after flush", func(w http.ResponseWriter) { http.NewResponseController(w).Flush() }, "boom"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := panicHandler(t, tc.pre, tc.v)
+			h := panicHandler(t, io.Discard, tc.pre, tc.v)
 			rec := httptest.NewRecorder()
 			defer func() {
 				if v := recover(); v != http.ErrAbortHandler {
@@ -145,7 +146,7 @@ func TestRecoverPanicsAbort(t *testing.T) {
 }
 
 func TestRecoverPanicsPassesThrough(t *testing.T) {
-	h := recoverPanics(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil,
+	h := recoverPanics(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusTeapot)
 		}))
@@ -153,6 +154,62 @@ func TestRecoverPanicsPassesThrough(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if rec.Code != http.StatusTeapot {
 		t.Errorf("status = %d, want 418", rec.Code)
+	}
+}
+
+// TestRequestLog checks that requests answered by the middleware itself
+// are logged with the status the client got: panic recovery and
+// cross-origin protection must run inside the request log.
+func TestRequestLog(t *testing.T) {
+	t.Run("panic", func(t *testing.T) {
+		var logs strings.Builder
+		h := panicHandler(t, &logs, setHeaders, "boom")
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/library", nil))
+		for _, want := range []string{`msg="handler panic"`, "msg=request method=GET path=/library status=500"} {
+			if !strings.Contains(logs.String(), want) {
+				t.Errorf("log lacks %s:\n%s", want, logs.String())
+			}
+		}
+	})
+	t.Run("cross-origin", func(t *testing.T) {
+		var logs strings.Builder
+		h := testHandlerLogging(t, &logs)
+		req := httptest.NewRequest("POST", "/login", nil)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if want := "msg=request method=POST path=/login status=403"; !strings.Contains(logs.String(), want) {
+			t.Errorf("log lacks %s:\n%s", want, logs.String())
+		}
+	})
+}
+
+// TestSecurityHeadersOnErrors checks that requests turned away before or
+// by the routes still get the security headers. Panics are covered by
+// TestRecoverPanicsAPI and TestRecoverPanicsWeb.
+func TestSecurityHeadersOnErrors(t *testing.T) {
+	h := testHandler(t)
+	for _, tt := range []struct {
+		method, path string
+		wantStatus   int
+	}{
+		{"POST", "/login", http.StatusForbidden},
+		{"POST", "/api/v1/session", http.StatusForbidden},
+		{"GET", "/no-such-page", http.StatusNotFound},
+		{"GET", "/api/v1/me", http.StatusUnauthorized},
+	} {
+		req := tlsRequest(tt.method, tt.path)
+		req.Header.Set("Sec-Fetch-Site", "cross-site") // rejects the POSTs only
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.wantStatus {
+			t.Errorf("%s %s: status = %d, want %d", tt.method, tt.path, rec.Code, tt.wantStatus)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+			t.Errorf("%s %s: Content-Security-Policy = %q", tt.method, tt.path, got)
+		}
+		if rec.Header().Get("Strict-Transport-Security") == "" {
+			t.Errorf("%s %s: no Strict-Transport-Security", tt.method, tt.path)
+		}
 	}
 }
 

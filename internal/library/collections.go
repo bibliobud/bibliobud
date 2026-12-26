@@ -405,12 +405,6 @@ func (s *Service) Shelves(ctx context.Context, userID int64) ([]Shelf, error) {
 	return shelves(cs), err
 }
 
-// Shelf returns one of the user's shelves, or ErrShelfNotFound.
-func (s *Service) Shelf(ctx context.Context, userID, shelfID int64) (Shelf, error) {
-	c, err := shelfKind.get(ctx, s.db, userID, shelfID)
-	return c.shelf(), err
-}
-
 // ShelfInput is a new shelf. Position is 0 to MaxPosition.
 type ShelfInput struct {
 	Name     string
@@ -473,12 +467,6 @@ func (s *Service) RemoveFromShelf(ctx context.Context, userID, shelfID, bookID i
 func (s *Service) Tags(ctx context.Context, userID int64) ([]Tag, error) {
 	cs, err := tagKind.list(ctx, s.db, userID)
 	return tags(cs), err
-}
-
-// Tag returns one of the user's tags, or ErrTagNotFound.
-func (s *Service) Tag(ctx context.Context, userID, tagID int64) (Tag, error) {
-	c, err := tagKind.get(ctx, s.db, userID, tagID)
-	return c.tag(), err
 }
 
 // CreateTag adds a tag. The name is trimmed. It returns a

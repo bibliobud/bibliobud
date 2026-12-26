@@ -62,11 +62,17 @@ func TestHandlerCrossOrigin(t *testing.T) {
 
 func testHandler(t *testing.T) http.Handler {
 	t.Helper()
+	return testHandlerLogging(t, io.Discard)
+}
+
+// testHandlerLogging is testHandler with its log written to logTo.
+func testHandlerLogging(t *testing.T, logTo io.Writer) http.Handler {
+	t.Helper()
 	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil, deadline.Default)
+	h, err := newHandler(slog.New(slog.NewTextHandler(logTo, nil)), svc, nil, deadline.Default)
 	if err != nil {
 		t.Fatal(err)
 	}

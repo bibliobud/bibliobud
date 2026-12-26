@@ -23,10 +23,10 @@ const (
 	MaxPasswordBytes = 72
 )
 
-// ValidateUsername checks the username rules: 3 to 32 ASCII letters,
+// validateUsername checks the username rules: 3 to 32 ASCII letters,
 // digits, '_', '-' or '.'. ASCII only, because SQLite's lower() folds only
 // ASCII; no '@', so a login string is a username or an email, never both.
-func ValidateUsername(username string) error {
+func validateUsername(username string) error {
 	if len(username) < MinUsernameLen || len(username) > MaxUsernameLen {
 		return &ValidationError{"username", fmt.Sprintf("must be %d to %d characters", MinUsernameLen, MaxUsernameLen)}
 	}
@@ -40,8 +40,8 @@ func ValidateUsername(username string) error {
 	return nil
 }
 
-// ValidateEmail checks an optional email address. "" is valid (no email).
-func ValidateEmail(email string) error {
+// validateEmail checks an optional email address. "" is valid (no email).
+func validateEmail(email string) error {
 	if email == "" {
 		return nil
 	}
@@ -55,7 +55,9 @@ func ValidateEmail(email string) error {
 	return nil
 }
 
-// validatePassword checks a new password, reporting errors for field.
+// validatePassword checks a new password: at least 8 characters and at most
+// 72 bytes (bcrypt's limit; longer passwords are rejected, not truncated).
+// Errors are reported for field.
 func validatePassword(field, password string) error {
 	if utf8.RuneCountInString(password) < MinPasswordLen {
 		return &ValidationError{field, fmt.Sprintf("must be at least %d characters", MinPasswordLen)}
@@ -64,13 +66,6 @@ func validatePassword(field, password string) error {
 		return &ValidationError{field, fmt.Sprintf("must be at most %d bytes", MaxPasswordBytes)}
 	}
 	return nil
-}
-
-// ValidatePassword checks the rules for a new password: at least 8
-// characters and at most 72 bytes (bcrypt's limit; longer passwords are
-// rejected, not truncated).
-func ValidatePassword(password string) error {
-	return validatePassword("password", password)
 }
 
 func (s *Service) hash(password string) ([]byte, error) {
@@ -120,13 +115,13 @@ func anyUsers(ctx context.Context, q queryer) (bool, error) {
 func (s *Service) Signup(ctx context.Context, username, email, password string) (User, error) {
 	username = strings.TrimSpace(username)
 	email = strings.TrimSpace(email)
-	if err := ValidateUsername(username); err != nil {
+	if err := validateUsername(username); err != nil {
 		return User{}, err
 	}
-	if err := ValidateEmail(email); err != nil {
+	if err := validateEmail(email); err != nil {
 		return User{}, err
 	}
-	if err := ValidatePassword(password); err != nil {
+	if err := validatePassword("password", password); err != nil {
 		return User{}, err
 	}
 	// Hash before taking the write lock: it is the slow part.

@@ -17,7 +17,7 @@ func sampleBook() bookData {
 	cv := newCopyView(7, copyForm{Format: "hardcover", Condition: "good", Signed: true, AcquiredOn: "2020-01-01", Notes: "n"})
 	cv.Errors = fieldErrors{"format": "bad"}
 	return bookData{
-		Book:      library.Book{ID: 1, ISBN13: "9780441013593", Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", PublishedYear: 1965, PageCount: 600},
+		Book:      books.Book{ID: 1, ISBN13: "9780441013593", Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", PublishedYear: 1965, PageCount: 600},
 		InLibrary: true,
 		Entry: library.Detail{
 			Entry:  library.Entry{Status: library.StatusReading, Rating: 3, CopyCount: 1},

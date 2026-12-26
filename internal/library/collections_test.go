@@ -61,8 +61,8 @@ func TestShelfCRUD(t *testing.T) {
 	if err := s.DeleteShelf(ctx, uid, fav.ID); !errors.Is(err, ErrShelfNotFound) {
 		t.Fatalf("second delete = %v", err)
 	}
-	if _, err := s.Shelf(ctx, uid, fav.ID); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("Shelf after delete = %v", err)
+	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); shelfNames(ss) != "Aardvarks,Attic" {
+		t.Fatalf("shelves after delete = %+v", ss)
 	}
 }
 
@@ -133,8 +133,8 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	if len(d.Shelves) != 1 || d.Shelves[0].Name != "SF" || len(d.Tags) != 1 || d.Tags[0].Name != "classic" {
 		t.Fatalf("detail = %+v", d)
 	}
-	if got, _ := s.Shelf(ctx, uid, sh.ID); got.BookCount != 1 {
-		t.Fatalf("book count = %d", got.BookCount)
+	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); len(ss) != 1 || ss[0].BookCount != 1 {
+		t.Fatalf("shelves = %+v; want one with one book", ss)
 	}
 
 	// Removing is idempotent.
@@ -182,11 +182,11 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	if n := count(t, db, `SELECT count(*) FROM shelf_books`) + count(t, db, `SELECT count(*) FROM book_tags`); n != 0 {
 		t.Fatalf("%d links left after removing entry", n)
 	}
-	if _, err := s.Shelf(ctx, uid, sh2.ID); err != nil {
-		t.Fatal(err)
+	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); len(ss) != 1 || ss[0].ID != sh2.ID {
+		t.Fatalf("shelves after removing entry = %+v", ss)
 	}
-	if _, err := s.Tag(ctx, uid, tag2.ID); err != nil {
-		t.Fatal(err)
+	if ts := must[[]Tag](t)(s.Tags(ctx, uid)); len(ts) != 1 || ts[0].ID != tag2.ID {
+		t.Fatalf("tags after removing entry = %+v", ts)
 	}
 }
 
@@ -229,8 +229,8 @@ func TestCrossUser(t *testing.T) {
 	if _, err := s.CreateShelf(ctx, other.ID, ShelfInput{Name: "Mine"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Shelf(ctx, other.ID, sh.ID); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("other's Shelf = %v", err)
+	if ss := must[[]Shelf](t)(s.Shelves(ctx, other.ID)); len(ss) != 1 || ss[0].ID == sh.ID {
+		t.Fatalf("other's shelves = %+v; want only their own", ss)
 	}
 	if err := s.AddToShelf(ctx, other.ID, sh.ID, bid); !errors.Is(err, ErrShelfNotFound) {
 		t.Fatalf("other's AddToShelf = %v", err)
