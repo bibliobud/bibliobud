@@ -57,6 +57,10 @@ type Record struct {
 	// Skip, if not empty, says why the row is not imported. It counts
 	// as skipped, not failed.
 	Skip string
+
+	// Invalid, if not empty, says why the row can't be imported. It
+	// counts as failed, and the message is listed.
+	Invalid string
 }
 
 // RowError is a problem with one row. The row may still have been
@@ -163,6 +167,11 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 		}
 		if rec.Skip != "" {
 			res.Skipped++
+			continue
+		}
+		if rec.Invalid != "" {
+			res.Failed++
+			res.addError(rec.Row, rec.Invalid)
 			continue
 		}
 		created, err := s.apply(ctx, userID, src, rec, &res)

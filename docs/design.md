@@ -752,6 +752,15 @@ registered in `cmd/bibliobud` (`newServices`).
   missing, malformed CSV, or more than 50 000 rows fail the whole file.
   Row numbers are spreadsheet rows (the header is row 1), which can differ
   from line numbers when a review spans lines.
+- **Short rows.** A row with fewer fields than the header fails and stores
+  nothing; the other rows are imported. The usual cause is a file cut off
+  part-way, where the row's last value may be only half there. A cut can't
+  be detected between two rows, in the last column, or in the header after
+  the required columns, because the exports have no row count or end marker.
+  With the services' own column order, such a cut leaves things out but
+  doesn't store a wrong book. Excel can also shorten rows when it saves a
+  CSV whose last column is empty, as Hardcover's often is; import the
+  original export instead.
 - **Books.** Matched by ISBN-13, then ISBN-10, else stored as a new book
   with `source` set to the import's (`goodreads`, `hardcover`). Data is
   trimmed to fit like Open Library data, not rejected. An invalid ISBN is
