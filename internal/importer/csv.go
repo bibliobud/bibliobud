@@ -113,7 +113,7 @@ func (t *Table) Rows(fn func(Row) (Record, bool, []string)) ([]Record, []RowErro
 		}
 		if len(row.rec) < t.fields {
 			recs = append(recs, Record{Row: row.Num, Invalid: fmt.Sprintf(
-				"not imported: the row has %d of %d columns; the file may be cut off", len(row.rec), t.fields)})
+				"not imported: the row has %d of %d columns; the file may be cut off, so export it again", len(row.rec), t.fields)})
 			continue
 		}
 		rec, keep, problems := fn(row)

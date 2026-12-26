@@ -758,9 +758,9 @@ registered in `cmd/bibliobud` (`newServices`).
   be detected between two rows, in the last column, or in the header after
   the required columns, because the exports have no row count or end marker.
   With the services' own column order, such a cut leaves things out but
-  doesn't store a wrong book. Excel can also shorten rows when it saves a CSV whose
-  last column is empty, as Hardcover's often is; import the original export
-  instead.
+  doesn't store a wrong book. Excel can also shorten rows when it saves a
+  CSV whose last column is empty, as Hardcover's often is; import the
+  original export instead.
 - **Books.** Matched by ISBN-13, then ISBN-10, else stored as a new book
   with `source` set to the import's (`goodreads`, `hardcover`). Data is
   trimmed to fit like Open Library data, not rejected. An invalid ISBN is

@@ -42,11 +42,11 @@ func TestParseCutOffFile(t *testing.T) {
 		invalid string // the last row's Invalid message
 	}{
 		{"in a title", goodreads.Source, goodreadsCSV, "1005,Shar", 5,
-			"not imported: the row has 2 of 24 columns; the file may be cut off"},
+			"not imported: the row has 2 of 24 columns; the file may be cut off, so export it again"},
 		{"in a quoted field", goodreads.Source, goodreadsCSV, `"did-not-finish, bor`, 4,
-			"not imported: the row has 17 of 24 columns; the file may be cut off"},
+			"not imported: the row has 17 of 24 columns; the file may be cut off, so export it again"},
 		{"in a Hardcover row", hardcover.Source, hardcoverCSV, "Quiet Harb", 2,
-			"not imported: the row has 1 of 37 columns; the file may be cut off"},
+			"not imported: the row has 1 of 37 columns; the file may be cut off, so export it again"},
 		{"between rows", goodreads.Source, goodreadsCSV, "to-read,,,,0,0\n", 2, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
