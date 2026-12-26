@@ -42,8 +42,12 @@ that made them; everything needed to resume is here and in the other
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
-7. **Review.** The reviewer checks the PR and reports "ready to merge".
-8. **Merge.** The maintainer merges (merge queue). After the merge the
+7. **Review.** The reviewer checks the PR and reports "ready to merge", then
+   adds the `reviewed` label. The label covers the commit that was reviewed:
+   whoever pushes to the PR afterwards removes it and asks for another look.
+   Only the reviewer adds it (maintainer, 2026-12-26).
+8. **Merge.** The maintainer merges (merge queue) once the PR has the
+   `reviewed` label and its checks pass. After the merge the
    overview pings the reviewer, updates `docs/planning/`, and starts any
    unblocked tasks.
 9. **Clean up.** Archive the finished session; remove its worktree and branch
