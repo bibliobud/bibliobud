@@ -63,6 +63,7 @@ internal/
   routing/           id parsing (ParseID) and 405 Allow lookup, shared by web and api
   realip/            client address and scheme behind trusted proxies
   deadline/          request body and large-transfer deadlines
+test/container/      smoke test of a built image, through docker and HTTP
 ```
 
 `web` and `api` call into `auth`, `books`, `library` and `importer`.
