@@ -15,9 +15,10 @@ import (
 // Table reads a CSV export with a header row. Columns are found by name,
 // so their order doesn't matter and extra columns are ignored.
 type Table struct {
-	r    *csv.Reader
-	cols map[string]int
-	row  int
+	r      *csv.Reader
+	cols   map[string]int
+	fields int // how many fields the header has
+	row    int
 }
 
 // Row is one data row of a Table.
@@ -35,8 +36,8 @@ func OpenTable(r io.Reader, required ...string) (*Table, error) {
 		br.Discard(3)
 	}
 	cr := csv.NewReader(br)
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
+	cr.FieldsPerRecord = -1 // Rows checks for short rows, so that one doesn't fail the file
+	cr.LazyQuotes = true    // a stray quote in a title or review doesn't fail the file either
 	header, err := cr.Read()
 	if errors.Is(err, io.EOF) {
 		return nil, &FormatError{"the file is empty"}
@@ -44,7 +45,7 @@ func OpenTable(r io.Reader, required ...string) (*Table, error) {
 	if err != nil {
 		return nil, csvError(err)
 	}
-	t := &Table{r: cr, cols: map[string]int{}, row: 1}
+	t := &Table{r: cr, cols: map[string]int{}, fields: len(header), row: 1}
 	for i, name := range header {
 		name = strings.TrimSpace(name)
 		if _, dup := t.cols[name]; !dup {
@@ -95,6 +96,10 @@ func (r Row) Get(col string) string {
 // Rows reads every data row of t, calling fn for each. fn returns the
 // row's record, whether to keep it, and any problems with the row. Rows
 // collects them into a ParseFunc's results.
+//
+// A row with fewer fields than the header is returned as an Invalid
+// record without calling fn. The usual cause is a file cut off part-way,
+// so the row's last value may be only half there.
 func (t *Table) Rows(fn func(Row) (Record, bool, []string)) ([]Record, []RowError, error) {
 	var recs []Record
 	var errs []RowError
@@ -105,6 +110,11 @@ func (t *Table) Rows(fn func(Row) (Record, bool, []string)) ([]Record, []RowErro
 		}
 		if err != nil {
 			return nil, nil, err
+		}
+		if len(row.rec) < t.fields {
+			recs = append(recs, Record{Row: row.Num, Invalid: fmt.Sprintf(
+				"not imported: the row has %d of %d columns; the file may be cut off", len(row.rec), t.fields)})
+			continue
 		}
 		rec, keep, problems := fn(row)
 		for _, p := range problems {
