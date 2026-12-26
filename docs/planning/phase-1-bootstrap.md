@@ -1,22 +1,20 @@
 # Phase 1: Bootstrap
 
-Status: **Active.** This is the plan of record for current work. Started 2026-12-08.
+Status: **Done.** Started 2026-12-08, closed 2026-12-26. Work continues in
+[phase 2](phase-2-hardening.md).
 
-## Current status (2026-12-20)
+## Status at close (2026-12-26)
 
-- `main` is at `31de620` (#30). No open PRs, no tags.
-- All code work for phase 1 is merged, and the reviewer's last pass (`31de620`)
-  was clean. The reviewer is paused.
-- **Only the milestone 5 container smoke test is left.** It hasn't run because
-  the first dev machine had no Docker.
-- **Next, in order:**
-  1. Container smoke test (below).
-  2. Close phase 1:
-     - review `next.md` with the maintainer and answer its open questions;
-     - promote it to `phase-2-<theme>.md`;
-     - start a fresh `next.md`;
-     - set this file to Done.
-  3. Tag v1. This depends on the release questions in `next.md`.
+- All planned code work is merged.
+- **The milestone 5 container smoke test passed** (`dcf1528`, Docker Desktop on
+  `linux/amd64`): every step below, plus a new container on the same volume,
+  clean logs and a non-root process. Not covered: `linux/arm64`, bind mounts, a
+  reverse proxy, built-in TLS. `test/container` (#32) now automates it in CI.
+- The reviewer checked the whole repo against
+  [the return test](workflow.md#the-return-test): it mostly passes. The fixes
+  worth having before the release are in #33. The rest are phase 2 issues. Its
+  closing check of `f9e5a6e` found nothing that blocks the release.
+- What's left before the tag is in the [v0.1.0 milestone](https://github.com/bibliobud/bibliobud/milestone/1).
 - How the sessions run, and how to resume on another computer:
   [workflow.md](workflow.md).
 
@@ -31,19 +29,10 @@ Then sign up, add a book by ISBN, import
 `internal/importer/goodreads/testdata/goodreads.csv`, and export from settings.
 Re-run the import: it should update entries and create no duplicates.
 
-## Remaining work
+## Goal
 
-Phase 1 closes when all of these are merged and milestone 5 is smoke-tested.
-
-| Task | Scope | State |
-|---|---|---|
-| N3 | Request read deadlines, server timeouts | Merged (#26) |
-| T9 ship | Dockerfile, self-hosting docs, README, panic recovery, CSP, append-only migrations | Merged (#25, #28). "Add a user" not taken; queued in next.md |
-| Milestone 5 smoke | Build and run the container; sign up, add a book, import, export | Pending; needs Docker on the maintainer's machine (CI / docker builds the image) |
-| Reviewer cleanup | Two PRs, unblocked by #26: web (H2, H3), api (H1, H5, N4, N5); H4 goes to whichever lands second | Merged (#29 web: H2, H3; #30 api: H1, H4, H5, N4, N5) |
-
-Goal: go from a design doc to a self-hostable v1. The v1 goals and milestones
-are in [`design.md`](../design.md).
+Go from a design doc to a self-hostable v1. The v1 goals and milestones are
+in [`design.md`](../design.md).
 
 ## Outcome
 
@@ -54,14 +43,17 @@ are in [`design.md`](../design.md).
 | 3. Library | Entries, copies, shelves, tags, filters | #12, #17 | Passed |
 | 4. Portability | Goodreads and Hardcover import, JSON export | #24 | Passed |
 | T9a. Config and transport | Settings scheme, `--help`/`--version`, built-in TLS + HSTS, login rate limits, `--trusted-proxies` | #20–#23 | Reviewed |
-| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | #25, #28 | Pending (container smoke) |
+| 5. Ship | Dockerfile, self-hosting docs, panic recovery, CSP | #25, #28, #32 | Passed |
 
 Reviewer fixes merged along the way:
 - #14: one books-row decoder;
 - #15: web cleanups;
 - #16: one JSON decoder and consistent error codes;
 - #18: 405s by probing the mux, which made `GET /books/new` a real route;
-- #19: services built once in `main` and injected.
+- #19: services built once in `main` and injected;
+- #26: request read deadlines and server timeouts;
+- #29, #30: web and API handlers deduplicated, import rows validated first;
+- #33: import source labels, README code guide, stale comments.
 
 ## How the work ran
 
@@ -112,6 +104,11 @@ writing (maintainer, 2026-12-09).
 | Import supports multiple sources; Hardcover CSV ships alongside Goodreads | Maintainer | 2026-12-10 |
 | Import uses one transaction per row; the whole file is parsed before any write | T8, accepted | 2026-12-10 |
 | OpenTelemetry (T10) deferred to phase 2; dependency needs approval | Maintainer | 2026-12-10 |
+| First release is `v0.1.0`, not `v1.0.0` | Maintainer | 2026-12-26 |
+| Phase 2 is hardening and operations first | Maintainer | 2026-12-26 |
+| Each import source has its own label, never a shared one | Maintainer | 2026-12-26 |
+| CI keeps a report and logs for every smoke test run, though they repeat the test output | Maintainer | 2026-12-26 |
+| Tasks are GitHub issues; no more letter codes | Maintainer | 2026-12-26 |
 
 ## Lessons
 
@@ -146,16 +143,3 @@ writing (maintainer, 2026-12-09).
   documented; they come from a real export. The GraphQL API asks apps never
   to request personal tokens. Its OAuth device grant would fit a later sync
   feature.
-
-## Open items for the next phase
-
-Not part of phase 1. Queued in [next.md](next.md):
-
-| ID | Item | Severity |
-|---|---|---|
-| N2 | Login tracking table fails open when full | Low (documented trade-off) |
-| — | Rate-limited Open Library lookups say "can't be reached", not "busy" | Low |
-| — | `addLinkNamed` races on a Postgres port | Low |
-| — | Bearer clients can't see when their session expires | Low |
-| — | Open Library search can return fewer results than `limit` | Low |
-| — | `cmd/bibliobud` `run` is untested | Low |

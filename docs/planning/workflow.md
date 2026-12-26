@@ -4,16 +4,17 @@ How BiblioBud work is run with Claude Code: an overview session, task
 sub-sessions, and a continuous reviewer. This file is the portable copy of that
 process. Claude Code sessions, local memory and plan files stay on the machine
 that made them; everything needed to resume is here and in the other
-`docs/planning/` files.
+`docs/planning/` files. Tasks are GitHub issues
+([how they work](README.md#tasks-are-github-issues)).
 
 ## Roles
 
 | Role | Does | Never |
 |---|---|---|
 | Maintainer | Approves plans, decides disputes, merges PRs, runs checks agents can't (e.g. container smoke) | — |
-| Overview session | Holds the task graph; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
-| Task sub-session | One task, one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
-| Continuous reviewer | Reviews `main` after each merge; files findings; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
+| Overview session | Keeps the issues and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
+| Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
+| Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
 
 ## Task lifecycle
 
@@ -21,7 +22,7 @@ that made them; everything needed to resume is here and in the other
    branched from `main`, in **plan mode**, with a descriptive branch name
    (`claude/<what-it-does>`). A generated name is renamed with
    `git branch -m claude/<purpose>` before the first push.
-2. **Brief.** Scope, dependencies, constraints, required checks, what done
+2. **Brief.** The issue number, plus anything the issue lacks: scope, dependencies, constraints, required checks, what done
    looks like. Terse. Every brief carries the rules under *Standing rules*.
 3. **Plan.** The session reads `CLAUDE.md`, `docs/design.md`, the relevant
    `docs/planning/` files and the code, then presents a plan. Disagreements with
@@ -33,7 +34,8 @@ that made them; everything needed to resume is here and in the other
      `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`.
    - Run the server and exercise the change.
    - `/code-review high`; fix or justify every finding.
-5. **PR** against `main`, body via `--body-file`. The session reports the link.
+5. **PR** against `main`, body via `--body-file`, with `Closes #N` for
+   each issue it finishes. The session reports the link.
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
@@ -49,12 +51,39 @@ that made them; everything needed to resume is here and in the other
 
 - After each merge it reviews the new range on `main`. It checks structure,
   dependency direction, SOLID as it fits Go, clarity, comments, duplication,
-  drift from `design.md`, and the quality focus below.
-- Findings get IDs: letter + number (R, F, M, N, H series so far) and a
-  severity. They go into `docs/planning/next.md`, or into the active phase's
-  *Remaining work* if they block the phase.
+  drift from `design.md`, the quality focus below, and the return test.
+- It files each finding as a GitHub issue, with its severity, in the current
+  release's milestone if it blocks the release and otherwise in the next phase's.
+  Findings that share code go in one issue. It checks for an existing issue first.
 - It runs fix sessions for its findings (same lifecycle as tasks) and manages
-  them. Fix PRs mark their items done in `docs/planning/` in the same change.
+  them. Fix PRs close their issues.
+
+### The return test
+
+Maintainer, 2026-12-26: someone coming back after five years, remembering
+nothing, can pick the project up from the repo alone and understand the code,
+the layout, how it's structured and why things are where they are. They don't
+need an AI agent to explain it. The reviewer checks each merge, and the whole
+repo when a phase closes, for:
+
+- **Complexity.** Functions that are long, deeply nested or do several jobs;
+  indirection, interfaces or generics without a present need; clever code where
+  plain code would do. A comment is not a fix for code that can be simplified.
+- **Structure.** Each package has one stated job, and its files are named for
+  what they hold. A newcomer can guess where a feature lives.
+- **Dependencies.** The package graph is small, acyclic and one-directional,
+  and matches `design.md › Layout`. New edges are justified. No hidden coupling
+  through globals, init order or shared mutable state.
+- **The why.** Non-obvious choices are explained where the reader meets them:
+  package comments for a package's purpose and boundaries, code comments for
+  local surprises, `design.md` for cross-cutting decisions.
+- **Way in.** From the README, a reader can find how to run it, the layout, and
+  the path of a request from route to database, without planning history or
+  session notes.
+
+A finding names the place, what a newcomer would get stuck on, and the simplest
+fix. Prefer deleting or simplifying over documenting. Splitting code into more
+pieces is not simpler by itself.
 
 ## Standing rules (put in every brief)
 
@@ -62,7 +91,7 @@ that made them; everything needed to resume is here and in the other
   maintainer decides; update the doc in the same change (`CLAUDE.md`).
 - **Quality focus.** Reusable, readable, maintainable code a new contributor
   can follow: little duplication, short functions, clear names, clean package
-  boundaries, useful comments.
+  boundaries, useful comments. It must pass *The return test* above.
 - **Terse writing.** Plans, briefs, PR bodies and docs are technical writing:
   decisions, specs, constraints, checks.
 - **Dependencies.** Stdlib first. Allowed: `modernc.org/sqlite`,
@@ -81,7 +110,8 @@ that made them; everything needed to resume is here and in the other
 ## Repo and GitHub facts
 
 - `main` is protected: the `CI / test` check is required and merges go through
-  a **merge queue**. CI also runs `CI / docker` (image build).
+  a **merge queue**. CI also runs `CI / docker` (image build and
+  the smoke test in `test/container`), which isn't a required check.
 - **Auto-merge is disabled**, so `gh pr merge` fails. To queue a PR (only when
   the maintainer says to merge), use the GraphQL mutation:
 
