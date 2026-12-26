@@ -25,6 +25,9 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # distroless static: CA certificates (for Open Library over HTTPS), tzdata
 # and a nonroot user (65532), no shell.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+LABEL org.opencontainers.image.source="https://github.com/bibliobud/bibliobud" \
+      org.opencontainers.image.description="Self-hosted book tracker" \
+      org.opencontainers.image.licenses="AGPL-3.0"
 COPY --from=build /out/bibliobud /bibliobud
 # Owned by nonroot, so a new named volume mounted here is writable.
 COPY --from=build --chown=65532:65532 /out/data /data

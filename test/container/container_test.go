@@ -8,6 +8,8 @@
 // Settings, all environment variables:
 //
 //   - SMOKE_IMAGE: the image to test.
+//   - SMOKE_VERSION: the version the image must report, the VERSION it was
+//     built with. Any version passes without it.
 //   - SMOKE_LIVE=1: also look a book up on the real Open Library.
 //   - SMOKE_REPORT: a directory (absolute path) for report.md and the
 //     container logs.
@@ -46,9 +48,7 @@ func TestImage(t *testing.T) {
 	r.fact("Version", version)
 	r.fact("Docker engine", docker(t, "version", "-f", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"))
 
-	if !strings.HasPrefix(version, "bibliobud ") {
-		t.Fatalf("--version printed %q, want bibliobud and a version", version)
-	}
+	requireVersion(t, version, os.Getenv("SMOKE_VERSION"))
 
 	app := newContainer(t, image, r.dir)
 	r.step("image runs as non-root with a /data volume", func(t *testing.T) { requireImageConfig(t, image) })
@@ -100,6 +100,20 @@ func fillLibrary(r *report, c *client) export {
 		requireSameLibrary(t, first, c.export(t))
 	})
 	return first
+}
+
+// requireVersion checks the output of --version, "bibliobud <version> (…)".
+// An empty want accepts any version.
+func requireVersion(t *testing.T, output, want string) {
+	t.Helper()
+	name, rest, _ := strings.Cut(output, " ")
+	version, _, _ := strings.Cut(rest, " ")
+	if name != "bibliobud" || version == "" {
+		t.Fatalf("--version printed %q, want bibliobud and a version", output)
+	}
+	if want != "" && version != want {
+		t.Fatalf("image is version %q, want %q", version, want)
+	}
 }
 
 func addByISBN(t *testing.T, c *client) {

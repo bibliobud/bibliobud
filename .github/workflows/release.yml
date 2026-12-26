@@ -1,0 +1,182 @@
+name: Release
+
+# Publishes a container image for a version tag, after the tests pass and a
+# maintainer approves. Started by hand, it is a dry run: everything except
+# the publish job. How to make a release: docs/releasing.md.
+#
+# Never add a pull request trigger here: this workflow can publish.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # to read the environment's settings
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "version=dry-run-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "A release tag looks like v1.2.3 or v1.2.3-rc.1, not $TAG"
+            exit 1
+          fi
+
+      # GitHub creates a missing environment without any protection, so the
+      # publish job would run without approval.
+      - name: approval is required
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '
+              (.can_admins_bypass == false) and
+              any(.protection_rules[]; .type == "required_reviewers")' | grep -qx true; then
+            echo "The release environment must exist, have a required reviewer and not let admins bypass it. See docs/releasing.md."
+            exit 1
+          fi
+
+  ci:
+    name: ci
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: image (${{ matrix.arch }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include: # each image is tested on its own kind of processor
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: build and smoke test
+        uses: ./.github/actions/container-smoke
+        with:
+          version: ${{ needs.check.outputs.version }}
+
+      - name: save the tested image and its report
+        run: |
+          mkdir release
+          docker save -o "release/image-$ARCH.tar" bibliobud:ci
+          cp "$RUNNER_TEMP/container-smoke/report.md" "release/smoke-test-$ARCH.md"
+
+      - name: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.arch }}
+          path: release
+          if-no-files-found: error
+          overwrite: true # by a re-run
+          retention-days: 30 # as long as GitHub waits for an approval
+
+  # Waits for a maintainer's approval. Builds nothing: it publishes the
+  # images that passed. Safe to re-run until the release is published.
+  publish:
+    name: publish
+    if: github.event_name == 'push'
+    needs: [ci, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      packages: write # push the image
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+      contents: write # create the draft release
+    env:
+      IMAGE: ghcr.io/bibliobud/bibliobud
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: stop if this version is already released
+        run: |
+          released=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -Fxq -- "$TAG" <<< "$released"; then
+            echo "$TAG is already a published release, and its image must not change. Release a new version instead."
+            exit 1
+          fi
+
+      - name: download the tested images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+
+      - name: log in to the registry
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+
+      # Each platform is pushed under its own tag, then $TAG joins them, so
+      # docker pull picks the right one.
+      - name: push the image
+        id: push
+        run: |
+          for arch in amd64 arm64; do
+            docker load -i "image-$arch.tar"
+            docker tag bibliobud:ci "$IMAGE:$TAG-$arch"
+            docker push "$IMAGE:$TAG-$arch"
+          done
+          docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: attest that this workflow published it
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+
+      # The tags are read now, not when the run started: a newer version may
+      # have been released since. Pre-releases never match.
+      - name: move latest, if this is the newest stable version
+        shell: bash # adds pipefail
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          newest=$(git ls-remote --tags --refs "https://github.com/$GH_REPO" |
+            sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$TAG" = "$newest" ]; then
+            docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST"
+          else
+            echo "latest stays where it is: the newest stable version is $newest"
+          fi
+
+      - name: draft the release
+        run: |
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<< "$releases"; then # drafted by an earlier attempt
+            gh release upload "$TAG" --clobber smoke-test-*.md
+            exit
+          fi
+          prerelease=false
+          if [[ "$TAG" == *-rc.* ]]; then prerelease=true; fi
+          gh release create "$TAG" --draft --verify-tag --prerelease="$prerelease" \
+            --title "BiblioBud $TAG" --generate-notes \
+            --notes "Image: \`$IMAGE:$TAG\`" smoke-test-*.md

@@ -89,6 +89,10 @@ settings.
 
 Then run the server and try what you changed in a browser.
 
+CI starts by itself for maintainers and approved contributors. On anyone
+else's PR it waits until a maintainer approves the run. See
+[who can do what](docs/releasing.md#who-can-do-what).
+
 ## Conventions
 
 - **Design first.** [`docs/design.md`](docs/design.md) records the
