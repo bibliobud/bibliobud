@@ -13,12 +13,14 @@ the internet only to look books up on Open Library.
 
 ## Docker
 
-No image is published yet, so build one from a checkout:
+Images are published for every release after `v0.1.0`, for amd64 and arm64
+(Raspberry Pi, Apple silicon). `v0.1.0` has none: until a newer stable version
+is on the [releases page](https://github.com/bibliobud/bibliobud/releases),
+[build the image](#build-the-image-yourself) instead.
 
 ```sh
-docker build --build-arg VERSION=$(git describe --tags --always) -t bibliobud:local .
 docker run -d --name bibliobud --restart unless-stopped \
-  -p 8080:8080 -v bibliobud-data:/data bibliobud:local
+  -p 8080:8080 -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest
 ```
 
 Open <http://localhost:8080> and sign up: the first account can always
@@ -33,8 +35,40 @@ The image:
   on `:8080` (`BIBLIOBUD_ADDR`). Mount a volume on `/data`, or you lose
   your library with the container.
 
-`VERSION` only labels the build (`--version` and the startup log). It
-defaults to `dev`.
+### Choose a version
+
+- `latest` is the newest stable release, never a pre-release or unreleased
+  code.
+- `vX.Y.Z` is one release, with the same name as on the
+  [releases page](https://github.com/bibliobud/bibliobud/releases). Use it to
+  decide yourself when to upgrade. Once released, its image doesn't change.
+
+### Check where an image came from
+
+Optional. Each image has a signed record of the workflow and tag that
+published it. With the [GitHub CLI](https://cli.github.com), logged in, and
+the version you use in both places:
+
+```sh
+gh attestation verify oci://ghcr.io/bibliobud/bibliobud:vX.Y.Z \
+  --repo bibliobud/bibliobud \
+  --signer-workflow bibliobud/bibliobud/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
+### Build the image yourself
+
+From a checkout of this repository:
+
+```sh
+docker build --build-arg VERSION=$(git describe --tags --always) -t bibliobud:local .
+```
+
+Then use `bibliobud:local` instead of `ghcr.io/bibliobud/bibliobud:latest`
+in every command here. `VERSION` only labels the build (`--version` and the
+startup log). It defaults to `dev`.
+
+### Data and logs
 
 **Bind mounts.** To keep the data in a host directory instead of a named
 volume, which makes backups plain file copies, give the directory to user
@@ -43,7 +77,7 @@ volume, which makes backups plain file copies, give the directory to user
 ```sh
 mkdir -p /srv/bibliobud && sudo chown 65532:65532 /srv/bibliobud
 docker run -d --name bibliobud --restart unless-stopped \
-  -p 8080:8080 -v /srv/bibliobud:/data bibliobud:local
+  -p 8080:8080 -v /srv/bibliobud:/data ghcr.io/bibliobud/bibliobud:latest
 ```
 
 Rootless Docker and Podman map user ids differently. There, use a named
@@ -67,8 +101,7 @@ compose network.
 ```yaml
 services:
   bibliobud:
-    build: .            # a checkout of this repository
-    image: bibliobud:local
+    image: ghcr.io/bibliobud/bibliobud:latest   # or one version, vX.Y.Z
     restart: unless-stopped
     stop_grace_period: 30s   # the server waits up to 10 s for requests
     environment:
@@ -108,7 +141,7 @@ books.example.com {
 }
 ```
 
-Then run `docker compose up -d --build`.
+Then run `docker compose up -d`.
 
 ## HTTPS
 
@@ -136,7 +169,7 @@ for `Secure` cookies) only from addresses in `--trusted-proxies` /
   docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'   # e.g. 172.17.0.1
   docker run -d --name bibliobud --restart unless-stopped \
     -p 127.0.0.1:8080:8080 -v bibliobud-data:/data \
-    -e BIBLIOBUD_TRUSTED_PROXIES=172.17.0.1 bibliobud:local
+    -e BIBLIOBUD_TRUSTED_PROXIES=172.17.0.1 ghcr.io/bibliobud/bibliobud:latest
   ```
 
   This is safe only while the port is published on `127.0.0.1` alone.
@@ -192,7 +225,7 @@ docker run -d --name bibliobud --restart unless-stopped \
   -e BIBLIOBUD_ADDR=:8443 \
   -e BIBLIOBUD_TLS_CERT=/tls/fullchain.pem \
   -e BIBLIOBUD_TLS_KEY=/tls/privkey.pem \
-  bibliobud:local
+  ghcr.io/bibliobud/bibliobud:latest
 ```
 
 User 65532 must be able to read the key. A renewed certificate takes
@@ -252,11 +285,13 @@ alongside the database backup.
 ## Upgrades
 
 1. Back up the database (above).
-2. Get the new version: `git pull`, then `docker build` (or `docker
-   compose build`).
+2. Get the new version: `docker pull ghcr.io/bibliobud/bibliobud:latest`, or
+   `docker compose pull`. If you use one version, change its number first. If
+   you build the image yourself, `git pull` and build it again.
 3. Recreate the container on the same volume: `docker stop -t 30
    bibliobud && docker rm bibliobud` and the same `docker run`, or
-   `docker compose up -d`.
+   `docker compose up -d`. Moving from an image you built to a published one
+   is the same step: the data is on the volume.
 
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to
@@ -267,7 +302,7 @@ the backup taken before the upgrade.
 
 Every setting is a flag and a `BIBLIOBUD_*` environment variable (flag
 over variable over default). In a container, use the variables. Run
-`docker run --rm bibliobud:local --help` for the full list with
+`docker run --rm ghcr.io/bibliobud/bibliobud:latest --help` for the full list with
 defaults. The meaning of each is in
 [design.md → Configuration](design.md#configuration). The image changes
 only two defaults: `BIBLIOBUD_DB=/data/bibliobud.db` and

@@ -6,6 +6,8 @@ on:
   merge_group:
   push:
     branches: [main]
+  # release.yml runs these checks on the tagged commit.
+  workflow_call:
 
 permissions:
   contents: read
@@ -77,6 +79,7 @@ jobs:
 
   docker:
     name: docker
+    if: github.workflow == 'CI' # a release builds and tests its own images
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
