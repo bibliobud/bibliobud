@@ -839,15 +839,10 @@ textarea[aria-invalid="true"] {
 
 /* Import */
 
-.import-page fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-
-.import-page legend {
-  font-weight: 600;
-  padding: 0;
+.import-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .import-result {

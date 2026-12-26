@@ -88,12 +88,8 @@ type FormatError struct {
 
 func (e *FormatError) Error() string { return e.Message }
 
-// ErrUnknownSource means no source has the requested name.
-var ErrUnknownSource = errors.New("unknown import source")
-
 // Result is the outcome of one import.
 type Result struct {
-	Source  string
 	Created int // entries added to the library
 	Updated int // entries that were already there
 	Skipped int // rows the source marks as not to import
@@ -145,22 +141,19 @@ func (s *Service) Source(name string) (Source, bool) {
 	return Source{}, false
 }
 
-// Import reads an export from source and applies it to the user's
-// library. It returns ErrUnknownSource, a *FormatError for a file it
-// can't read, or a database or context error. Problems with single rows
-// are reported in the Result, not as an error. Each row is committed on
-// its own, so after a database or context error the Result still counts
-// the rows applied before it, which stay in the library.
-func (s *Service) Import(ctx context.Context, userID int64, source string, r io.Reader) (Result, error) {
-	src, ok := s.Source(source)
-	if !ok {
-		return Result{}, ErrUnknownSource
-	}
+// Import reads an export from src and applies it to the user's library.
+// It returns a *FormatError for a file it can't read, r's error if
+// reading fails, or a database or context error. Problems with single
+// rows are reported in the Result, not as an error. The whole file is
+// read before the first row is applied. Each row is committed on its
+// own, so after a database or context error the Result still counts the
+// rows applied before it, which stay in the library.
+func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Reader) (Result, error) {
 	recs, rowErrs, err := src.Parse(r)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Source: src.Name, Errors: []RowError{}}
+	res := Result{Errors: []RowError{}}
 	for _, e := range rowErrs {
 		res.addError(e.Row, e.Message)
 	}

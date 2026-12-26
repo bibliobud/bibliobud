@@ -97,9 +97,9 @@ func errorCode(t *testing.T, b []byte) string {
 	return body.Error.Code
 }
 
-// multipartBody returns a multipart body with the given fields, then
-// the Goodreads test export as "file", and its Content-Type.
-func multipartBody(t *testing.T, fields map[string]string) ([]byte, string) {
+// multipartBody returns a multipart body with the Goodreads test export
+// as "file", and its Content-Type.
+func multipartBody(t *testing.T) ([]byte, string) {
 	t.Helper()
 	csv, err := os.ReadFile("../../internal/importer/goodreads/testdata/goodreads.csv")
 	if err != nil {
@@ -107,9 +107,6 @@ func multipartBody(t *testing.T, fields map[string]string) ([]byte, string) {
 	}
 	var b bytes.Buffer
 	mw := multipart.NewWriter(&b)
-	for k, v := range fields {
-		mw.WriteField(k, v)
-	}
 	fw, err := mw.CreateFormFile("file", "export.csv")
 	if err != nil {
 		t.Fatal(err)
@@ -123,8 +120,7 @@ func multipartBody(t *testing.T, fields map[string]string) ([]byte, string) {
 // unauthenticated routes and on uploads, in the web UI and the API.
 func TestTrickledBodies(t *testing.T) {
 	srv, token := startServer(t)
-	upload, uploadType := multipartBody(t, nil)
-	webUpload, webUploadType := multipartBody(t, map[string]string{"source": "goodreads"})
+	upload, uploadType := multipartBody(t)
 	form := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
 	jsonType := http.Header{"Content-Type": {"application/json"}}
 
@@ -144,8 +140,8 @@ func TestTrickledBodies(t *testing.T) {
 		{"API import", "/api/v1/import/goodreads",
 			http.Header{"Content-Type": {uploadType}, "Authorization": {"Bearer " + token}}, upload,
 			shortLimits.Transfer, http.StatusRequestTimeout, "request_timeout"},
-		{"web import", "/import",
-			http.Header{"Content-Type": {webUploadType}, "Cookie": {auth.CookieName + "=" + token}}, webUpload,
+		{"web import", "/import/goodreads",
+			http.Header{"Content-Type": {uploadType}, "Cookie": {auth.CookieName + "=" + token}}, upload,
 			shortLimits.Transfer, http.StatusRequestTimeout, ""},
 	}
 	for _, tt := range tests {
@@ -172,7 +168,7 @@ func TestTrickledBodies(t *testing.T) {
 // short body deadline, as long as it finishes within the upload's.
 func TestSlowUploadCompletes(t *testing.T) {
 	srv, token := startServer(t)
-	body, contentType := multipartBody(t, nil)
+	body, contentType := multipartBody(t)
 	c, br := rawPost(t, srv, "/api/v1/import/goodreads",
 		http.Header{"Content-Type": {contentType}, "Authorization": {"Bearer " + token}}, body, len(body)/2)
 	time.Sleep(3 * shortLimits.Body)

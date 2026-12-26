@@ -8,20 +8,19 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/importer"
 )
 
-// postImport posts the import form: source first, then the file.
+// postImport posts the import form with source's button.
 func (e *testEnv) postImport(t *testing.T, source, fileField, content string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	if source != "" {
-		mw.WriteField("source", source)
-	}
 	fw, _ := mw.CreateFormFile(fileField, "export.csv")
 	fw.Write([]byte(content))
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/import", &body)
+	req := httptest.NewRequest(http.MethodPost, "/import/"+source, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	for k, v := range e.cookie() {
 		req.Header.Set(k, v)
@@ -33,13 +32,14 @@ func (e *testEnv) postImport(t *testing.T, source, fileField, content string) *h
 
 func TestImportPage(t *testing.T) {
 	e := newTestEnv(t)
-	rec := get(t, e.mux, "/import", e.cookie())
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
-	}
-	for _, want := range []string{`enctype="multipart/form-data"`, `value="goodreads" required checked`, `value="hardcover"`} {
-		if !strings.Contains(rec.Body.String(), want) {
-			t.Errorf("page lacks %q", want)
+	// Going back to an import's result page requests /import/{source}.
+	for _, path := range []string{"/import", "/import/goodreads"} {
+		body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+		for _, want := range []string{`enctype="multipart/form-data"`, `formaction="/import/goodreads">Import from Goodreads<`,
+			`formaction="/import/hardcover">Import from Hardcover<`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
 		}
 	}
 	if rec := get(t, e.mux, "/import", nil); rec.Code != http.StatusSeeOther {
@@ -78,8 +78,10 @@ func TestImportUpload(t *testing.T) {
 		status                       int
 		want                         string
 	}{
-		{"no source", "", "file", string(csv), http.StatusUnprocessableEntity, "Choose where the file comes from."},
+		{"unknown source", "amazon", "file", string(csv), http.StatusNotFound, "There&#39;s no page at this address."},
 		{"no file", "hardcover", "other", "x", http.StatusBadRequest, "Choose an export file to upload."},
+		{"too large before the file", "hardcover", "other", strings.Repeat("x", importer.MaxUpload+1),
+			http.StatusRequestEntityTooLarge, "The file is too large: the limit is 16 MiB."},
 		{"wrong source", "goodreads", "file", string(csv), http.StatusUnprocessableEntity, "Can&#39;t import this file from Goodreads"},
 	} {
 		rec := e.postImport(t, tc.source, tc.field, tc.content)

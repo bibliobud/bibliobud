@@ -89,7 +89,9 @@ func (s *Web) routes() []route {
 		{"GET", "/books/{id}", s.bookPage, signedIn},
 		{"GET", "/settings", s.settingsPage, signedIn},
 		{"GET", "/import", s.importPage, signedIn},
-		{"POST", "/import", s.importUpload, signedIn},
+		{"POST", "/import/{source}", s.importUpload, signedIn},
+		// The result page's address: Back to it sends a GET, which gets the form.
+		{"GET", "/import/{source}", s.importPage, signedIn},
 
 		// Library: edits on the book page (GET /books/{id} above).
 		{"GET", "/library", s.libraryPage, signedIn},
