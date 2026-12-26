@@ -55,11 +55,13 @@ that made them; everything needed to resume is here and in the other
 - After each merge it reviews the new range on `main`. It checks structure,
   dependency direction, SOLID as it fits Go, clarity, comments, duplication,
   drift from `design.md`, the quality focus below, and the return test.
-- It files each finding as a GitHub issue, with its severity, in the current
-  release's milestone if it blocks the release and otherwise in the next phase's.
-  Findings that share code go in one issue. It checks for an existing issue first.
-- It runs fix sessions for its findings (same lifecycle as tasks) and manages
-  them. Fix PRs close their issues.
+- It files each finding as a GitHub issue, with its severity, in the *Later*
+  milestone ([why](README.md#tasks-are-github-issues)). Urgent ones also go at the
+  top of its report. Findings that share code go in one issue. It checks for an
+  existing issue first.
+- It runs fix sessions for findings the maintainer has moved into the active
+  milestone (same lifecycle as tasks) and manages them. Fix PRs close their
+  issues.
 
 ### The return test
 
