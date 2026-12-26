@@ -32,14 +32,14 @@ func (e *testEnv) postImport(t *testing.T, source, fileField, content string) *h
 
 func TestImportPage(t *testing.T) {
 	e := newTestEnv(t)
-	rec := get(t, e.mux, "/import", e.cookie())
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
-	}
-	for _, want := range []string{`enctype="multipart/form-data"`, `formaction="/import/goodreads">Import from Goodreads<`,
-		`formaction="/import/hardcover">Import from Hardcover<`} {
-		if !strings.Contains(rec.Body.String(), want) {
-			t.Errorf("page lacks %q", want)
+	// Going back to an import's result page requests /import/{source}.
+	for _, path := range []string{"/import", "/import/goodreads"} {
+		body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+		for _, want := range []string{`enctype="multipart/form-data"`, `formaction="/import/goodreads">Import from Goodreads<`,
+			`formaction="/import/hardcover">Import from Hardcover<`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
 		}
 	}
 	if rec := get(t, e.mux, "/import", nil); rec.Code != http.StatusSeeOther {

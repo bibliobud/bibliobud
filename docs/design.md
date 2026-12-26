@@ -822,6 +822,7 @@ warnings and review metadata.
 The web page `/import` has one file field and a submit button per source,
 each posting to its own `/import/{source}` (`formaction`), like the API.
 The source is in the URL so that it is known before the streamed file.
+`GET /import/{source}` shows the form too, for going back to a result page.
 The settings page links to it and to `/api/v1/export`; the API accepts the
 browser's session cookie, so the export downloads directly.
 

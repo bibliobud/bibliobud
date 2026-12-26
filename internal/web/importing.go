@@ -20,7 +20,7 @@ type importData struct {
 	Partial bool   // the import stopped part-way; Error says why
 }
 
-// importPage serves GET /import: the upload form.
+// importPage serves GET /import and GET /import/{source}: the upload form.
 func (s *Web) importPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "import", importData{Sources: s.imp.Sources()})
 }
