@@ -82,7 +82,8 @@ The other imports between these packages:
   (`Secure` cookies).
 - `importer` uses `deadline` to allow uploads more time. Its two parsers
   import it, `books` and `library` for the types they fill in.
-- `web` uses `routing`, and `realip` for the plain-HTTP warning.
+- `web` uses `routing`, `realip` for the plain-HTTP warning, and `deadline`
+  for timed-out imports.
 - `api` uses `routing`, and `deadline` for the export and for timed-out
   request bodies.
 
@@ -769,11 +770,12 @@ registered in `cmd/bibliobud` (`newServices`).
 - **Idempotent.** Importing the same file again creates nothing new and
   reports every row as updated.
 - **Stopped part-way.** Rows are committed one at a time, so an import cut
-  short (by a database error, the upload deadline, or the client leaving)
-  keeps the rows already applied. The web page shows those counts with
-  the error and says that importing the file again is safe. The API
-  answers with the error alone (its error shape has no counts); the
-  client re-imports the file.
+  short (by a database error or the client leaving) keeps the rows already
+  applied. An upload that times out or is too large applies none, since the
+  whole file is read first. After a database error the web page shows the
+  counts so far with the error and says that importing the file again is
+  safe. The API answers with the error alone (its error shape has no
+  counts); the client re-imports the file.
 - **Counts.** `created` (new entries), `updated` (entries already there),
   `skipped` (rows the source marks as not to import), `failed` (rows that
   couldn't be imported). `errors` lists up to 1000 problems by row;
@@ -817,11 +819,11 @@ Hardcover (from a real export; only `Read` and single values seen):
 Ignored: series, privacy, Hardcover ids, ASIN, genres, moods, content
 warnings and review metadata.
 
-The web page `/import` picks the source with radio buttons and uploads
-the file (the source field must come before the file, since the upload
-is streamed). The settings page links to it and to `/api/v1/export`;
-the API accepts the browser's session cookie, so the export downloads
-directly.
+The web page `/import` has one file field and a submit button per source,
+each posting to its own `/import/{source}` (`formaction`), like the API.
+The source is in the URL so that it is known before the streamed file.
+The settings page links to it and to `/api/v1/export`; the API accepts the
+browser's session cookie, so the export downloads directly.
 
 ## Configuration
 

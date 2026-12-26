@@ -31,22 +31,20 @@
   </div>
   {{- end}}
 
-  <form class="stack card" method="post" action="/import" enctype="multipart/form-data">
+  <form class="stack card" method="post" enctype="multipart/form-data">
     <h2>Import a library export</h2>
     <p class="field-hint">Importing the same file again is safe: books already in your library are updated, never doubled.
       Empty fields in the file never clear what you have.</p>
     {{- with $d.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
-    <fieldset class="field">
-      <legend>From</legend>
-      {{- range $d.Sources}}
-      <label class="field-check"><input type="radio" name="source" value="{{.Name}}" required{{if eq .Name $d.Source}} checked{{end}}> {{.Label}}</label>
-      {{- end}}
-    </fieldset>
     <div class="field">
       <label for="file">CSV export</label>
       <input id="file" name="file" type="file" accept=".csv,text/csv" required>
     </div>
-    <div><button type="submit">Import</button></div>
+    <div class="import-sources">
+      {{- range $d.Sources}}
+      <button type="submit" formaction="/import/{{.Name}}">Import from {{.Label}}</button>
+      {{- end}}
+    </div>
   </form>
 </section>
 {{end}}

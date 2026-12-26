@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -29,8 +31,8 @@ type importResultJSON struct {
 // importLibrary handles POST /import/{source}: a multipart/form-data
 // upload with the export in the "file" field. It answers 200 with the
 // counts and row errors; problems with single rows don't fail it. Rows
-// are committed one at a time, so after a 408 or 500 the rows applied
-// before it stay; importing the file again is safe.
+// are committed one at a time, so after a 500 the rows applied before it
+// stay; importing the file again is safe.
 func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	name := r.PathValue("source")
@@ -44,35 +46,33 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("no import source %q; sources are %s", name, strings.Join(names, ", ")))
 		return
 	}
-	up := a.imp.ImportUpload(w, r, u.ID, func(map[string]string) (importer.Source, bool) { return src, true })
-	switch up.Outcome {
-	case importer.UploadCanceled:
+	res, err := a.imp.ImportUpload(w, r, u.ID, src)
+	var tooLarge *http.MaxBytesError
+	var badFile *importer.FormatError
+	switch {
+	case err == nil:
+	case errors.Is(err, context.Canceled):
 		return // the client went away; rows applied so far stay
-	case importer.UploadTimedOut:
+	case deadline.Expired(err):
 		a.requestTimeout(w)
 		return
-	case importer.UploadTooLarge:
+	case errors.As(err, &tooLarge):
 		a.writeError(w, http.StatusRequestEntityTooLarge, "request_too_large",
 			fmt.Sprintf("the upload must be at most %d MiB", importer.MaxUpload>>20))
 		return
-	case importer.UploadUnreadable:
+	case errors.Is(err, importer.ErrInvalidUpload):
 		a.writeError(w, http.StatusBadRequest, "invalid_upload",
 			`send the export as multipart/form-data in a field named "file"`)
 		return
-	case importer.UploadBadFile:
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_csv", up.Err.Error())
+	case errors.As(err, &badFile):
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_csv", badFile.Error())
 		return
-	case importer.UploadFailed:
-		a.serverError(w, r, fmt.Errorf("import stopped after %d rows applied: %w", up.Result.Applied(), up.Err))
-		return
-	case importer.Imported:
 	default:
-		a.serverError(w, r, fmt.Errorf("import upload: unexpected outcome %d", up.Outcome))
+		a.serverError(w, r, fmt.Errorf("import stopped after %d rows applied: %w", res.Applied(), err))
 		return
 	}
-	res := up.Result
 	out := importResultJSON{
-		Source: res.Source, Created: res.Created, Updated: res.Updated, Skipped: res.Skipped,
+		Source: src.Name, Created: res.Created, Updated: res.Updated, Skipped: res.Skipped,
 		Failed: res.Failed, ErrorCount: res.ErrorCount, Errors: make([]rowErrorJSON, 0, len(res.Errors)),
 	}
 	for _, e := range res.Errors {

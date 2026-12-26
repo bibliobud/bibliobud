@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -27,24 +28,23 @@ type fixture struct {
 	uid   int64
 }
 
-func newFixture(t *testing.T, extra ...importer.Source) *fixture {
+func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db := dbtest.Open(t)
 	b, _ := bookstest.NewService(t, db)
 	lib := library.New(db)
 	u, _ := authtest.Login(t, db)
-	srcs := append([]importer.Source{goodreads.Source, hardcover.Source}, extra...)
-	return &fixture{db: db, books: b, lib: lib, imp: importer.New(b, lib, srcs...), uid: u.ID}
+	return &fixture{db: db, books: b, lib: lib, imp: importer.New(b, lib, goodreads.Source, hardcover.Source), uid: u.ID}
 }
 
-func (f *fixture) run(t *testing.T, source, path string) importer.Result {
+func (f *fixture) run(t *testing.T, src importer.Source, path string) importer.Result {
 	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	res, err := f.imp.Import(t.Context(), f.uid, source, file)
+	res, err := f.imp.Import(t.Context(), f.uid, src, file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,13 +73,17 @@ func (f *fixture) entry(t *testing.T, isbn string) library.Detail {
 	return d
 }
 
-func checkCounts(t *testing.T, name string, res importer.Result, created, updated, skipped, failed, errs int) {
+// checkCounts compares got's counts with want's. want.Errors is ignored:
+// got must list as many errors as it counts.
+func checkCounts(t *testing.T, name string, got, want importer.Result) {
 	t.Helper()
-	if res.Created != created || res.Updated != updated || res.Skipped != skipped || res.Failed != failed ||
-		res.ErrorCount != errs || len(res.Errors) != errs {
-		t.Errorf("%s: created %d updated %d skipped %d failed %d errors %d (%+v); want %d %d %d %d %d",
-			name, res.Created, res.Updated, res.Skipped, res.Failed, res.ErrorCount, res.Errors,
-			created, updated, skipped, failed, errs)
+	if len(got.Errors) != got.ErrorCount {
+		t.Errorf("%s: %d errors listed, %d counted", name, len(got.Errors), got.ErrorCount)
+	}
+	errs := got.Errors
+	got.Errors, want.Errors = nil, nil
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: %+v, want %+v; errors: %+v", name, got, want, errs)
 	}
 }
 
@@ -91,16 +95,16 @@ const (
 func TestImportBothSourcesTwice(t *testing.T) {
 	f := newFixture(t)
 
-	res := f.run(t, "hardcover", hardcoverCSV)
-	checkCounts(t, "hardcover", res, 8, 0, 1, 0, 3)
-	if res.Source != "hardcover" || res.Errors[0].Row != 9 || res.Errors[2].Row != 10 {
+	res := f.run(t, hardcover.Source, hardcoverCSV)
+	checkCounts(t, "hardcover", res, importer.Result{Created: 8, Skipped: 1, ErrorCount: 3})
+	if res.Errors[0].Row != 9 || res.Errors[2].Row != 10 {
 		t.Errorf("errors not by row: %+v", res.Errors)
 	}
-	checkCounts(t, "hardcover again", f.run(t, "hardcover", hardcoverCSV), 0, 8, 1, 0, 3)
+	checkCounts(t, "hardcover again", f.run(t, hardcover.Source, hardcoverCSV), importer.Result{Updated: 8, Skipped: 1, ErrorCount: 3})
 
 	// Two Goodreads rows match books the Hardcover import stored.
-	checkCounts(t, "goodreads", f.run(t, "goodreads", goodreadsCSV), 4, 2, 0, 0, 2)
-	checkCounts(t, "goodreads again", f.run(t, "goodreads", goodreadsCSV), 0, 6, 0, 0, 2)
+	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 2})
+	checkCounts(t, "goodreads again", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Updated: 6, ErrorCount: 2})
 
 	if n := f.count(t, `SELECT count(*) FROM books`); n != 12 {
 		t.Errorf("%d books, want 12", n)
@@ -156,12 +160,12 @@ func TestImportRowFailures(t *testing.T) {
 	}
 	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
 		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
-	f := newFixture(t, src)
-	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	f := newFixture(t)
+	res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkCounts(t, "test", res, 2, 0, 1, 1, 1)
+	checkCounts(t, "test", res, importer.Result{Created: 2, Skipped: 1, Failed: 1, ErrorCount: 1})
 	if res.Errors[0].Row != 2 || !strings.Contains(res.Errors[0].Message, "title") {
 		t.Errorf("errors = %+v", res.Errors)
 	}
@@ -181,12 +185,12 @@ func TestImportRejectedRowStoresNoBook(t *testing.T) {
 	}
 	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
 		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
-	f := newFixture(t, src)
-	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	f := newFixture(t)
+	res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkCounts(t, "test", res, 0, 0, 0, 2, 2)
+	checkCounts(t, "test", res, importer.Result{Failed: 2, ErrorCount: 2})
 	if !strings.HasPrefix(res.Errors[0].Message, "rating:") || !strings.HasPrefix(res.Errors[1].Message, "format:") {
 		t.Errorf("errors = %+v", res.Errors)
 	}
@@ -208,17 +212,17 @@ func TestImportDatabaseErrorKeepsCounts(t *testing.T) {
 	}
 	src := importer.Source{Name: "test", Label: "Test", BookSource: books.SourceManual,
 		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
-	f := newFixture(t, src)
+	f := newFixture(t)
 	if _, err := f.db.ExecContext(t.Context(), `CREATE TRIGGER boom BEFORE INSERT ON books
 		WHEN NEW.title = 'Boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.imp.Import(t.Context(), f.uid, "test", strings.NewReader(""))
+	res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v, want the trigger's", err)
 	}
-	checkCounts(t, "test", res, 1, 0, 0, 0, 1) // row 2's ignored ISBN
-	if res.Source != "test" || res.Applied() != 1 {
+	checkCounts(t, "test", res, importer.Result{Created: 1, ErrorCount: 1}) // row 2's ignored ISBN
+	if res.Applied() != 1 {
 		t.Errorf("result = %+v", res)
 	}
 	if n := f.count(t, `SELECT count(*) FROM user_books WHERE user_id = $1`, f.uid); n != 1 {
@@ -228,12 +232,12 @@ func TestImportDatabaseErrorKeepsCounts(t *testing.T) {
 
 func TestImportErrors(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.imp.Import(t.Context(), f.uid, "amazon", strings.NewReader("")); !errors.Is(err, importer.ErrUnknownSource) {
-		t.Errorf("unknown source: %v", err)
-	}
 	var fe *importer.FormatError
-	if _, err := f.imp.Import(t.Context(), f.uid, "hardcover", strings.NewReader("a,b\n")); !errors.As(err, &fe) {
+	if _, err := f.imp.Import(t.Context(), f.uid, hardcover.Source, strings.NewReader("a,b\n")); !errors.As(err, &fe) {
 		t.Errorf("bad file: %v", err)
+	}
+	if _, ok := f.imp.Source("amazon"); ok {
+		t.Error("found an unknown source")
 	}
 	if _, ok := f.imp.Source("goodreads"); !ok || len(f.imp.Sources()) != 2 {
 		t.Errorf("sources = %+v", f.imp.Sources())

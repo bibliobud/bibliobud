@@ -10,18 +10,15 @@ import (
 	"testing"
 )
 
-// postImport posts the import form: source first, then the file.
+// postImport posts the import form with source's button.
 func (e *testEnv) postImport(t *testing.T, source, fileField, content string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	if source != "" {
-		mw.WriteField("source", source)
-	}
 	fw, _ := mw.CreateFormFile(fileField, "export.csv")
 	fw.Write([]byte(content))
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/import", &body)
+	req := httptest.NewRequest(http.MethodPost, "/import/"+source, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	for k, v := range e.cookie() {
 		req.Header.Set(k, v)
@@ -37,7 +34,8 @@ func TestImportPage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
-	for _, want := range []string{`enctype="multipart/form-data"`, `value="goodreads" required checked`, `value="hardcover"`} {
+	for _, want := range []string{`enctype="multipart/form-data"`, `formaction="/import/goodreads">Import from Goodreads<`,
+		`formaction="/import/hardcover">Import from Hardcover<`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -78,7 +76,7 @@ func TestImportUpload(t *testing.T) {
 		status                       int
 		want                         string
 	}{
-		{"no source", "", "file", string(csv), http.StatusUnprocessableEntity, "Choose where the file comes from."},
+		{"unknown source", "amazon", "file", string(csv), http.StatusNotFound, "There&#39;s no page at this address."},
 		{"no file", "hardcover", "other", "x", http.StatusBadRequest, "Choose an export file to upload."},
 		{"wrong source", "goodreads", "file", string(csv), http.StatusUnprocessableEntity, "Can&#39;t import this file from Goodreads"},
 	} {
