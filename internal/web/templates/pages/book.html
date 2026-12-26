@@ -63,8 +63,12 @@
   focus back on it after the swap.
 
   static/feedback.js writes "Saved" or what went wrong into the form's
-  .form-status, or into the element that data-status names. data-saved on a
-  form replaces the word "Saved".
+  .form-status, or into the one that data-status selects. A .form-status must
+  not have an id: HTMX puts back the old class of elements with an id after a
+  swap, which would undo its colour. data-saved on a form replaces the word
+  "Saved". data-changed is the message when someone went on typing during the
+  save: a form that adds something needs its own, because the usual "Save
+  again" would add it twice.
 */}}
 
 {{/* The status, rating, dates and notes. */}}
@@ -152,7 +156,8 @@
   </fieldset>
   <form id="{{.Path}}-add" method="post" action="/books/{{.BookID}}/{{.Path}}" class="inline-form"
         hx-post="/books/{{.BookID}}/{{.Path}}" hx-target="#{{.Path}}-add" hx-select="#{{.Path}}-add" hx-swap="outerHTML"
-        hx-select-oob="#{{.Path}}-toggles" data-saved="Added">
+        hx-select-oob="#{{.Path}}-toggles" data-saved="Added"
+        data-changed="Added without your last changes. Rename it on the {{.Legend}} page.">
     <label for="new-{{.Singular}}" class="visually-hidden">New {{.Singular}}</label>
     <input id="new-{{.Singular}}" name="name" type="text" maxlength="100" required placeholder="New {{.Singular}}" value="{{.NewName}}"
       {{- with .Error}} aria-invalid="true" aria-describedby="new-{{$.Singular}}-error"{{end}}>
@@ -170,7 +175,7 @@
   <div id="copies-summary">
     {{/* Deleting a copy removes its button, so the focus goes to this heading. */}}
     <h2 tabindex="-1">Copies you own{{with $d.Entry.Copies}} <span class="badge owned">{{len .}}</span>{{end}}</h2>
-    <p id="copies-status" class="form-status"></p>
+    <p class="form-status"></p>
     {{- if not $d.CopyViews}}
     <p>You haven't recorded a copy. A book is “owned” when you have at least one.</p>
     {{- end}}
@@ -184,7 +189,8 @@
     <summary>Add a copy</summary>
     <form id="add-copy" method="post" action="/books/{{$id}}/copies"
           hx-post="/books/{{$id}}/copies" hx-target="#add-copy" hx-select="#add-copy" hx-swap="outerHTML"
-          hx-select-oob="#copies-summary" data-saved="Copy added">
+          hx-select-oob="#copies-summary" data-saved="Copy added"
+          data-changed="Copy added without your last changes. Edit it in the list above.">
       {{template "copy-fields" $d.NewCopy}}
       <div class="form-actions">
         <button id="add-copy-button" type="submit">Add copy</button>
@@ -218,7 +224,7 @@
   </form>
   <form id="{{.Prefix}}-delete" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
         hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
-        hx-select-oob="#copies-summary" hx-confirm="Delete this copy?" data-saved="Copy deleted" data-status="copies-status">
+        hx-select-oob="#copies-summary" hx-confirm="Delete this copy?" data-saved="Copy deleted" data-status="#copies-summary .form-status">
     <p class="form-status"></p>
   </form>
 </li>
