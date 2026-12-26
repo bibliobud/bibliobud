@@ -27,12 +27,14 @@
   }
 
   // Where the message goes: the form's own .form-status, or else the element
-  // that data-status names by id, or else a new one at the end of the form.
+  // that data-status selects, or else a new one at the end of the form.
   // A swap may have replaced the form, so it is looked up again by id.
   function statusFor(form) {
     var current = document.getElementById(form.id);
-    var status = (current && current.querySelector(".form-status")) ||
-      document.getElementById(form.dataset.status);
+    var status = current && current.querySelector(".form-status");
+    if (!status && form.dataset.status) {
+      status = document.querySelector(form.dataset.status);
+    }
     if (!status) {
       status = document.createElement("p");
       status.className = "form-status";
@@ -71,7 +73,7 @@
 
   function showProblem(status, code) {
     if (code === 0) {
-      show(status, "problem", "Can't reach the server. Nothing you typed is lost; check your connection and try again.");
+      show(status, "problem", "No answer from the server, so this may not have been saved. Check your connection. What you typed is still here.");
     } else if (code === 401) {
       show(status, "problem", "You've been signed out.", loginLink());
     } else if (code === 404) {
@@ -142,7 +144,7 @@
     if (xhr.status >= 200 && xhr.status < 300) {
       var saved = req.form.dataset.saved || "Saved";
       if (req.changed) {
-        show(status, "problem", saved + ", but not what you typed since. Save again.");
+        show(status, "problem", req.form.dataset.changed || saved + ", but not what you typed since. Save again.");
       } else {
         clearDone(status.closest("fieldset"));
         show(status, "done", saved);

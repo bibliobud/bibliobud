@@ -552,12 +552,15 @@ back on the one that was pressed.
 **Saying how an edit ended.** `static/feedback.js`, on every page, listens
 for HTMX's events and writes the result beside the button (the form's `.form-status`): "Saved"
 until the form is edited again, "Saving…" when it takes over half a second,
-or what went wrong (server error, no connection, signed out, gone). A form
+or what went wrong (server error, no answer, signed out, gone). A form
 without that element gets one, so no HTMX action can fail silently. The
 layout has two hidden live regions that repeat the message for screen
 readers. If someone types or presses another button of the form while it is
 saving, the form isn't replaced: HTMX then still sends the second press, and
-later text stays, with a message that it isn't saved. A failed request never
+later text stays, with a message that it isn't saved. After adding a copy,
+shelf or tag, that message says where to edit it, not "Save again", which
+would add another. No answer from the server doesn't prove that nothing was
+saved, so that message only says it may not have been. A failed request never
 changes the form.
 
 Templates live in `internal/web/templates`: `layout.html` (the document

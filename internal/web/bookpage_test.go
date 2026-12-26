@@ -284,3 +284,22 @@ func TestBookButtonsHaveIDs(t *testing.T) {
 		}
 	}
 }
+
+// TestBookFormStatus checks two things feedback.js relies on. A status with
+// an id would lose its colour, because HTMX restores the old class after a
+// swap. A form that adds something must not say "Save again" when it was
+// changed during the save: that would add it twice.
+func TestBookFormStatus(t *testing.T) {
+	var buf strings.Builder
+	if err := newTestWeb(t).pages["book"].ExecuteTemplate(&buf, "content", view{Data: sampleBook()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range regexp.MustCompile(`<[a-z]+ [^>]*class="form-status"[^>]*>`).FindAllString(buf.String(), -1) {
+		if strings.Contains(tag, " id=") {
+			t.Errorf("status with an id: %s", tag)
+		}
+	}
+	for _, id := range []string{"add-copy", "shelves-add", "tags-add"} {
+		wantContains(t, element(t, buf.String(), id), ` data-changed="`)
+	}
+}
