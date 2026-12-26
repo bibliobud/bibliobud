@@ -23,7 +23,8 @@ that made them; everything needed to resume is here and in the other
    (`claude/<what-it-does>`). A generated name is renamed with
    `git branch -m claude/<purpose>` before the first push.
 2. **Brief.** The issue number, plus anything the issue lacks: scope,
-   dependencies, constraints, required checks, what done looks like. Terse. Every brief carries the rules under *Standing rules*.
+   dependencies, constraints, required checks, what done looks like. Terse.
+   Every brief carries the rules under *Standing rules*.
 3. **Plan.** The session reads `CLAUDE.md`, `docs/design.md`, the relevant
    `docs/planning/` files and the code, then presents a plan. Disagreements with
    the docs go in the plan. The maintainer approves before any edit.
@@ -35,7 +36,9 @@ that made them; everything needed to resume is here and in the other
    - Run the server and exercise the change.
    - `/code-review high`; fix or justify every finding.
 5. **PR** against `main`, body via `--body-file`, with `Closes #N` for
-   each issue it finishes. The session reports the link.
+   each issue it finishes. Give the PR the same milestone and labels as those
+   issues, except `needs-maintainer`; with no issue, use the milestone it ships
+   in and the labels for its kind of work. The session reports the link.
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
