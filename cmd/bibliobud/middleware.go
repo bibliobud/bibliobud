@@ -19,6 +19,9 @@ import (
 // before it reaches them. Sessions are not here: the Register methods of
 // internal/api and internal/web add auth.Middleware, and the check for a
 // signed-in user, to each route that needs them.
+//
+// Middleware that wraps the ResponseWriter must give its writer an Unwrap
+// method: deadline.Upload and Download reach the connection through it.
 func withMiddleware(logger *slog.Logger, proxies realip.Proxies, limits deadline.Policy, a *api.API, ui *web.Web, routes http.Handler) http.Handler {
 	// Outermost first: a request goes down this list, its response back up.
 	chain := []func(http.Handler) http.Handler{

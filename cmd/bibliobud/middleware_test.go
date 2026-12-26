@@ -17,8 +17,8 @@ import (
 )
 
 // panicHandler wraps a handler that panics with v after doing pre in the
-// real middleware chain (withMiddleware), with the real API and web error pages. The
-// chain logs to logTo.
+// real middleware chain (withMiddleware), with the real API and web error
+// pages. The chain logs to logTo.
 func panicHandler(t *testing.T, logTo io.Writer, pre func(w http.ResponseWriter), v any) http.Handler {
 	t.Helper()
 	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
