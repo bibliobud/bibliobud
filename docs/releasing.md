@@ -83,7 +83,8 @@ them to the organization. Don't give anyone write access outside the team.
 
 | Action | Who | What enforces it |
 |---|---|---|
-| Create a `v*` tag | Admins | The "Protect release tags" ruleset |
+| Create a `v*` tag | Maintainers and admins | The "Who can create release tags" ruleset |
+| Move or delete a `v*` tag | Nobody | The "Release tags never change" ruleset |
 | Start a dry run, re-run a workflow | Maintainers | Write access |
 | Publish and attest an image, move `latest` | Maintainers, by approving the run | The `release` environment |
 | Publish the GitHub release | Maintainers | Write access |
@@ -97,6 +98,8 @@ What these locks don't do:
   [attestation check](self-hosting.md#check-where-an-image-came-from) catches
   such an image, because it names both `release.yml` and the tag. It needs
   both: an edited `release.yml` on a branch has the same name.
+- **Nothing checks that a tag is signed.** The ruleset checks the signature of
+  the commit, not of the tag, so always use `git tag -s`.
 - **With one maintainer, the same person pushes the tag and approves.** When
   there is a second, turn on **Prevent self-review** on the environment.
 - **GitHub can't tell an agent from the person whose login it uses.** Agents
@@ -112,14 +115,21 @@ Rules for workflows:
 Done once, by an admin. Until step 2 is done, every release run fails.
 
 1. **Team.** Organization → Teams: create a visible team `maintainers` and
-   give it the **Write** role on this repository.
+   give it the **Maintain** role on this repository.
 2. **Approval.** Repository → Settings → Environments: create `release`.
    - **Required reviewers:** the `maintainers` team.
    - **Allow administrators to bypass configured protection rules:** off.
    - **Deployment branches and tags:** selected, with the tag rule `v*`.
-3. **Outside contributors.** Repository → Settings → Actions → General:
+3. **Tags.** Repository → Settings → Rules → Rulesets: two tag rulesets for
+   `v*`. They are separate because a bypass applies to every rule in a ruleset.
+   - "Who can create release tags": restrict creations. Bypass: admins and
+     the `maintainers` team.
+   - "Release tags never change": restrict updates and deletions, block force
+     pushes, require signed commits. Bypass: nobody. To remove a mistyped
+     tag, an admin has to disable this ruleset first.
+4. **Outside contributors.** Repository → Settings → Actions → General:
    **Require approval for all external contributors**.
-4. **Package, after the first image is published.** It starts private.
+5. **Package, after the first image is published.** It starts private.
    Organization → Packages → `bibliobud` → Package settings → Change
    visibility → **Public**. This can't be undone. Then check that it pulls
    without a login:
