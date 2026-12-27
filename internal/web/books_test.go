@@ -113,7 +113,7 @@ func TestSearchPage(t *testing.T) {
 
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert", e.cookie()), http.StatusOK)
 	wantContains(t, body, `href="/books/`+strconv.FormatInt(b.ID, 10)+`">Dune</a>`, "Frank Herbert",
-		`<input type="hidden" name="source" value="openlibrary">`, "Search Open Library")
+		`<input type="hidden" name="source" value="openlibrary">`, "Search Open Library", "This can take 10 seconds")
 	n := e.ol.Requests.Load()
 	if n != 0 {
 		t.Errorf("local search asked Open Library %d times", n)
