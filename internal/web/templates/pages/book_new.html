@@ -32,6 +32,7 @@
       {{template "field" (field "page_count" "Pages" "number" .Data.Form.PageCount "off" .Data.Errors false)}}
     </div>
     {{- with .Data.Form}}
+    {{with .Source}}<input type="hidden" name="source" value="{{.}}">{{end}}
     {{with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
     {{with .CoverURL}}<input type="hidden" name="cover_url" value="{{.}}">{{end}}
     {{with .OpenLibraryWork}}<input type="hidden" name="openlibrary_work" value="{{.}}">{{end}}

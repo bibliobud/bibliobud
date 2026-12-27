@@ -20,12 +20,14 @@ type scanData struct {
 }
 
 // bookForm is the add-book form's values, as typed. Authors has one name per
-// line. The last three are hidden fields.
+// line. The last four are hidden fields.
 type bookForm struct {
 	ISBN, Title, Authors, Publisher, PublishedYear, PageCount string
 
 	CoverURL, OpenLibraryWork string
-	// From is "openlibrary" if the values started out as Open Library's.
+	// Source is "openlibrary" if the values started out as Open Library's.
+	Source string
+	// From is "scan" if they came from a scan, for "Scan another".
 	From string
 }
 
@@ -69,7 +71,13 @@ func (s *Web) scanPage(w http.ResponseWriter, r *http.Request) {
 	var noAuthor *books.NoAuthorError
 	switch {
 	case errors.As(err, &noAuthor):
-		http.Redirect(w, r, completeBookURL(noAuthor.Book), http.StatusSeeOther)
+		// The search result may have named the authors.
+		noAuthor.Book.Authors = r.URL.Query()["author"]
+		from := "scan"
+		if r.URL.Query().Get("from") == "search" {
+			from = ""
+		}
+		http.Redirect(w, r, completeBookURL(noAuthor.Book, from), http.StatusSeeOther)
 	case errors.Is(err, books.ErrInvalidISBN):
 		data.Errors = fieldErrors{"isbn": "That isn't a valid ISBN-10 or ISBN-13. Check the digits and try again."}
 		s.render(w, r, http.StatusUnprocessableEntity, "scan", data)
@@ -110,6 +118,7 @@ func readBookForm(v url.Values) bookForm {
 		PublishedYear:   strings.TrimSpace(v.Get("published_year")),
 		PageCount:       strings.TrimSpace(v.Get("page_count")),
 		OpenLibraryWork: v.Get("openlibrary_work"),
+		Source:          v.Get("source"),
 		From:            v.Get("from"),
 	}
 	if c := v.Get("cover_url"); books.IsCover(c) {
@@ -123,7 +132,7 @@ func readBookForm(v url.Values) bookForm {
 // scans a book in a shop needs that, not a form.
 func (s *Web) showNewBook(w http.ResponseWriter, r *http.Request, status int, f bookForm, errs fieldErrors) {
 	data := newBookData{Form: f, Errors: errs}
-	if f.From == "openlibrary" {
+	if f.Source == "openlibrary" {
 		u, _ := auth.UserFrom(r.Context())
 		b := books.Book{Title: f.Title, Authors: splitAuthors(f.Authors), OpenLibraryWork: f.OpenLibraryWork}
 		matches, err := s.lib.MatchesFor(r.Context(), u.ID, b)
@@ -186,7 +195,11 @@ func (s *Web) createBook(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.serverError(w, r, err)
 	default:
-		http.Redirect(w, r, bookURL(b.ID)+"?notice=added", http.StatusSeeOther)
+		target := bookURL(b.ID) + "?notice=added"
+		if f.From == "scan" {
+			target += "&from=scan"
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
 }
 
@@ -235,8 +248,11 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 
 // lookupURL is the scan page's lookup for isbn: it stores the book and
 // opens its page. It is used in search results, so that page shouldn't offer
-// "Scan another".
-func lookupURL(isbn string) string { return "/scan?isbn=" + url.QueryEscape(isbn) + "&from=search" }
+// "Scan another". authors are for the add-book form, which opens if the
+// lookup finds none.
+func lookupURL(isbn string, authors []string) string {
+	return "/scan?" + url.Values{"isbn": {isbn}, "author": authors, "from": {"search"}}.Encode()
+}
 
 // newBookURL is the add-book form, prefilled with isbn if any.
 func newBookURL(isbn string) string {
@@ -247,9 +263,9 @@ func newBookURL(isbn string) string {
 }
 
 // completeBookURL is the add-book form filled in with what Open Library
-// knows about a book, for a person to complete.
-func completeBookURL(b books.NewBook) string {
-	v := url.Values{"from": {"openlibrary"}}
+// knows about a book, for a person to complete. from is as in bookForm.
+func completeBookURL(b books.NewBook, from string) string {
+	v := url.Values{"source": {"openlibrary"}}
 	number := func(n int) string {
 		if n == 0 {
 			return ""
@@ -259,7 +275,7 @@ func completeBookURL(b books.NewBook) string {
 	for name, value := range map[string]string{
 		"isbn": b.ISBN, "title": b.Title, "authors": strings.Join(b.Authors, "\n"), "publisher": b.Publisher,
 		"published_year": number(b.PublishedYear), "page_count": number(b.PageCount),
-		"cover_url": b.CoverURL, "openlibrary_work": b.OpenLibraryWork,
+		"cover_url": b.CoverURL, "openlibrary_work": b.OpenLibraryWork, "from": from,
 	} {
 		if value != "" {
 			v.Set(name, value)

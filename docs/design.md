@@ -649,7 +649,7 @@ Book pages:
   `?from=scan`, for "Scan another"; search results link with `&from=search`,
   which leaves it out.
 - `/books/new` (form) and `POST /books` add a book by hand. The query can fill
-  in every field. With `from=openlibrary` the page starts with the cover and
+  in every field. With `source=openlibrary` the page starts with the cover and
   the answer box, because someone who scans a book in a shop needs to know
   whether they own it, not a form. "Same book" follows on the book's page.
 - `/books/{id}` is the book detail page: the book's facts, and the
@@ -663,7 +663,8 @@ Book pages:
   `internal/web/editions.go`).
 - `/search?q=` searches local books, with a "Search Open Library" button
   (`&source=openlibrary`). Each Open Library result links to
-  `/scan?isbn=…&from=search`, and to its other editions if it has any.
+  `/scan?isbn=…&author=…&from=search`, and to its other editions if it has any.
+  The authors are for the add-book form, in case the lookup finds none.
 - `/search/editions/{work}` lists the editions of a work on Open Library
   (`&offset=` for the next 50). Choosing one is the same link as in the search
   results, so what follows is too: the book page says if you may own another

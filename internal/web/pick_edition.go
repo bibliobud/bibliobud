@@ -100,7 +100,7 @@ func newEditionRow(res books.Result, title string, authors []string) editionRow 
 		if nb.Title == "" {
 			nb.Title = title
 		}
-		row.ByHand = completeBookURL(nb)
+		row.ByHand = completeBookURL(nb, "")
 	}
 	return row
 }

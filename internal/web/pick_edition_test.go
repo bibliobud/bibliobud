@@ -81,7 +81,7 @@ func TestPickEdition(t *testing.T) {
 		t.Errorf("%d editions on the second page", n)
 	}
 
-	rec := get(t, e.mux, href(t, body, "/scan?isbn=9781861972712"), e.cookie())
+	rec := get(t, e.mux, href(t, body, "isbn=9781861972712"), e.cookie())
 	b, err := e.web.books.ByISBN(t.Context(), "9781861972712")
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestCompleteBook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRedirect(t, rec, bookURL(b.ID)+"?notice=added")
+	wantRedirect(t, rec, bookURL(b.ID)+"?notice=added&from=scan")
 	if b.CoverURL != weywardCover || b.OpenLibraryWork != "OL2W" || b.PageCount != 336 || len(b.Authors) != 1 || b.Source != books.SourceManual {
 		t.Errorf("stored %+v", b)
 	}
@@ -150,16 +150,27 @@ func TestCompleteBook(t *testing.T) {
 	wantContains(t, body, "You may own another edition", fmt.Sprintf(`name="same_as" value="%d"`, own.ID))
 }
 
+// The form opens with the author that the search result named.
+func TestCompleteBookFromSearch(t *testing.T) {
+	e := newTestEnv(t)
+	e.ol.AddEdition("9780306406157", bookstest.Edition{Title: "Weyward"})
+	rec := get(t, e.mux, lookupURL("9780306406157", []string{"Emilia Hart", "B. Writer"}), e.cookie())
+	body := wantHTML(t, get(t, e.mux, rec.Header().Get("Location"), e.cookie()), http.StatusOK)
+	wantContains(t, body, "Emilia Hart\nB. Writer</textarea>")
+	wantNotContains(t, body, "No author was found", `name="from"`)
+}
+
 // The author stays optional, and only Open Library's covers and work ids
 // are kept.
 func TestCompleteBookWithoutAuthor(t *testing.T) {
 	e := newTestEnv(t)
-	q := url.Values{"from": {"openlibrary"}, "title": {"Beowulf"}, "cover_url": {"https://example.com/x.jpg"}, "openlibrary_work": {"nonsense"}}
+	q := url.Values{"source": {"openlibrary"}, "title": {"Beowulf"}, "cover_url": {"https://example.com/x.jpg"}, "openlibrary_work": {"nonsense"}}
 	body := wantHTML(t, get(t, e.mux, "/books/new?"+q.Encode(), e.cookie()), http.StatusOK)
 	wantContains(t, body, "Not in your library")
 	wantNotContains(t, body, "example.com")
 
 	rec := post(t, e.mux, "/books", q, e.cookie())
+	wantNotContains(t, rec.Header().Get("Location"), "from=scan")
 	path, _, _ := strings.Cut(rec.Header().Get("Location"), "?")
 	body = wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 	wantContains(t, body, "Beowulf", "No author listed")
