@@ -12,7 +12,7 @@ import (
 
 // Open Library endpoints, as they appear in the log.
 const (
-	endpointBooks    = "books"    // /api/books (ISBN lookup)
+	endpointBooks    = "books"    // /api/volumes (ISBN lookup)
 	endpointSearch   = "search"   // /search.json
 	endpointEditions = "editions" // /works/<id>/editions.json
 )

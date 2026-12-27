@@ -55,14 +55,14 @@ func TestLimiterSpacing(t *testing.T) {
 
 	// Back-to-back calls are spaced exactly one interval apart.
 	for i, want := range []time.Duration{0, time.Second, time.Second} {
-		got, err := l.acquire(ctx, l.maxWait)
+		got, err := l.acquire(ctx)
 		if err != nil || got != want {
 			t.Fatalf("call %d: waited %v, %v; want %v", i, got, err, want)
 		}
 	}
 	// After a quiet spell there is no wait.
 	c.advance(5 * time.Second)
-	if got, err := l.acquire(ctx, l.maxWait); err != nil || got != 0 {
+	if got, err := l.acquire(ctx); err != nil || got != 0 {
 		t.Fatalf("after idle: waited %v, %v", got, err)
 	}
 }
@@ -71,35 +71,35 @@ func TestLimiterMaxWait(t *testing.T) {
 	c := newFakeClock()
 	l := newLimiter(time.Second, c.now, func(context.Context, time.Duration) error { return nil }) // sleep doesn't advance: callers queue up
 	ctx := context.Background()
-	for i, want := range []time.Duration{0, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second, 5 * time.Second} {
-		if got, err := l.acquire(ctx, l.maxWait); err != nil || got != want {
+	for i, want := range []time.Duration{0, time.Second, 2 * time.Second} {
+		if got, err := l.acquire(ctx); err != nil || got != want {
 			t.Fatalf("call %d: waited %v, %v; want %v", i, got, err, want)
 		}
 	}
-	// The next slot is 6 s away, past maxWait: refused without reserving.
-	if _, err := l.acquire(ctx, l.maxWait); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrUnavailable) {
+	// The next slot is 3 s away, past maxWait: refused without reserving.
+	if _, err := l.acquire(ctx); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("over max wait err = %v", err)
 	}
 	c.advance(time.Second)
-	if got, err := l.acquire(ctx, l.maxWait); err != nil || got != 5*time.Second {
-		t.Fatalf("after refusal: waited %v, %v; want 5s", got, err)
+	if got, err := l.acquire(ctx); err != nil || got != 2*time.Second {
+		t.Fatalf("after refusal: waited %v, %v; want 2s", got, err)
 	}
 }
 
 func TestLimiterCancel(t *testing.T) {
 	c := newFakeClock()
 	l := newLimiter(time.Second, c.now, c.sleep)
-	if _, err := l.acquire(context.Background(), l.maxWait); err != nil {
+	if _, err := l.acquire(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	c.cancel = true
-	_, err := l.acquire(context.Background(), l.maxWait)
+	_, err := l.acquire(context.Background())
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrBusy) {
 		t.Fatalf("cancelled wait err = %v", err)
 	}
 	// The abandoned slot was given back: the next caller waits 1 s, not 2 s.
 	c.cancel = false
-	if got, err := l.acquire(context.Background(), l.maxWait); err != nil || got != time.Second {
+	if got, err := l.acquire(context.Background()); err != nil || got != time.Second {
 		t.Fatalf("after cancel: waited %v, %v; want 1s", got, err)
 	}
 }
@@ -111,17 +111,17 @@ func TestLimiterBackoff(t *testing.T) {
 	l.backoff(30 * time.Second)
 	l.backoff(10 * time.Second) // a shorter one doesn't shorten it
 	c.advance(29 * time.Second)
-	if _, err := l.acquire(ctx, l.maxWait); !errors.Is(err, ErrBusy) {
+	if _, err := l.acquire(ctx); !errors.Is(err, ErrBusy) {
 		t.Fatalf("during backoff err = %v", err)
 	}
 	c.advance(time.Second)
-	if _, err := l.acquire(ctx, l.maxWait); err != nil {
+	if _, err := l.acquire(ctx); err != nil {
 		t.Fatalf("after backoff err = %v", err)
 	}
 
 	l.backoff(24 * time.Hour) // capped
 	c.advance(maxBackoff)
-	if _, err := l.acquire(ctx, l.maxWait); err != nil {
+	if _, err := l.acquire(ctx); err != nil {
 		t.Fatalf("after capped backoff err = %v", err)
 	}
 }
@@ -252,7 +252,7 @@ func TestUnknownISBNAskedOnce(t *testing.T) {
 	var hits atomic.Int64
 	o := newTestClient(t, newFakeClock(), func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`[]`))
 	})
 	for range 2 {
 		if _, err := o.edition(t.Context(), "9780306406157"); !errors.Is(err, ErrNotFound) {
@@ -306,111 +306,31 @@ func TestNewInterval(t *testing.T) {
 	}
 }
 
-// TestAuthorsGiveWay checks that asking for a book's authors never makes
-// someone else's lookup fail. Several people scan 6 new books each, 2 s
-// apart, and no edition names its authors.
-func TestAuthorsGiveWay(t *testing.T) {
-	const latency = 250 * time.Millisecond
-	for people := 2; people <= 4; people++ {
-		plain, _ := scanTogether(people, latency, false)
-		refused, skipped := scanTogether(people, latency, true)
-		t.Logf("%d people: %d of %d lookups refused, %d without a second request; authors not asked for: %d",
-			people, refused, people*6, plain, skipped)
-		if refused > plain {
-			t.Errorf("%d people: %d lookups refused, but %d without the second request", people, refused, plain)
-		}
-	}
-}
+// roundTripper is a transport made of a function.
+type roundTripper func(*http.Request) (*http.Response, error)
 
-// scanTogether plays the scans on a limiter of one request a second, in
-// order of time, and counts the refused lookups and authors requests.
-// Without authors requests, lookups only wait maxLimiterWait: the limiter's
-// longer maxWait is there to make up for them.
-func scanTogether(people int, latency time.Duration, askAuthors bool) (refused, skipped int) {
-	type event struct {
-		at      time.Duration
-		authors bool
-	}
-	var events []event
-	for p := range people {
-		for i := range 6 {
-			events = append(events, event{at: time.Duration(p)*100*time.Millisecond + time.Duration(i)*2*time.Second})
-		}
-	}
-	clock := newFakeClock()
-	start := clock.now()
-	l := newLimiter(time.Second, clock.now, func(context.Context, time.Duration) error { return nil })
-	for len(events) > 0 {
-		slices.SortStableFunc(events, func(a, b event) int { return int(a.at - b.at) })
-		e := events[0]
-		events = events[1:]
-		clock.advance(start.Add(e.at).Sub(clock.now()))
-		limit := maxLimiterWait
-		switch {
-		case e.authors:
-			limit = l.giveWayWait
-		case askAuthors:
-			limit = l.maxWait
-		}
-		waited, err := l.acquire(context.Background(), limit)
-		switch {
-		case err != nil && e.authors:
-			skipped++
-		case err != nil:
-			refused++
-		case askAuthors && !e.authors:
-			events = append(events, event{at: e.at + waited + latency, authors: true})
-		}
-	}
-	return refused, skipped
-}
+func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-// recorder is a transport that answers every request with the next body
-// and records the time each request was given.
-type recorder struct {
-	bodies   []string
-	paths    []string
-	timeouts []time.Duration
-}
-
-func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
-	timeout := time.Duration(0)
-	if d, ok := req.Context().Deadline(); ok {
-		timeout = time.Until(d)
-	}
-	body := r.bodies[len(r.paths)]
-	r.paths, r.timeouts = append(r.paths, req.URL.Path), append(r.timeouts, timeout)
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
-}
-
-func TestRequestTimeouts(t *testing.T) {
-	const search = "/search.json"
-	noAuthor := `{"ISBN:9780306406157": {"details": {"title": "A"}}}`
-	author := `{"ISBN:9780306406157": {"details": {"title": "A", "authors": [{"name": "Ann"}]}}}`
-	lookup := func(o *openLibrary) error { _, err := o.edition(t.Context(), "9780306406157"); return err }
-	for _, tt := range []struct {
-		name   string
-		call   func(*openLibrary) error
-		bodies []string
-		paths  []string
-		most   []time.Duration
-	}{
-		{"author known", lookup, []string{author}, []string{"/api/books"}, []time.Duration{lookupTimeout}},
-		{"author missing", lookup, []string{noAuthor, `{}`}, []string{"/api/books", search}, []time.Duration{lookupTimeout, 3 * time.Second}},
-		{"search", func(o *openLibrary) error { _, err := o.search(t.Context(), "fox", 5); return err },
-			[]string{`{}`}, []string{search}, []time.Duration{searchTimeout}},
+// A lookup and a search each send one request, with a time limit.
+func TestOneRequestWithTimeout(t *testing.T) {
+	for name, call := range map[string]func(*openLibrary) error{
+		"lookup": func(o *openLibrary) error { _, err := o.edition(t.Context(), "9780306406157"); return err },
+		"search": func(o *openLibrary) error { _, err := o.search(t.Context(), "fox", 5); return err },
 	} {
-		rec := &recorder{bodies: tt.bodies}
+		var timeouts []time.Duration
+		transport := roundTripper(func(req *http.Request) (*http.Response, error) {
+			end, _ := req.Context().Deadline()
+			timeouts = append(timeouts, time.Until(end))
+			body := `{"docs": [], "records": {"/books/OL1M": {"details": {"details": {"title": "No author"}}}}}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})
 		clock := newFakeClock()
-		o := newOpenLibrary(Options{HTTPClient: &http.Client{Transport: rec}}, clock.now, clock.sleep)
-		if err := tt.call(o); err != nil || !slices.Equal(rec.paths, tt.paths) {
-			t.Errorf("%s: sent %v, %v; want %v", tt.name, rec.paths, err, tt.paths)
-			continue
+		o := newOpenLibrary(Options{HTTPClient: &http.Client{Transport: transport}}, clock.now, clock.sleep)
+		if err := call(o); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
-		for i, got := range rec.timeouts {
-			if got <= tt.most[i]-time.Second || got > tt.most[i] {
-				t.Errorf("%s: request %d may take %v, want %v", tt.name, i+1, got, tt.most[i])
-			}
+		if len(timeouts) != 1 || timeouts[0] <= requestTimeout-time.Second || timeouts[0] > requestTimeout {
+			t.Errorf("%s: requests may take %v, want one of %v", name, timeouts, requestTimeout)
 		}
 	}
 }
@@ -423,6 +343,9 @@ func TestWithISBN(t *testing.T) {
 		"weyward (a novel":    "weyward (a novel",
 		"WHY NOT":             "WHY NOT",
 		"beowulf OR":          "beowulf OR",
+		"dune OR emma":        "dune OR emma",
+		"dune or emma":        "dune or emma isbn:*",
+		"ORLANDO woolf":       "ORLANDO woolf isbn:*",
 		"fox -":               "fox -",
 		"KNOT":                "KNOT isbn:*",
 		"catch-22":            "catch-22 isbn:*",

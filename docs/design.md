@@ -275,19 +275,21 @@ The code is `internal/books`.
 - **ISBNs** may be typed as ISBN-10 or ISBN-13, with spaces or hyphens.
   Both check digits are verified, and an ISBN-13 must start with 978 or
   979. They are stored as ISBN-13.
-- **Lookup by ISBN** goes: local `books` table, then Open Library's
-  `/api/books?bibkeys=ISBN:<13>,ISBN:<10>&jscmd=details`. Both forms are
-  asked for, because older editions are often filed under only the
-  ISBN-10. The result is stored permanently with source `openlibrary`.
-  Two lookups racing on the same new ISBN store it once
-  (`ON CONFLICT (isbn13) DO NOTHING`).
-- **Only an edition without an author needs a second request,**
-  `/search.json?q=isbn:<13>`: many editions name their authors only on the
-  work. In a sample of 109 books, 22 did. The request gives way to other
-  people's (see "Rate limit" below) and may take 3 s in all. The other form of the first request
-  (`jscmd=data`) has the work's authors but no work id, so every lookup
-  would need a second request. Its authors are sometimes better (a co-author
-  that is only on the work) and sometimes worse (a narrator).
+- **Lookup by ISBN** goes: local `books` table, then Open Library's Read API,
+  `/api/volumes/brief/isbn/<13>.json`. It also finds older editions filed
+  under only the ISBN-10, and answers `[]` for an ISBN it doesn't know. The
+  result is stored permanently with source `openlibrary`. Two lookups racing
+  on the same new ISBN store it once (`ON CONFLICT (isbn13) DO NOTHING`).
+- **One request gets everything.** `/api/books` is faster (0.4 s against 2.6 s
+  on average, 23 new books each), but a book needs two of those requests: one
+  form has the work id, the other the work's authors. The second request took
+  other people's turns, and a co-author missed then is missed for good, because
+  stored books are never updated.
+- **Authors** are those of the edition, then any others Open Library gives for
+  the work. Either list can lack someone. In a sample of 109 books, the
+  edition's missed a co-author of *American Prometheus*, and the work's missed
+  Jane Austen on three editions of *Pride and Prejudice*. The cost is an
+  illustrator or narrator too many.
 - **If no author is found,** the web UI stores nothing yet: a stored book can't
   be edited, and everyone on the server shares it. It opens the add-book form
   with all that Open Library knows filled in (`LookupWithAuthor`), so that a
@@ -306,9 +308,9 @@ The code is `internal/books`.
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see
   below). It carries no version: Open Library doesn't ask for one, and it
-  would tell a third party which release each server runs. A lookup has a
-  5 s timeout, and a search 12 s: 5 to 7 s isn't rare, and an
-  overloaded Open Library takes 10 s to say so with a 503. The response
+  would tell a third party which release each server runs. A request may
+  take 12 s: some lookups take 8 s, and an overloaded Open Library takes 10 s
+  to answer a search with a 503. The response
   cap is 1 MiB. A transport error, a timeout, rate limiting or a non-404 error
   status means Open Library is unavailable (`ErrUnavailable`), and the user can
   still enter the book by hand. Rate limiting and a 503 are `ErrBusy`, a kind
@@ -334,8 +336,10 @@ The code is `internal/books`.
   choosing an edition runs the ISBN lookup, which stores it. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
   of 20 results were lost. A query with quotes or brackets, or ending
-  in an operator such as `OR`, goes without it, because it would then mean
-  something else. An ISBN that Open Library
+  in an operator such as `NOT`, goes without it, because it would then mean
+  something else. So does one with `OR`, which Open Library answers with a
+  503 when `isbn:*` follows. The request must ask for the field `key`, or
+  every result comes without its edition. An ISBN that Open Library
   has under two works is listed once, so a search can still return a few
   results fewer than `limit`. Works without any ISBN are left out; add those by
   hand.
@@ -363,13 +367,8 @@ Every request goes through `openLibrary.get`:
   - Setting `BIBLIOBUD_OPENLIBRARY_CONTACT` adds `; contact: <email>` to the
     User-Agent, and the spacing becomes ⅓ s. It's opt-in, because it names
     whoever runs the server.
-  - A request waits at most 2 s plus three turns for its turn (5 s without
-    a contact email). Past that it fails at once as busy.
-  - The second request for authors gives way: it is only sent if its turn is
-    at most two intervals away. It can still make the next people wait up to
-    three turns longer, which is why the limit above has those three turns:
-    nobody is refused because of it. When several people scan at once it is
-    sometimes skipped, and the book then counts as one without an author.
+  - A request waits at most 2 s for its turn. Past that it fails at once as
+    busy.
   - The limiter, negative cache and metrics belong to a `books.Service`.
     `main` builds one per process and hands it to both the web UI and the
     API, so they share one budget.

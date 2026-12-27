@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,25 +105,15 @@ func newOpenLibrary(opts Options, now func() time.Time, sleep func(context.Conte
 	}
 }
 
-// request is one Open Library request.
-type request struct {
-	endpoint string // its name in the log
-	path     string // with the query
-	// maxWait is how far off its turn may be: limiter.maxWait, or
-	// limiter.giveWayWait for a request that gives way to others.
-	maxWait time.Duration
-	timeout time.Duration // for the answer, without the wait for its turn
-}
-
-// get sends r to Open Library and decodes the JSON body into v. It is the
+// get sends a request for path to Open Library and decodes the JSON body into v. It is the
 // only place requests are sent: it waits its turn in the rate limiter,
 // honours backoffs and records the limiter wait and upstream latency.
 // Callers count the outcome (see metrics.count), since only they know
 // whether an answer found anything. 404 is ErrNotFound. Rate limiting and
 // 503 are ErrBusy; transport failures, timeouts and other error statuses
 // are ErrUnavailable.
-func (o *openLibrary) get(ctx context.Context, r request, v any) error {
-	waited, err := o.limiter.acquire(ctx, r.maxWait)
+func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) error {
+	waited, err := o.limiter.acquire(ctx)
 	if err == nil || waited > 0 {
 		o.metrics.observeWait(waited)
 	}
@@ -129,11 +121,11 @@ func (o *openLibrary) get(ctx context.Context, r request, v any) error {
 		return err
 	}
 	start := o.now()
-	defer func() { o.metrics.observeLatency(r.endpoint, o.now().Sub(start)) }()
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer func() { o.metrics.observeLatency(endpoint, o.now().Sub(start)) }()
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+r.path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+path, nil)
 	if err != nil {
 		return fmt.Errorf("books: open library request: %w", err)
 	}
@@ -183,22 +175,45 @@ func (o *openLibrary) get(ctx context.Context, r request, v any) error {
 	return nil
 }
 
-// olEdition is the part of an /api/books?jscmd=details entry we use.
-type olEdition struct {
+// olRecords are the editions in a Read API answer, by their key. Open
+// Library shows each in two ways. We use details, plus the authors in data.
+type olRecords map[string]struct {
+	Data struct {
+		Authors []olAuthor `json:"authors"` // usually the work's
+	} `json:"data"`
 	Details struct {
-		Title    string `json:"title"`
-		Subtitle string `json:"subtitle"`
-		Authors  []struct {
-			Name string `json:"name"`
-		} `json:"authors"`
-		Publishers    []string   `json:"publishers"`
-		PublishDate   string     `json:"publish_date"`
-		NumberOfPages looseInt   `json:"number_of_pages"`
-		Covers        []looseInt `json:"covers"`
-		Works         []struct {
-			Key string `json:"key"` // "/works/OL27413855W"
-		} `json:"works"`
+		Details struct {
+			Title         string     `json:"title"`
+			Subtitle      string     `json:"subtitle"`
+			Authors       []olAuthor `json:"authors"` // the edition's own
+			Publishers    []string   `json:"publishers"`
+			PublishDate   string     `json:"publish_date"`
+			NumberOfPages looseInt   `json:"number_of_pages"`
+			Covers        []looseInt `json:"covers"`
+			Works         []struct {
+				Key string `json:"key"` // "/works/OL27413855W"
+			} `json:"works"`
+		} `json:"details"`
 	} `json:"details"`
+}
+
+type olAuthor struct {
+	Name string `json:"name"`
+}
+
+// UnmarshalJSON reads {"records": {…}}, or [] for an ISBN that Open Library
+// doesn't know.
+func (r *olRecords) UnmarshalJSON(b []byte) error {
+	if string(b) == "[]" {
+		return nil
+	}
+	type records olRecords // without this method
+	var v struct {
+		Records records `json:"records"`
+	}
+	err := json.Unmarshal(b, &v)
+	*r = olRecords(v.Records)
+	return err
 }
 
 // edition fetches the edition with isbn13. An ISBN Open Library didn't
@@ -214,93 +229,56 @@ func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, erro
 	if errors.Is(err, ErrNotFound) {
 		o.misses.add(isbn13)
 	}
-	if err != nil {
-		return nb, err
-	}
-	if len(nb.Authors) == 0 {
-		// Many editions name their authors only on the work. The edition
-		// is good enough without them if this fails.
-		if authors, err := o.fetchAuthors(ctx, isbn13); err == nil {
-			nb.Authors = authors
-			sanitize(&nb, o.now().Year()+1)
-		}
-	}
-	return nb, nil
+	return nb, err
 }
 
-// How long to wait for an answer. Searches are slow: 5 to 7 seconds isn't
-// rare, and an overloaded one takes 10 to say so with a 503. authorsTimeout includes the wait for the request's turn, because
-// someone is waiting for a book that is already there.
-const (
-	lookupTimeout  = 5 * time.Second
-	searchTimeout  = 12 * time.Second
-	authorsTimeout = 3 * time.Second
-)
+// requestTimeout bounds one request, not counting the wait for its turn. Open
+// Library is slow: lookups can take 8 seconds and searches 7, and an
+// overloaded search takes 10 to say so with a 503.
+const requestTimeout = 12 * time.Second
 
 // workIDRE matches Open Library's work ids.
 var workIDRE = regexp.MustCompile(`^OL[0-9]{1,15}W$`)
 
-// fetchAuthors asks Open Library's search for the authors of the work that
-// isbn13 belongs to. It gives way: if several others are waiting for a turn,
-// it fails with ErrBusy.
-func (o *openLibrary) fetchAuthors(ctx context.Context, isbn13 string) (authors []string, err error) {
-	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
-	ctx, cancel := context.WithTimeout(ctx, authorsTimeout)
-	defer cancel()
-	v := url.Values{"q": {"isbn:" + isbn13}, "limit": {"1"}, "fields": {"author_name"}}
-	var resp olSearch
-	if err := o.get(ctx, request{endpointSearch, "/search.json?" + v.Encode(), o.limiter.giveWayWait, authorsTimeout}, &resp); err != nil {
-		return nil, err
-	}
-	if len(resp.Docs) == 0 {
-		return nil, ErrNotFound
-	}
-	return resp.Docs[0].AuthorName, nil
-}
-
-// fetchEdition asks Open Library for isbn13. It asks for the ISBN-10 form
-// too, because older editions are often filed under only that. Of the two
-// forms of the answer, only jscmd=details has the work id.
+// fetchEdition asks Open Library for isbn13, which also finds editions filed
+// under only the ISBN-10. This Read API is slower than /api/books, but that
+// one needs two requests for the work id and the work's authors.
 func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook, error) {
-	keys := []string{"ISBN:" + isbn13}
-	if isbn10, ok := ISBN10(isbn13); ok {
-		keys = append(keys, "ISBN:"+isbn10)
-	}
-	q := url.Values{"bibkeys": {strings.Join(keys, ",")}, "format": {"json"}, "jscmd": {"details"}}
-	var found map[string]olEdition
-	if err := o.get(ctx, request{endpointBooks, "/api/books?" + q.Encode(), o.limiter.maxWait, lookupTimeout}, &found); err != nil {
+	var records olRecords
+	if err := o.get(ctx, endpointBooks, "/api/volumes/brief/isbn/"+isbn13+".json", &records); err != nil {
 		return NewBook{}, err
 	}
-	for _, k := range keys {
-		entry, ok := found[k]
-		if !ok {
-			continue
-		}
-		e := entry.Details
-		nb := NewBook{
-			ISBN:          isbn13,
-			Title:         joinTitle(e.Title, e.Subtitle),
-			PublishedYear: parseYear(e.PublishDate),
-			PageCount:     int(e.NumberOfPages),
-			CoverURL:      coverURL(e.Covers),
-			Source:        SourceOpenLibrary,
-		}
-		for _, a := range e.Authors {
+	if len(records) == 0 {
+		return NewBook{}, ErrNotFound
+	}
+	record := records[slices.Min(slices.Collect(maps.Keys(records)))]
+	e := record.Details.Details
+	nb := NewBook{
+		ISBN:          isbn13,
+		Title:         joinTitle(e.Title, e.Subtitle),
+		PublishedYear: parseYear(e.PublishDate),
+		PageCount:     int(e.NumberOfPages),
+		CoverURL:      coverURL(e.Covers),
+		Source:        SourceOpenLibrary,
+	}
+	// Either list can lack someone: the edition's a co-author, the work's
+	// the author of a retold classic.
+	for _, a := range slices.Concat(e.Authors, record.Data.Authors) {
+		if !hasAuthor(nb.Authors, a.Name) {
 			nb.Authors = append(nb.Authors, a.Name)
 		}
-		if len(e.Publishers) > 0 {
-			nb.Publisher = e.Publishers[0]
-		}
-		if len(e.Works) > 0 {
-			nb.OpenLibraryWork = workID(e.Works[0].Key)
-		}
-		sanitize(&nb, o.now().Year()+1)
-		if nb.Title == "" {
-			return NewBook{}, ErrNotFound // nothing worth storing
-		}
-		return nb, nil
 	}
-	return NewBook{}, ErrNotFound
+	if len(e.Publishers) > 0 {
+		nb.Publisher = e.Publishers[0]
+	}
+	if len(e.Works) > 0 {
+		nb.OpenLibraryWork = workID(e.Works[0].Key)
+	}
+	sanitize(&nb, o.now().Year()+1)
+	if nb.Title == "" {
+		return NewBook{}, ErrNotFound // nothing worth storing
+	}
+	return nb, nil
 }
 
 // olSearch is the part of a /search.json response we use.
@@ -325,13 +303,14 @@ type olSearch struct {
 
 // searchFields asks for each work's best-matching edition, so every
 // result comes with one edition's ISBN instead of the work's hundreds.
+// Open Library sends no editions unless it is asked for key too.
 const searchFields = "key,edition_count,title,author_name,first_publish_year," +
 	"editions,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
 
-// openEndedRE matches searches that would change what a condition after them
-// means: with a quote or bracket, which may be unclosed, or ending in an
-// operator.
-var openEndedRE = regexp.MustCompile(`["()\[\]{}]|(^|\s)(AND|OR|NOT)$|[-+!\\]$`)
+// openEndedRE matches searches that a condition can't be added to: with a
+// quote or bracket, which may be unclosed, or ending in an operator, which
+// would apply to the condition. Open Library fails if there is an OR before it.
+var openEndedRE = regexp.MustCompile(`["()\[\]{}]|(^|\s)OR(\s|$)|(^|\s)(AND|NOT)$|[-+!\\]$`)
 
 // withISBN limits a search to works that have an ISBN, and makes Open
 // Library pick an edition that has one: results without an ISBN are left
@@ -348,7 +327,7 @@ func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Resu
 	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
 	v := url.Values{"q": {withISBN(q)}, "limit": {strconv.Itoa(limit)}, "fields": {searchFields}}
 	var resp olSearch
-	if err := o.get(ctx, request{endpointSearch, "/search.json?" + v.Encode(), o.limiter.maxWait, searchTimeout}, &resp); err != nil {
+	if err := o.get(ctx, endpointSearch, "/search.json?"+v.Encode(), &resp); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, fmt.Errorf("%w: search answered 404", ErrUnavailable)
 		}
@@ -421,7 +400,7 @@ func (o *openLibrary) editions(ctx context.Context, work string, offset int) (ou
 	defer func() { o.metrics.count(endpointEditions, outcome(err)) }()
 	path := fmt.Sprintf("/works/%s/editions.json?limit=%d&offset=%d", work, EditionsPageSize, offset)
 	var resp olEditions
-	if err := o.get(ctx, request{endpointEditions, path, o.limiter.maxWait, lookupTimeout}, &resp); err != nil {
+	if err := o.get(ctx, endpointEditions, path, &resp); err != nil {
 		return nil, false, err
 	}
 	for _, e := range resp.Entries {

@@ -17,9 +17,8 @@ const (
 	anonymousInterval  = time.Second
 	identifiedInterval = time.Second / 3
 
-	// maxLimiterWait bounds how long a request queues for its turn, not
-	// counting three turns (see newLimiter). Past that, the call fails at
-	// once and the user can enter the book by hand.
+	// maxLimiterWait bounds how long a request queues for its turn. Past
+	// that, the call fails at once and the user can enter the book by hand.
 	maxLimiterWait = 2 * time.Second
 
 	// defaultBackoff applies to a 429 without a usable Retry-After, and
@@ -46,29 +45,20 @@ type limiter struct {
 
 	mu           sync.Mutex
 	interval     time.Duration
-	maxWait      time.Duration // the most a request waits
-	giveWayWait  time.Duration // the same for one that gives way to others
-	next         time.Time     // earliest start of the next request
-	blockedUntil time.Time     // no requests before this
+	maxWait      time.Duration
+	next         time.Time // earliest start of the next request
+	blockedUntil time.Time // no requests before this
 }
 
-// newLimiter returns a limiter whose maxWait has room for the requests that
-// give way to others (see fetchAuthors). One of those only queues when its
-// turn is at most two intervals away, so it leaves the queue at most three
-// turns long. Waiting three turns more than maxLimiterWait means that nobody
-// is refused because of it.
 func newLimiter(interval time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) *limiter {
-	return &limiter{
-		now: now, sleep: sleep, interval: interval,
-		maxWait: maxLimiterWait + 3*interval, giveWayWait: 2 * interval,
-	}
+	return &limiter{now: now, sleep: sleep, interval: interval, maxWait: maxLimiterWait}
 }
 
 // acquire waits for the caller's turn and returns how long it waited. It
-// fails with ErrBusy, without waiting, during a backoff or when the turn
-// is more than maxWait away, and with ErrUnavailable if ctx ends
+// fails with ErrBusy, without waiting, during a backoff or when the
+// turn is more than maxWait away, and with ErrUnavailable if ctx ends
 // while it waits.
-func (l *limiter) acquire(ctx context.Context, maxWait time.Duration) (time.Duration, error) {
+func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
 	l.mu.Lock()
 	now := l.now()
 	if now.Before(l.blockedUntil) {
@@ -81,7 +71,7 @@ func (l *limiter) acquire(ctx context.Context, maxWait time.Duration) (time.Dura
 		slot = now
 	}
 	wait := slot.Sub(now)
-	if wait > maxWait {
+	if wait > l.maxWait {
 		l.mu.Unlock()
 		return 0, fmt.Errorf("%w: next request slot is %s away", ErrBusy, wait.Round(time.Millisecond))
 	}
