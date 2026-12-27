@@ -20,12 +20,14 @@ type kindText struct {
 	Singular string // "shelf"
 	Plural   string // "shelves"
 	Path     string // its page: "/shelves"
+	Unlinks  string // what deleting one does to its books
+	Deleted  string // the message afterwards
 	idParam  string // the path value with its id on the book page's routes
 }
 
 var kindTexts = map[library.CollectionKind]kindText{
-	library.Shelf: {"Shelves", "shelf", "shelves", "/shelves", "shelf_id"},
-	library.Tag:   {"Tags", "tag", "tags", "/tags", "tag_id"},
+	library.Shelf: {"Shelves", "shelf", "shelves", "/shelves", "takes all its books off it", "Shelf deleted.", "shelf_id"},
+	library.Tag:   {"Tags", "tag", "tags", "/tags", "takes it off all its books", "Tag deleted.", "tag_id"},
 }
 
 // nameError turns an error from a create, rename or add-by-name into a
@@ -59,6 +61,7 @@ func (c collectionRow) LibraryHref() string {
 type collectionsData struct {
 	Text     kindText
 	Rows     []collectionRow
+	Deleted  bool // one was just deleted
 	NewName  string
 	NewError string
 }
@@ -84,6 +87,7 @@ func (s *Web) collectionsPage(kind library.CollectionKind) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		data.Deleted = r.URL.Query().Get("notice") == "deleted"
 		s.render(w, r, http.StatusOK, "shelves_tags", data)
 	}
 }
@@ -167,12 +171,7 @@ func (s *Web) deleteCollection(kind library.CollectionKind) http.HandlerFunc {
 			s.libraryErr(w, r, err)
 			return
 		}
-		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Redirect", kindTexts[kind].Path)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		http.Redirect(w, r, kindTexts[kind].Path, http.StatusSeeOther)
+		http.Redirect(w, r, kindTexts[kind].Path+"?notice=deleted", http.StatusSeeOther)
 	}
 }
 

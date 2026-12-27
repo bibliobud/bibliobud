@@ -16,9 +16,11 @@
 {{- else if eq .Data.Notice "separated"}}
 <p class="notice" role="status">Separated. This edition is a book of its own now.</p>
 {{- else if eq .Data.Notice "joined"}}
-<p class="notice" role="status">Books joined. Their editions now share one entry.</p>
+<p class="notice" role="status">Books joined. {{if .Data.InLibrary}}Their editions now share one entry.{{else}}This is now one of the editions of a book on this server. It isn't in your library.{{end}}</p>
 {{- else if eq .Data.Notice "linked"}}
-<p class="notice" role="status">Linked. The editions of this book now share one entry.</p>
+<p class="notice" role="status">Linked. {{if .Data.InLibrary}}The editions of this book now share one entry.{{else}}This is now one of the editions of a book on this server. It isn't in your library yet.{{end}}</p>
+{{- else if eq .Data.Notice "copy-deleted"}}
+<p class="notice" role="status">Copy deleted.</p>
 {{- end}}
 <article class="book-page">
   <header class="book-head">
@@ -52,14 +54,13 @@
   {{template "shelves-tags" .}}
   {{template "copies" .}}
   {{template "editions" .}}
-  <section class="card danger-zone">
-    <h2>Remove from library</h2>
-    <p>This also deletes your copies, shelf entries and tags for this book.</p>
-    <form id="remove-book" method="post" action="/books/{{$b.ID}}/library/delete"
-          hx-post="/books/{{$b.ID}}/library/delete" hx-confirm="Remove “{{$b.Title}}” from your library?">
-      <button type="submit" class="button-danger">Remove from library</button>
+  <details class="card fold">
+    <summary>Remove from library…</summary>
+    <p>This deletes everything you recorded about <cite>{{$b.Title}}</cite>: its status, rating, dates and notes, all your copies{{if gt (len .Data.Editions) 1}}, of every edition,{{end}} and their details, and its shelves and tags. This can't be undone.</p>
+    <form method="post" action="/books/{{$b.ID}}/library/delete">
+      <button id="remove-book" type="submit" class="button-danger">Remove from library</button>
     </form>
-  </section>
+  </details>
   {{- else}}
   {{template "editions" .}}
   {{- end}}
@@ -74,7 +75,9 @@
 */}}
 {{define "answer"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}{{$a := $d.Answer}}{{$from := ""}}{{if $d.Scanned}}{{$from = "?from=scan"}}{{end}}
-{{- $link := and $d.MayLink $d.Matches}}{{$one := eq (len $d.Matches) 1}}
+{{- $link := $d.LinkMatches}}{{$one := eq (len $d.Matches) 1}}
+{{- /* With several matches to choose from, "Different book" comes after them. */}}
+{{- $addLast := and $a.Add $link (not $one)}}
 <section id="answer" class="answer">
   <div class="answer-box{{if $a.Owned}} owned{{end}}">
     {{/* The pressed button can be gone after a save, so the focus goes here. */}}
@@ -83,22 +86,20 @@
     {{- with $a.Lead}}<p>{{.}} <cite>{{$a.Match}}</cite>{{with $a.Detail}}: {{.}}{{end}}</p>{{end}}
   </div>
   <p class="form-status"></p>
-  {{- if or $a.Buy $a.Add $link}}
+  {{- if or $a.Buy (and $link $one) (and $a.Add (not $addLast))}}
   <div class="answer-actions">
     {{- if $a.Buy}}
     <form id="answer-buy-form" method="post" action="/books/{{$id}}/bought{{$from}}"
           hx-post="/books/{{$id}}/bought{{$from}}" hx-target="#answer" hx-select="#answer" hx-swap="outerHTML"
-          hx-select-oob="#copies-summary" data-saved="Copy added" data-status="#answer > .form-status">
+          hx-select-oob="#copies-summary,#editions" data-saved="Copy added" data-status="#answer > .form-status">
       <button id="answer-buy" type="submit">I bought it</button>
     </form>
     {{- end}}
     {{- if and $link $one}}
     {{template "same-book" (sameBook $id (index $d.Matches 0).Book $d.Confirm $d.Scanned $a.Buy)}}
     {{- end}}
-    {{- if $a.Add}}
-    <form method="post" action="/books/{{$id}}/library{{$from}}">
-      <button id="answer-add" type="submit"{{if $link}} class="button-secondary"{{end}}>{{if $link}}Different book: add it{{else}}Add to library{{end}}</button>
-    </form>
+    {{- if and $a.Add (not $addLast)}}
+    {{template "answer-add" .}}
     {{- end}}
   </div>
   {{- end}}
@@ -117,11 +118,19 @@
   {{- end}}
   {{- if $link}}
   <p id="link-hint" class="link-hint">{{if $d.Confirm}}“Same book” first shows how many people it affects.{{else}}“Same book” links the two editions{{if and $one (index $d.Matches 0).JoinsEntries}} and makes your two entries one{{end}}. Only this server's owner can separate them again.{{end}}</p>
+  <p><a class="lone-link" href="/books/{{$id}}/match">Link another edition</a></p>
   {{- end}}
-  {{- if $link}}
-  <p><a class="lone-link" href="/books/{{$id}}/match">Look for another book</a></p>
+  {{- if $addLast}}
+  {{template "answer-add" .}}
   {{- end}}
 </section>
+{{- end}}
+
+{{define "answer-add"}}
+{{- $link := .Data.LinkMatches -}}
+<form method="post" action="/books/{{.Data.Book.ID}}/library{{if .Data.Scanned}}?from=scan{{end}}">
+  <button id="answer-add" type="submit"{{if $link}} class="button-secondary"{{end}}>{{if $link}}Different book: add it{{else}}Add to library{{end}}</button>
+</form>
 {{- end}}
 
 {{/* What a saved status or details form gets back; see below. */}}
@@ -130,15 +139,18 @@
 {{template "answer" .}}
 {{- end}}
 
-{{/* What a saved or deleted copy gets back. */}}
+{{/* What an added, saved or deleted copy gets back. */}}
 {{define "copies-changed"}}
 {{template "copies" .}}
 {{template "answer" .}}
+{{template "editions" .}}
 {{- end}}
 
 {{/*
-  Every edition of the book, and which one the library shows. For a single
-  edition, the way to link it to a book that the likely matches don't have.
+  Every edition of the book, and which one the library shows. "Link another
+  edition" is here only when the answer has no likely matches with the same
+  link. Adding or deleting a copy can change that, so it swaps this section
+  too, and there must be nothing to type in here.
 */}}
 {{define "editions"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
@@ -161,10 +173,10 @@
   </form>
   {{- end}}
   {{- else}}
-  <p>This is the only edition linked here. Is another one listed as a separate book?</p>
+  <p>This is the only edition linked here.{{if not $d.LinkMatches}} Is another one listed as a separate book?{{end}}</p>
   {{- end}}
-  {{- if $d.MayLink}}
-  <p><a class="lone-link" href="/books/{{$id}}/match">Look for another book</a></p>
+  {{- if and $d.MayLink (not $d.LinkMatches)}}
+  <p><a class="lone-link" href="/books/{{$id}}/match">Link another edition</a></p>
   {{- end}}
   {{- if $d.Separate}}
   <p><a class="lone-link" href="/books/{{$id}}/separate">Separate this edition</a></p>
@@ -303,11 +315,11 @@
     {{template "copy" .}}
     {{- end}}
   </ul>
-  <details class="add-copy"{{if or (not $d.CopyViews) $d.NewCopy.Errors}} open{{end}}>
+  <details class="fold"{{if or (not $d.CopyViews) $d.NewCopy.Errors}} open{{end}}>
     <summary>Add a copy</summary>
     <form id="add-copy" method="post" action="/books/{{$id}}/copies"
           hx-post="/books/{{$id}}/copies" hx-target="#add-copy" hx-select="#add-copy" hx-swap="outerHTML"
-          hx-select-oob="#copies-summary,#answer" data-saved="Copy added"
+          hx-select-oob="#copies-summary,#answer,#editions" data-saved="Copy added"
           data-changed="Copy added without your last changes. Edit it in the list above.">
       {{- if $d.NewCopy.OneOfMany}}
       <p class="copy-edition">This edition: {{editionLabel $d.Book}}</p>
@@ -335,19 +347,23 @@
 {{define "copy"}}
 <li id="{{.Prefix}}" class="copy">
   <form id="{{.Prefix}}-form" method="post" action="/books/{{.BookID}}/copies/{{.ID}}"
-        hx-post="/books/{{.BookID}}/copies/{{.ID}}" hx-target="#{{.Prefix}}-form" hx-select="#{{.Prefix}}-form" hx-swap="outerHTML" hx-select-oob="#answer">
+        hx-post="/books/{{.BookID}}/copies/{{.ID}}" hx-target="#{{.Prefix}}-form" hx-select="#{{.Prefix}}-form" hx-swap="outerHTML" hx-select-oob="#answer,#{{.Prefix}}-delete">
     {{template "copy-fields" .}}
     <div class="form-actions">
       <button id="{{.Prefix}}-save" type="submit">Save</button>
-      <button id="{{.Prefix}}-delete-button" type="submit" class="button-secondary" form="{{.Prefix}}-delete">Delete</button>
       <p class="form-status"></p>
     </div>
   </form>
-  <form id="{{.Prefix}}-delete" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
-        hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
-        hx-select-oob="#copies-summary,#answer" hx-confirm="Delete this copy?" data-saved="Copy deleted" data-status="#copies-summary .form-status">
-    <p class="form-status"></p>
-  </form>
+  <details id="{{.Prefix}}-delete" class="fold">
+    <summary>Delete copy…<span class="visually-hidden"> {{.Name}}</span></summary>
+    <p>This deletes this copy ({{.Name}}) and what you recorded about it: its condition, date and notes, and whether it is signed. This can't be undone. The book stays in your library.</p>
+    <form id="{{.Prefix}}-delete-form" class="form-actions" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
+          hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
+          hx-select-oob="#copies-summary,#answer,#editions" data-saved="Copy deleted" data-status="#copies-summary .form-status">
+      <button id="{{.Prefix}}-delete-button" type="submit" class="button-danger">Delete copy</button>
+      <p class="form-status"></p>
+    </form>
+  </details>
 </li>
 {{- end}}
 

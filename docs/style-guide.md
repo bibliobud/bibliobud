@@ -217,7 +217,11 @@ also show its likely matches:
 - **The match is only on this server:** "Not in your library", then "It may be another
   edition of a book on this server".
 - **Several matches:** list up to five under the box, the ones you own first, each with
-  its own "Same book". "Look for another book" comes last.
+  its own "Same book". Then "Link another edition", then "Different book: add it": the
+  question comes before its answers.
+- **"Link another edition"** opens a search of this server for a book that the list
+  doesn't have. It is on the page once: under the matches, or in Editions when there
+  are none.
 
 What the buttons do:
 
@@ -255,8 +259,8 @@ Don't grey out a button to stop a mistake. Let it be pressed and say what is wro
   opens its fields, in a `<details>`. Always-open fields make saved facts look like an
   unfinished form.
 - **Deleting takes two steps on the page.** The first opens a fold ("Remove from
-  library…"). Inside, say everything that will be lost and that it can't be undone,
-  then the red button. No browser pop-ups: they do nothing without JavaScript, and
+  library…"), and pressing it again closes it. Inside, say everything that will be lost
+  and that it can't be undone, then the red button. No browser pop-ups: they do nothing without JavaScript, and
   people click through them.
 
 ## Forms
@@ -361,6 +365,5 @@ The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it l
 - Book facts on one line, "No author listed", and the texts for empty pages.
 - Sizes: covers and page widths.
 - Notices shown once: they come back on reload.
-- Deleting in a fold: it is still a browser pop-up.
 - `autofocus` on the first error, and hints linked to their fields.
 - The wording rules, across the site: [#79](https://github.com/bibliobud/bibliobud/issues/79).

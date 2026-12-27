@@ -54,16 +54,8 @@ func TestCollectionPages(t *testing.T) {
 			wantHTML(t, post(t, e.mux, path, name("Mine"), cookieHeader(token)), http.StatusNotFound)
 			wantHTML(t, post(t, e.mux, path+"/delete", nil, cookieHeader(token)), http.StatusNotFound)
 
-			// Delete: plain and HTMX.
-			wantRedirect(t, post(t, e.mux, path+"/delete", nil, e.cookie()), base)
+			wantRedirect(t, post(t, e.mux, path+"/delete", nil, e.cookie()), base+"?notice=deleted")
 			wantHTML(t, post(t, e.mux, path+"/delete", nil, e.cookie()), http.StatusNotFound)
-			if err := e.db.QueryRowContext(t.Context(), `SELECT id FROM `+table+` WHERE name = 'Other'`).Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			rec := post(t, e.mux, fmt.Sprintf("%s/%d/delete", base, id), nil, e.hx())
-			if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != base {
-				t.Fatalf("HTMX delete = %d, HX-Redirect %q", rec.Code, rec.Header().Get("HX-Redirect"))
-			}
 
 			wantRedirect(t, get(t, e.mux, base, nil), "/login?next="+url.QueryEscape(base))
 		})
@@ -242,16 +234,20 @@ func TestShelfTagToggleIDs(t *testing.T) {
 // The words on the page and in its messages are the kind's own.
 func TestShelfTagWords(t *testing.T) {
 	e := newTestEnv(t)
-	for _, tc := range []struct{ base, title, singular string }{
-		{"/shelves", "Shelves", "shelf"}, {"/tags", "Tags", "tag"},
+	for _, tc := range []struct{ base, title, singular, unlinks, deleted string }{
+		{"/shelves", "Shelves", "shelf", "takes all its books off it", "Shelf deleted."},
+		{"/tags", "Tags", "tag", "takes it off all its books", "Tag deleted."},
 	} {
 		wantRedirect(t, post(t, e.mux, tc.base, name("SF"), e.cookie()), tc.base)
 		taken := "You already have a " + tc.singular + " called “sf”."
 		body := wantHTML(t, post(t, e.mux, tc.base, name(" sf "), e.cookie()), http.StatusUnprocessableEntity)
 		wantContains(t, body, "<title>"+tc.title+" · BiblioBud</title>", "<h1>"+tc.title+"</h1>", taken,
 			"<h2>New "+tc.singular+"</h2>", `id="new-`+tc.singular+`-error"`, `id="`+tc.singular+`-1-name"`,
-			`id="delete-`+tc.singular+`-1" method="post" action="`+tc.base+`/1/delete"`,
-			"Delete the "+tc.singular+" “SF”? Its books stay in your library.")
+			"This deletes the "+tc.singular+" “SF” and "+tc.unlinks+". This can't be undone. The books stay in your library.",
+			">Delete "+tc.singular+"</button>")
+		wantNotContains(t, body, tc.deleted)
+		wantContains(t, wantHTML(t, get(t, e.mux, tc.base+"?notice=deleted", e.cookie()), http.StatusOK),
+			`role="status">`+tc.deleted+" Its books are still in your library.")
 		wantRedirect(t, post(t, e.mux, tc.base, name("Other"), e.cookie()), tc.base)
 		body = wantHTML(t, post(t, e.mux, tc.base+"/2", name(" sf "), e.cookie()), http.StatusUnprocessableEntity)
 		wantContains(t, body, taken, `id="`+tc.singular+`-2-error"`)

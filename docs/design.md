@@ -149,7 +149,8 @@ Rules:
   a book can sit on any number of them.
 - **Tags label the (user, work) pair,** across shelves and status.
 - **Deletes are hard deletes.** Removing a book from your library removes
-  its shelf entries, tags and copies. The JSON export is the backup.
+  its status, rating, dates, notes, shelf entries, tags and copies. The JSON
+  export is the backup.
 
 ## Schema notes
 
@@ -627,8 +628,8 @@ Book pages:
 - `/books/{id}` is the book detail page: the book's facts, and the
   library controls (see the library pages below). After the add-book
   form, `?notice=added` or `?notice=exists` shows a banner; so does
-  `?notice=saved` after an edit without HTMX, and `bought`, `shown` or
-  `linked` after the buttons for editions. The page is about one edition,
+  `?notice=saved` or `copy-deleted` after an edit without HTMX, and `bought`,
+  `shown`, `linked`, `joined` or `separated` after the buttons for editions. The page is about one edition,
   and the entry and copies are those of its work. A box under the title
   answers "do I have this?", followed by the likely matches
   ([style guide](style-guide.md#the-answer); `newAnswer` in
@@ -658,7 +659,7 @@ POST /books/{id}/library                      add to library
 POST /books/{id}/library/delete               remove from library
 POST /books/{id}/bought                       "I bought it": a copy of this edition, unless there is one
 POST /books/{id}/edition                      show this edition in the library
-GET  /books/{id}/match?q=                     look for a book that this is another edition of
+GET  /books/{id}/match?q=                     "Link another edition": find a book here that this is an edition of
 POST /books/{id}/work                         "Same book": link to the work of the book `same_as`
 GET  /books/{id}/join?same_as=                owner: who joining the two books affects
 POST /books/{id}/join                         owner: join them (`edition`: each edition shown, `both`: people with both)
@@ -689,6 +690,11 @@ submit can't undo itself. Each shelf and tag on its page links to the
 library filtered by it, and the library page has a shelf and tag filter
 form when the user has any.
 
+**Deleting takes two steps** and needs no JavaScript. Each delete button is in a
+closed `<details class="fold">` that says what is lost. Only deleting a copy uses
+HTMX, because it stays on the page. The others are plain forms that redirect to
+`/library?notice=removed`, or to the shelves or tags page with `?notice=deleted`.
+
 "Same book" links at once only while that changes nobody else's library.
 Otherwise the owner gets the join page, and others don't get the button. If a
 link is refused, the page doesn't say why, because the reason can be that
@@ -708,7 +714,9 @@ responses. An unknown or non-canonical id is the 404 page.
 part out of that section (`hx-target` and `hx-select` name the same id), so
 unsaved edits in the other forms stay. Counts and toggles that hold no typed
 text are updated with `hx-select-oob`. So is the answer box, by everything
-that can change it. Adding a copy also sends the new copy
+that can change it. Adding or deleting a copy also updates `#editions`, because
+the likely matches, and "Link another edition" with them, depend on whether you own
+the book. Saving a copy updates the text that names it in its delete fold. Adding a copy also sends the new copy
 by itself, for the end of the list. Buttons have ids, so HTMX puts the focus
 back on the one that was pressed. If that button is gone, `feedback.js`
 moves the focus to the section's heading.
