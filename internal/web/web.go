@@ -62,9 +62,10 @@ func newWeb(logger *slog.Logger, authSvc *auth.Service, booksSvc *books.Service,
 type access int
 
 const (
-	public   access = iota // anyone; the page still knows who is signed in
-	signedIn               // signed-in users; others go to the login page
-	asset                  // static files: no session lookup at all
+	public    access = iota // anyone; the page still knows who is signed in
+	signedIn                // signed-in users; others go to the login page
+	ownerOnly               // the server's owner; signed-out visitors go to the login page
+	asset                   // static files: no session lookup at all
 )
 
 type route struct {
@@ -88,6 +89,8 @@ func (s *Web) routes() []route {
 		{"GET", "/books/new", s.newBookPage, signedIn},
 		{"GET", "/books/{id}", s.bookPage, signedIn},
 		{"GET", "/settings", s.settingsPage, signedIn},
+		{"GET", "/users", s.usersPage, ownerOnly},
+		{"POST", "/users", s.createUser, ownerOnly},
 		{"GET", "/import", s.importPage, signedIn},
 		{"POST", "/import/{source}", s.importUpload, signedIn},
 		// The result page's address: Back to it sends a GET, which gets the form.
@@ -134,6 +137,8 @@ func (s *Web) Register(mux *http.ServeMux) {
 		switch rt.access {
 		case signedIn:
 			h = s.auth.Middleware(s.requireUser(h), s.serverError)
+		case ownerOnly:
+			h = s.auth.Middleware(s.requireUser(s.requireOwner(h)), s.serverError)
 		case public:
 			h = s.auth.Middleware(h, s.serverError)
 		}

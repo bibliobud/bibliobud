@@ -14,11 +14,12 @@ type userJSON struct {
 	ID        int64     `json:"id"`
 	Username  string    `json:"username"`
 	Email     *string   `json:"email"`
+	IsOwner   bool      `json:"is_owner"` // the server's owner; see POST /users
 	CreatedAt time.Time `json:"created_at"`
 }
 
 func newUserJSON(u auth.User) userJSON {
-	j := userJSON{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt}
+	j := userJSON{ID: u.ID, Username: u.Username, IsOwner: u.IsOwner, CreatedAt: u.CreatedAt}
 	if u.Email != "" {
 		j.Email = &u.Email
 	}

@@ -156,6 +156,7 @@ func TestTemplatesRender(t *testing.T) {
 		"login":    loginData{Login: "ada", Next: "/x", Error: "wrong", SignupAllowed: true},
 		"signup":   signupData{Username: "ada", Email: "a@b.c", Errors: errs, First: true},
 		"settings": settingsData{Errors: errs, PasswordChanged: true},
+		"users":    usersData{Username: "ada", Email: "a@b.c", Errors: errs, Added: true},
 		"library":  sampleLibrary(),
 		"book":     sampleBook(),
 		"shelves_tags": collectionsData{Text: kindTexts[library.Shelf], NewName: "x", NewError: "bad",
@@ -168,7 +169,7 @@ func TestTemplatesRender(t *testing.T) {
 	if len(s.pages) == 0 {
 		t.Fatal("no pages parsed")
 	}
-	user := &auth.User{ID: 1, Username: "ada"}
+	user := &auth.User{ID: 1, Username: "ada", IsOwner: true}
 	for name := range s.pages {
 		for _, block := range []string{"layout", "fragment"} {
 			if _, err := s.execute(view{Path: "/", User: user, Data: sample[name]}, name, block); err != nil {

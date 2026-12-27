@@ -32,6 +32,7 @@ func TestHandlerCrossOrigin(t *testing.T) {
 		{"cross-site DELETE is rejected", "DELETE", "/api/v1/copies/1", "cross-site", http.StatusForbidden, "cross_origin"},
 		{"same-origin POST passes", "POST", "/api/v1/books", "same-origin", http.StatusUnauthorized, "unauthorized"},
 		{"non-browser POST passes", "POST", "/api/v1/books", "", http.StatusUnauthorized, "unauthorized"},
+		{"cross-site add user is rejected", "POST", "/api/v1/users", "cross-site", http.StatusForbidden, "cross_origin"},
 		{"cross-site GET passes", "GET", "/api/v1/me", "cross-site", http.StatusUnauthorized, "unauthorized"},
 		{"cross-site login is rejected", "POST", "/api/v1/session", "cross-site", http.StatusForbidden, "cross_origin"},
 	}
@@ -57,6 +58,39 @@ func TestHandlerCrossOrigin(t *testing.T) {
 				t.Fatalf("code = %q, want %q", body.Error.Code, tt.wantCode)
 			}
 		})
+	}
+}
+
+// TestAddUserCrossOrigin checks that another site can't use the owner's
+// session to add a user.
+func TestAddUserCrossOrigin(t *testing.T) {
+	conn := dbtest.Open(t)
+	svc, err := newServices(conn, config{Signup: "closed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), svc, nil, deadline.Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token := authtest.Login(t, conn) // the first account: the owner
+	for _, tt := range []struct {
+		site string
+		want int
+	}{
+		{"cross-site", http.StatusForbidden},
+		{"same-origin", http.StatusSeeOther},
+	} {
+		form := "username=mallory&password=long+enough&confirm_password=long+enough"
+		req := httptest.NewRequest("POST", "/users", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", tt.site)
+		authtest.AddCookie(req, token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.want {
+			t.Errorf("%s: status %d, want %d", tt.site, rec.Code, tt.want)
+		}
 	}
 }
 

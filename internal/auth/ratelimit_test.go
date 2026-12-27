@@ -124,6 +124,23 @@ func TestLoginLimitConcurrent(t *testing.T) {
 	}
 }
 
+// TestCreateUserKeepsLoginLimit checks that adding a user gives nobody
+// new guesses at a login that has used its up.
+func TestCreateUserKeepsLoginLimit(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	s.now = newClock().now
+	mustSignup(t, s, "ada", "")
+	for range loginBurst {
+		s.Login(t.Context(), "bob", "wrong", "")
+	}
+	if _, err := s.CreateUser(t.Context(), "bob", "", pw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Login(t.Context(), "bob", pw, ""); !errors.Is(err, ErrTooManyAttempts) {
+		t.Errorf("login err = %v, want ErrTooManyAttempts", err)
+	}
+}
+
 func TestClientAddr(t *testing.T) {
 	for remote, want := range map[string]string{
 		"192.0.2.1:1234":             "192.0.2.1",

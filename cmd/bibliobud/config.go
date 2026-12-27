@@ -66,7 +66,7 @@ func newFlagSet(c *config, showVersion *bool) *flag.FlagSet {
 	fs.StringVar(&c.DB, "db", "./data/bibliobud.db",
 		"path to the SQLite database file; its directory is created if missing")
 	fs.StringVar(&c.Signup, "signup", auth.SignupClosed,
-		`who may create an account: "open" (anyone) or "closed" (nobody); the first account can always sign up`)
+		`who may create an account: "open" (anyone) or "closed" (only the server's owner, for others); the first account can always sign up`)
 	fs.DurationVar(&c.SessionLifetime, "session-lifetime", auth.DefaultSessionLifetime,
 		"how long a login lasts without use, such as 30m, 4h or 720h (at least 1m); each use in its second half extends it again")
 	fs.StringVar(&c.OpenLibraryContact, "openlibrary-contact", "",

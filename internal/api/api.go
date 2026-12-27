@@ -54,6 +54,9 @@ func (a *API) routes() []route {
 		{"DELETE", "/session", a.deleteSession},
 		{"GET", "/me", a.me},
 
+		// Users
+		{"POST", "/users", a.requireOwner(a.createUser)},
+
 		// Books
 		{"GET", "/books/isbn/{isbn}", a.lookupISBN},
 		{"GET", "/books/search", a.searchBooks},
@@ -98,7 +101,8 @@ func (a *API) routes() []route {
 // header), and any other path under the prefix gets 404 not_found.
 //
 // Every route goes through the auth middleware; all but publicRoutes also
-// require a signed-in user. The 404 and 405 fallbacks need no session.
+// require a signed-in user, and routes() wraps the owner's in
+// requireOwner. The 404 and 405 fallbacks need no session.
 func (a *API) Register(mux *http.ServeMux) {
 	var patterns []string
 	for _, rt := range a.routes() {

@@ -62,8 +62,8 @@ func TestMigrateEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != 1 {
-		t.Fatalf("version = %d, want 1", v)
+	if v != len(shippedMigrations) {
+		t.Fatalf("version = %d, want %d", v, len(shippedMigrations))
 	}
 	for _, table := range []string{"books", "users", "sessions", "user_books", "copies",
 		"shelves", "shelf_books", "tags", "book_tags"} {
@@ -81,11 +81,11 @@ func TestMigrateEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("version after rerun = %d, want 1", v)
+	if v != len(shippedMigrations) {
+		t.Fatalf("version after rerun = %d, want %d", v, len(shippedMigrations))
 	}
-	if got := appliedVersions(t, conn); len(got) != 1 {
-		t.Fatalf("applied = %v, want [1]", got)
+	if got := appliedVersions(t, conn); len(got) != len(shippedMigrations) {
+		t.Fatalf("applied = %v, want %d versions", got, len(shippedMigrations))
 	}
 	var again string
 	if err := conn.QueryRowContext(ctx, `SELECT CAST(applied_at AS TEXT) FROM schema_migrations WHERE version = 1`).Scan(&again); err != nil {
@@ -94,6 +94,63 @@ func TestMigrateEmbedded(t *testing.T) {
 	if again != appliedAt {
 		t.Fatalf("applied_at changed from %s to %s", appliedAt, again)
 	}
+}
+
+// TestMigrateOwner upgrades a database made by v0.1.0 or v0.2.0, which had
+// only the first migration: the oldest user becomes the owner, and
+// everything stored stays.
+func TestMigrateOwner(t *testing.T) {
+	first, err := fs.ReadFile(migrationFS, "migrations/0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fstest.MapFS{"0001_init.sql": {Data: first}}
+
+	t.Run("two users", func(t *testing.T) {
+		conn := openRaw(t)
+		ctx := t.Context()
+		if _, err := migrate(ctx, conn, old); err != nil {
+			t.Fatal(err)
+		}
+		// Bob has the lower id but was inserted last: ids decide, not row order.
+		if _, err := conn.ExecContext(ctx, `
+INSERT INTO users (id, username, password_hash, created_at) VALUES (5, 'ada', 'x', '2026-01-02 00:00:00+00:00');
+INSERT INTO users (id, username, password_hash, created_at) VALUES (2, 'bob', 'y', '2026-01-01 00:00:00+00:00');
+INSERT INTO books (id, title, source, created_at) VALUES (1, 'Dune', 'manual', '2026-01-02 00:00:00+00:00');
+INSERT INTO user_books (user_id, book_id, notes, added_at) VALUES (5, 1, 'mine', '2026-01-02 00:00:00+00:00');
+INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+	SELECT 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 5, created_at, created_at FROM books`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Migrate(ctx, conn); err != nil {
+			t.Fatal(err)
+		}
+		for query, want := range map[string]string{
+			`SELECT group_concat(username) FROM users WHERE is_owner`:                               "bob",
+			`SELECT group_concat(username || password_hash) FROM (SELECT * FROM users ORDER BY id)`: "boby,adax",
+			`SELECT notes FROM user_books WHERE user_id = 5`:                                        "mine",
+			`SELECT COUNT(*) FROM sessions`:                                                         "1",
+		} {
+			var got string
+			if err := conn.QueryRowContext(ctx, query).Scan(&got); err != nil || got != want {
+				t.Errorf("%s = %q, %v; want %q", query, got, err, want)
+			}
+		}
+		// The database itself refuses a second owner.
+		if _, err := conn.ExecContext(ctx, `UPDATE users SET is_owner = TRUE WHERE username = 'ada'`); err == nil {
+			t.Error("a second owner was accepted")
+		}
+	})
+
+	t.Run("no users", func(t *testing.T) {
+		conn := openRaw(t)
+		if _, err := migrate(t.Context(), conn, old); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Migrate(t.Context(), conn); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestMigrateOrderAndIncremental(t *testing.T) {
@@ -204,7 +261,8 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 // "Migrations"): never change an entry here to make the test pass. A new
 // migration gets a new entry.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
+	"0001_init.sql":  "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
+	"0002_owner.sql": "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
 }
 
 func TestShippedMigrations(t *testing.T) {

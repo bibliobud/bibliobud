@@ -379,6 +379,11 @@ input[aria-invalid="true"] {
   max-width: 26rem;
 }
 
+/* Settings has several headed sections. */
+.auth-page h2 {
+  margin-top: var(--space-5);
+}
+
 .form-alt {
   margin-top: var(--space-4);
   color: var(--muted);

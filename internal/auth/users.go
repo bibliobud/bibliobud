@@ -28,13 +28,13 @@ const (
 // ASCII; no '@', so a login string is a username or an email, never both.
 func validateUsername(username string) error {
 	if len(username) < MinUsernameLen || len(username) > MaxUsernameLen {
-		return &ValidationError{"username", fmt.Sprintf("must be %d to %d characters", MinUsernameLen, MaxUsernameLen)}
+		return &ValidationError{Field: "username", Message: fmt.Sprintf("must be %d to %d characters", MinUsernameLen, MaxUsernameLen)}
 	}
 	for _, c := range []byte(username) {
 		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
 			c == '_' || c == '-' || c == '.'
 		if !ok {
-			return &ValidationError{"username", "may use only letters, digits, '_', '-' and '.'"}
+			return &ValidationError{Field: "username", Message: "may use only letters, digits, '_', '-' and '.'"}
 		}
 	}
 	return nil
@@ -46,11 +46,11 @@ func validateEmail(email string) error {
 		return nil
 	}
 	if len(email) > MaxEmailLen {
-		return &ValidationError{"email", "is too long"}
+		return &ValidationError{Field: "email", Message: "is too long"}
 	}
 	a, err := mail.ParseAddress(email)
 	if err != nil || a.Address != email || a.Name != "" {
-		return &ValidationError{"email", "is not a valid email address"}
+		return &ValidationError{Field: "email", Message: "is not a valid email address"}
 	}
 	return nil
 }
@@ -60,10 +60,10 @@ func validateEmail(email string) error {
 // Errors are reported for field.
 func validatePassword(field, password string) error {
 	if utf8.RuneCountInString(password) < MinPasswordLen {
-		return &ValidationError{field, fmt.Sprintf("must be at least %d characters", MinPasswordLen)}
+		return &ValidationError{Field: field, Message: fmt.Sprintf("must be at least %d characters", MinPasswordLen)}
 	}
 	if len(password) > MaxPasswordBytes {
-		return &ValidationError{field, fmt.Sprintf("must be at most %d bytes", MaxPasswordBytes)}
+		return &ValidationError{Field: field, Message: fmt.Sprintf("must be at most %d bytes", MaxPasswordBytes)}
 	}
 	return nil
 }
@@ -103,78 +103,123 @@ func anyUsers(ctx context.Context, q queryer) (bool, error) {
 	return exists, nil
 }
 
-// Signup creates an account. username and email are trimmed of
-// surrounding space; a blank email is stored as NULL. It returns a
-// *ValidationError for bad or taken values and ErrSignupClosed when
-// signups are closed and an account already exists.
+// Signup creates an account for a visitor. The first account becomes the
+// server's owner. It returns a *ValidationError for bad or taken values
+// and ErrSignupClosed when signups are closed and an account already
+// exists.
 //
 // The "first account" check and the insert run in one transaction. Our
 // transactions begin IMMEDIATE (see internal/db), so concurrent signups
 // queue on the write lock and only one can be first. A PostgreSQL port
 // needs a table lock here instead.
 func (s *Service) Signup(ctx context.Context, username, email, password string) (User, error) {
-	username = strings.TrimSpace(username)
-	email = strings.TrimSpace(email)
-	if err := validateUsername(username); err != nil {
-		return User{}, err
-	}
-	if err := validateEmail(email); err != nil {
-		return User{}, err
-	}
-	if err := validatePassword("password", password); err != nil {
-		return User{}, err
-	}
-	// Hash before taking the write lock: it is the slow part.
-	hash, err := s.hash(password)
+	n, err := s.prepareUser(username, email, password)
 	if err != nil {
 		return User{}, err
 	}
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, fmt.Errorf("auth: begin signup: %w", err)
 	}
 	defer tx.Rollback()
 
-	if !s.signupOpen {
-		exists, err := anyUsers(ctx, tx)
-		if err != nil {
-			return User{}, err
-		}
-		if exists {
-			return User{}, ErrSignupClosed
-		}
+	exists, err := anyUsers(ctx, tx)
+	if err != nil {
+		return User{}, err
 	}
+	if exists && !s.signupOpen {
+		return User{}, ErrSignupClosed
+	}
+	u, err := s.insertUser(ctx, tx, n, !exists)
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, fmt.Errorf("auth: commit signup: %w", err)
+	}
+	return u, nil
+}
+
+// CreateUser creates an account for someone else, whether signups are
+// open or closed. Only the server's owner may do this: the caller checks
+// User.IsOwner first. The new user is never an owner and isn't signed in.
+// It returns a *ValidationError for bad or taken values.
+func (s *Service) CreateUser(ctx context.Context, username, email, password string) (User, error) {
+	n, err := s.prepareUser(username, email, password)
+	if err != nil {
+		return User{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: begin create user: %w", err)
+	}
+	defer tx.Rollback()
+
+	u, err := s.insertUser(ctx, tx, n, false)
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, fmt.Errorf("auth: commit create user: %w", err)
+	}
+	return u, nil
+}
+
+// newUser holds checked values for insertUser. Make it with prepareUser.
+type newUser struct {
+	username, email string
+	passwordHash    []byte
+}
+
+// prepareUser trims username and email, checks all three values and
+// hashes the password. Call it before taking the write lock: hashing is
+// the slow part.
+func (s *Service) prepareUser(username, email, password string) (newUser, error) {
+	n := newUser{username: strings.TrimSpace(username), email: strings.TrimSpace(email)}
+	if err := validateUsername(n.username); err != nil {
+		return newUser{}, err
+	}
+	if err := validateEmail(n.email); err != nil {
+		return newUser{}, err
+	}
+	if err := validatePassword("password", password); err != nil {
+		return newUser{}, err
+	}
+	var err error
+	n.passwordHash, err = s.hash(password)
+	return n, err
+}
+
+// insertUser stores n in tx, unless its username or email is taken. A
+// blank email is stored as NULL.
+func (s *Service) insertUser(ctx context.Context, tx *sql.Tx, n newUser, owner bool) (User, error) {
 	var taken bool
-	err = tx.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))`, username).Scan(&taken)
+	err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))`, n.username).Scan(&taken)
 	if err != nil {
 		return User{}, fmt.Errorf("auth: check username: %w", err)
 	}
 	if taken {
-		return User{}, &ValidationError{"username", "is already taken"}
+		return User{}, &ValidationError{Field: "username", Message: "is already taken", Taken: true}
 	}
-	if email != "" {
+	if n.email != "" {
 		err = tx.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower($1))`, email).Scan(&taken)
+			`SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower($1))`, n.email).Scan(&taken)
 		if err != nil {
 			return User{}, fmt.Errorf("auth: check email: %w", err)
 		}
 		if taken {
-			return User{}, &ValidationError{"email", "is already used by another account"}
+			return User{}, &ValidationError{Field: "email", Message: "is already used by another account", Taken: true}
 		}
 	}
 
-	u := User{Username: username, Email: email, CreatedAt: s.now().UTC()}
+	u := User{Username: n.username, Email: n.email, IsOwner: owner, CreatedAt: s.now().UTC()}
 	err = tx.QueryRowContext(ctx,
-		`INSERT INTO users (username, email, password_hash, created_at)
-		 VALUES ($1, $2, $3, $4) RETURNING id`,
-		username, nullString(email), string(hash), u.CreatedAt).Scan(&u.ID)
+		`INSERT INTO users (username, email, password_hash, is_owner, created_at)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+		u.Username, nullString(u.Email), string(n.passwordHash), u.IsOwner, u.CreatedAt).Scan(&u.ID)
 	if err != nil {
 		return User{}, fmt.Errorf("auth: insert user: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return User{}, fmt.Errorf("auth: commit signup: %w", err)
 	}
 	return u, nil
 }
@@ -183,7 +228,7 @@ func nullString(s string) sql.NullString {
 	return sql.NullString{String: s, Valid: s != ""}
 }
 
-const userColumns = `id, username, email, created_at`
+const userColumns = `id, username, email, is_owner, created_at`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -193,7 +238,7 @@ type scanner interface {
 func scanUser(row scanner, extra ...any) (User, error) {
 	var u User
 	var email sql.NullString
-	dest := append([]any{&u.ID, &u.Username, &email, &u.CreatedAt}, extra...)
+	dest := append([]any{&u.ID, &u.Username, &email, &u.IsOwner, &u.CreatedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return User{}, err
 	}
@@ -283,7 +328,7 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
 		wrong = true
-		return &ValidationError{"current_password", "is wrong"}
+		return &ValidationError{Field: "current_password", Message: "is wrong"}
 	}
 	if err := validatePassword("new_password", next); err != nil {
 		return err

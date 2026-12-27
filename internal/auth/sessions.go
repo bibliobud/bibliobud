@@ -101,7 +101,7 @@ func (s *Service) authenticate(ctx context.Context, token string) (User, session
 	}
 	sess := session{tokenHash: hashToken(token)}
 	u, err := scanUser(s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.email, u.created_at, s.expires_at
+		`SELECT u.id, u.username, u.email, u.is_owner, u.created_at, s.expires_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = $1`, sess.tokenHash), &sess.expires)
 	if errors.Is(err, sql.ErrNoRows) {
