@@ -21,13 +21,13 @@ open tickets reviewed. What is left:
    time.
 4. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
 
-Then one release. Phase 3 needs it: it puts real books on the server.
+Then one release, before the redesign in phase 3 starts.
 
 Done: saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43), the owner role
 [#44](https://github.com/bibliobud/bibliobud/issues/44), login limits [#45](https://github.com/bibliobud/bibliobud/issues/45), shared works [#84](https://github.com/bibliobud/bibliobud/issues/84), and the new colors and phone
 navigation [#104](https://github.com/bibliobud/bibliobud/issues/104).
 
-Moved out: scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64) to phase 3, where a real phone can reach the
+Moved out: scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64) to phase 4, where a real phone can reach the
 server over HTTPS; session expiry for API clients [#47](https://github.com/bibliobud/bibliobud/issues/47) to Later, because there are
 no such clients yet.
 
@@ -39,7 +39,7 @@ no such clients yet.
 | Release images go to GHCR (free for public packages); GitHub release notes are the changelog | Maintainer | 2026-12-26 |
 | Hardcover stays CSV import only for now; no OAuth app | Maintainer | 2026-12-26 |
 | Reading history and half-star ratings come first among the product features, after this phase | Maintainer | 2026-12-26 |
-| Phase 3 is hosting and real use, ahead of product features | Maintainer | 2026-12-27 |
+| Phase 3 is a site redesign and uniformity; phase 4 is deployment and monitoring, once there is a fairly stable version to host | Maintainer | 2026-12-27 |
 | No OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53): more than a family server needs | Maintainer | 2026-12-27 |
 | PostgreSQL and a hosted version are deferred; SQL stays portable | Maintainer | 2026-12-26 |
 | Editions of a book share a *work*; library entries, and later reviews, belong to the work, so a review reaches everyone who has the book | Maintainer | 2026-12-26 |
