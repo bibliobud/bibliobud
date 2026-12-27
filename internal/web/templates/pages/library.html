@@ -38,7 +38,7 @@
     {{- end}}
     <div class="filter-actions">
       <button type="submit" class="button-secondary">Filter</button>
-      {{- if or $f.Shelf $f.Tag}}<a href="{{$f.ClearHref}}">Clear</a>{{end}}
+      {{- if or $f.Shelf $f.Tag}}<a class="lone-link" href="{{$f.ClearHref}}">Clear</a>{{end}}
     </div>
   </form>
   {{- end}}
@@ -67,7 +67,7 @@
     {{- end}}
   </ul>
   {{- with .Data.Older}}
-  <p class="pager"><a href="{{.}}">Older books →</a></p>
+  <p class="pager"><a class="lone-link" href="{{.}}">Older books →</a></p>
   {{- end}}
   {{- else}}
   <p class="empty">No books here yet.</p>

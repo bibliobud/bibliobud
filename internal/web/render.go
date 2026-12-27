@@ -122,15 +122,16 @@ func newFormField(name, label, typ, value, autocomplete string, errs fieldErrors
 
 type navLink struct {
 	Href, Label string
+	Class       string // CSS class of the list item, or ""
 	Current     bool
 }
 
-func newNavLink(current, href, label string) navLink {
+func newNavLink(current, href, label, class string) navLink {
 	cur := current == href
 	if href != "/" && strings.HasPrefix(current, strings.TrimSuffix(href, "/")+"/") {
 		cur = true
 	}
-	return navLink{Href: href, Label: label, Current: cur}
+	return navLink{Href: href, Label: label, Class: class, Current: cur}
 }
 
 // isFragment reports whether r wants only the page's content rather than

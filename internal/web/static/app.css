@@ -1,24 +1,33 @@
 /*
-  BiblioBud styles. One hand-written file, no framework.
-  Mobile-first: base rules are for phones (scanning happens there);
-  the min-width query at the bottom widens things for larger screens.
-  Colours come from the custom properties below, so dark mode only
-  redefines them.
+  BiblioBud styles. One hand-written file, no framework. The rules behind it
+  are in docs/style-guide.md.
+  Mobile-first: base rules are for phones (scanning happens there); the
+  min-width queries widen things for larger screens.
+  Colours are only written here, as custom properties, so dark mode only
+  redefines them. The one exception is favicon.svg, which can't read them and
+  repeats --accent.
 */
 
 :root {
   color-scheme: light dark;
 
-  --bg: #fbfaf7;
+  --bg: #f5f7fb;
   --surface: #ffffff;
-  --text: #1f2421;
-  --muted: #5d6661;
-  --border: #dcdfdb;
-  --accent: #2f6f5e;
-  --accent-hover: #245a4c;
+  --text: #141b2d;
+  --muted: #545f78;
+  --border: #d2d9e6;
+  --control: #76819a;
+  --accent: #23479e;
+  --accent-hover: #1b377c;
   --accent-text: #ffffff;
-  --focus: #e0a526;
+  --header: #1b2f6b;
+  --header-text: #ffffff;
+  --header-focus: #ffd84a;
+  --owned: #ffd84a;
+  --owned-text: #2b2300;
+  --done: #1b6b45;
   --danger: #b3261e;
+  --focus: #141b2d;
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius: 0.5rem;
@@ -28,20 +37,25 @@
   --space-4: 1.5rem;
   --space-5: 2.5rem;
   --wrap: 60rem;
+  --target: 2.75rem; /* 44px: the least height of anything you tap */
+  --bar: 3.75rem; /* the bar at the bottom of a phone */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141816;
-    --surface: #1c211f;
-    --text: #e7ebe8;
-    --muted: #a3ada7;
-    --border: #333b37;
-    --accent: #6cc4a8;
-    --accent-hover: #8ad3bc;
-    --accent-text: #0e1a16;
-    --focus: #f0c24f;
+    --bg: #10141d;
+    --surface: #1a202d;
+    --text: #e6eaf3;
+    --muted: #a2adc4;
+    --border: #333d52;
+    --control: #75819c;
+    --accent: #8fb0ff;
+    --accent-hover: #abc4ff;
+    --accent-text: #0c1630;
+    --header: #17254f;
+    --done: #6fd0a0;
     --danger: #f2817a;
+    --focus: #ffd84a;
   }
 }
 
@@ -62,6 +76,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Tab leaves room for the focus ring at the edge of the screen. */
+  scroll-padding-block: var(--space-2);
 }
 
 body {
@@ -84,6 +100,13 @@ h3 {
   margin: 0 0 var(--space-3);
 }
 
+/* A very long word breaks instead of making the page scroll sideways. */
+h1,
+.book-item,
+.book-text {
+  overflow-wrap: anywhere;
+}
+
 h1 { font-size: 1.6rem; }
 h2 { font-size: 1.3rem; }
 h3 { font-size: 1.1rem; }
@@ -101,7 +124,10 @@ a:hover {
   color: var(--accent-hover);
 }
 
-:focus-visible {
+/* The second is the calendar icon in Chrome's date fields, which would keep the
+   browser's own faint ring. */
+:focus-visible,
+::-webkit-calendar-picker-indicator:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
@@ -134,103 +160,205 @@ main:focus {
   position: absolute;
   left: var(--space-2);
   top: -3rem;
-  padding: var(--space-2) var(--space-3);
+  padding: 0 var(--space-3);
   background: var(--surface);
   border-radius: var(--radius);
+  line-height: var(--target);
   z-index: 10;
 }
 
 .skip-link:focus {
   top: var(--space-2);
+  outline-color: var(--header-focus); /* it appears on top of the header */
 }
 
+/* Header and navigation. layout.html describes the three layouts; the rules
+   here are for narrow and low screens, and the two queries below them make
+   the other two. */
+
 .site-header {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--header);
+  color: var(--header-text);
+}
+
+.site-header :focus-visible {
+  outline-color: var(--header-focus);
 }
 
 .site-header .wrap {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  min-height: 3.5rem;
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-2);
+  column-gap: var(--space-3);
+  padding-block: var(--space-2);
 }
 
-.brand {
+.site-header a,
+.site-menu button {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  color: var(--text);
-  font-weight: 700;
-  font-size: 1.15rem;
+  min-height: var(--target);
+  color: inherit;
   text-decoration: none;
 }
 
-.brand .logo {
-  color: var(--accent);
+.site-header a:hover,
+.site-menu button:hover {
+  color: inherit;
+  text-decoration: underline;
 }
 
-.site-nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+.site-header a[aria-current="page"] {
+  font-weight: 600;
+  text-decoration: underline 2px;
+  text-underline-offset: 0.4em;
+}
+
+.site-header .brand {
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.site-header ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* Nav links are at least 44px tall so they are easy to tap. */
+.site-nav ul {
+  display: flex;
+}
+
 .site-nav a {
-  display: inline-flex;
+  padding-inline: var(--space-2);
+}
+
+/* The summary sits at the end of the header's first row, and the opened list
+   is a row of its own that pushes the page down. It doesn't cover the page,
+   so it can't hide what has the focus. */
+.site-menu {
+  flex-basis: 100%;
+}
+
+.site-menu summary {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  padding-inline: var(--space-2);
+  line-height: var(--target);
+  cursor: pointer;
+}
+
+.menu-user {
+  display: flex;
   align-items: center;
-  min-height: 2.75rem;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
-  color: var(--muted);
-  text-decoration: none;
+  /* Flex items drop the space between "Logged in as" and the name. */
+  gap: var(--space-1);
+  min-height: var(--target);
+  overflow-wrap: anywhere;
 }
 
-.site-nav a:hover {
-  color: var(--text);
-  background: var(--bg);
+.site-menu a,
+.site-menu button {
+  width: 100%;
 }
 
-.site-nav a[aria-current="page"] {
-  color: var(--text);
-  font-weight: 600;
-  background: var(--bg);
-}
-
-.nav-user {
-  display: inline-flex;
-  align-items: center;
-  /* Flex items drop the space between "Signed in as" and the name. */
-  gap: 0.3em;
-  min-height: 2.75rem;
-  padding: 0 var(--space-2);
-  color: var(--muted);
-}
-
-.site-nav form {
-  margin: 0;
-}
-
-/* The log-out button sits in the nav and looks like the links around it. */
-.site-nav .nav-button {
-  padding: 0 var(--space-3);
+/* Log out changes something, so it is a button, but it looks like the links
+   around it. */
+.site-menu button {
+  justify-content: flex-start;
+  padding: 0;
   background: none;
   border: 0;
-  color: var(--muted);
   font-weight: 400;
 }
 
-.site-nav .nav-button:hover {
-  color: var(--text);
-  background: var(--bg);
+.wide-only {
+  display: none;
+}
+
+/* Narrow, and high enough for a fixed bar. */
+@media (max-width: 59.99rem) and (min-height: 30rem) {
+  /* Room for the bar, so that it never covers the end of the page or what
+     has the focus. */
+  .signed-in body {
+    padding-bottom: var(--bar);
+  }
+
+  .signed-in {
+    scroll-padding-bottom: calc(var(--bar) + var(--space-2));
+  }
+
+  .signed-in .site-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    height: var(--bar);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  .signed-in .site-nav ul {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-2);
+    max-width: var(--wrap);
+    margin: 0 auto;
+  }
+
+  .signed-in .site-nav a {
+    width: 100%;
+    justify-content: center;
+    border-radius: var(--radius);
+    font-weight: 600;
+  }
+
+  .signed-in .site-nav a[aria-current="page"] {
+    color: var(--text);
+  }
+
+  .signed-in .site-nav .nav-scan a {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .signed-in .site-nav .nav-scan a:hover {
+    background: var(--accent-hover);
+  }
+
+  .signed-in .site-nav :focus-visible {
+    outline-color: var(--focus);
+  }
+}
+
+@media (min-width: 60rem) {
+  .wide-only {
+    display: block;
+  }
+
+  .narrow-only {
+    display: none;
+  }
+
+  /* Leaves room for the summary of Menu. */
+  .site-search {
+    flex: 1;
+    margin-right: 5rem;
+  }
+
+  .site-menu summary {
+    right: var(--space-4);
+  }
+
+  .site-menu ul {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-4);
+  }
 }
 
 .site-footer {
@@ -254,11 +382,17 @@ input,
 select,
 textarea {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target);
   padding: var(--space-2) var(--space-3);
   background: var(--surface);
-  border: 1px solid var(--border);
+  color: var(--text);
+  border: 1px solid var(--control);
   border-radius: var(--radius);
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 label {
@@ -273,7 +407,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: var(--target);
   padding: 0 var(--space-4);
   background: var(--accent);
   color: var(--accent-text);
@@ -290,9 +424,48 @@ button:hover {
   color: var(--accent-text);
 }
 
-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+/* Outlined: secondary buttons, and toggles that are off. */
+.button-secondary,
+.status-buttons button {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--control);
+}
+
+.button-secondary:hover,
+.status-buttons button:hover {
+  background: var(--bg);
+  color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.status-buttons button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.status-buttons button[aria-pressed="true"]:hover {
+  background: var(--accent-hover);
+}
+
+.button-danger {
+  background: var(--danger);
+  color: var(--surface);
+}
+
+.button-danger:hover {
+  background: var(--danger);
+  color: var(--surface);
+  filter: brightness(0.9);
+}
+
+/* A link on a line of its own, padded to the size of a button. */
+.lone-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  min-width: var(--target);
 }
 
 .stack {
@@ -311,7 +484,9 @@ button:disabled {
   font-size: 0.875rem;
 }
 
-input[aria-invalid="true"] {
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
   border-color: var(--danger);
 }
 
@@ -345,7 +520,7 @@ input[aria-invalid="true"] {
 }
 
 .form-status.is-done {
-  color: var(--accent);
+  color: var(--done);
 }
 
 .form-status.is-done::before {
@@ -422,19 +597,6 @@ textarea {
   resize: vertical;
 }
 
-.button-secondary,
-button.button-secondary {
-  background: var(--surface);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.button-secondary:hover,
-button.button-secondary:hover {
-  background: var(--bg);
-  color: var(--accent-hover);
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -455,7 +617,7 @@ button.button-secondary:hover {
 .scan-video {
   width: 100%;
   max-height: 60vh;
-  background: #000;
+  background: var(--border);
   border-radius: var(--radius);
 }
 
@@ -514,7 +676,7 @@ button.button-secondary:hover {
 
 .error-status {
   margin: 0 0 var(--space-2);
-  color: var(--accent);
+  color: var(--muted);
   font-size: 3rem;
   font-weight: 700;
   line-height: 1;
@@ -532,9 +694,11 @@ button.button-secondary:hover {
 }
 
 .tabs a {
-  display: inline-block;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control);
   border-radius: 999px;
   color: var(--text);
   text-decoration: none;
@@ -616,18 +780,20 @@ button.button-secondary:hover {
   padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: 999px;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.6;
+  white-space: nowrap;
 }
 
 .badge.owned {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--owned);
+  border-color: var(--owned);
+  color: var(--owned-text);
 }
 
 .stars {
-  color: var(--focus);
+  color: var(--text);
   letter-spacing: 0.05em;
 }
 
@@ -691,42 +857,6 @@ button.button-secondary:hover {
   font-weight: 600;
 }
 
-.status-buttons button,
-.button-secondary {
-  background: transparent;
-  color: var(--text);
-  border-color: var(--border);
-}
-
-.status-buttons button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
-}
-
-.status-buttons button:hover,
-.button-secondary:hover {
-  background: var(--bg);
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.status-buttons button[aria-pressed="true"]:hover {
-  background: var(--accent-hover);
-  color: var(--accent-text);
-}
-
-.button-danger {
-  background: var(--danger);
-  color: var(--surface);
-}
-
-.button-danger:hover {
-  background: var(--danger);
-  color: var(--surface);
-  filter: brightness(0.9);
-}
-
 .entry-details,
 .copy-fields {
   display: grid;
@@ -738,21 +868,17 @@ button.button-secondary:hover {
   gap: var(--space-2);
   align-items: center;
   align-self: end;
-  min-height: 2.75rem;
 }
 
 .field-check input {
-  width: auto;
-  min-height: 0;
+  width: 1.5rem;
+  min-height: 1.5rem;
+  accent-color: var(--accent);
 }
 
 .field-check label {
   margin: 0;
-}
-
-select[aria-invalid="true"],
-textarea[aria-invalid="true"] {
-  border-color: var(--danger);
+  line-height: var(--target);
 }
 
 .copy-list {
@@ -780,6 +906,7 @@ textarea[aria-invalid="true"] {
 }
 
 .add-copy summary {
+  line-height: var(--target);
   font-weight: 600;
   cursor: pointer;
 }
@@ -880,7 +1007,9 @@ textarea[aria-invalid="true"] {
   main {
     padding-top: var(--space-5);
   }
+}
 
+@media (min-width: 60rem) {
   h1 { font-size: 2rem; }
 }
 

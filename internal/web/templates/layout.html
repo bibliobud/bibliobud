@@ -5,7 +5,7 @@
 */}}
 {{define "layout" -}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"{{if .User}} class="signed-in"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,22 +26,7 @@
 <header class="site-header">
   <div class="wrap">
     <a class="brand" href="/">{{template "logo"}}<span>BiblioBud</span></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        {{- if .User}}
-        {{template "navlink" (navlink .Path "/library" "Library")}}
-        {{template "navlink" (navlink .Path "/shelves" "Shelves")}}
-        {{template "navlink" (navlink .Path "/tags" "Tags")}}
-        {{template "navlink" (navlink .Path "/search" "Search")}}
-        {{template "navlink" (navlink .Path "/scan" "Scan")}}
-        {{template "navlink" (navlink .Path "/settings" "Settings")}}
-        <li class="nav-user">Signed in as <strong>{{.User.Username}}</strong></li>
-        <li><form method="post" action="/logout"><button type="submit" class="nav-button">Log out</button></form></li>
-        {{- else}}
-        {{template "navlink" (navlink .Path "/login" "Log in")}}
-        {{- end}}
-      </ul>
-    </nav>
+    {{template "site-nav" .}}
   </div>
 </header>
 <main id="main" class="wrap" tabindex="-1">
@@ -62,8 +47,55 @@
 {{template "content" .}}
 {{- end}}
 
+{{/*
+  The navigation. app.css lays it out three ways:
+    - from 60rem wide: one row, with a search field;
+    - narrower: Library, Scan and Search as a bar fixed to the bottom;
+    - narrow and low (a phone on its side, or zoomed in): the same links in
+      the header, because a fixed bar would cover too much.
+  Links that are in the row on a wide screen and in Menu on a narrow one are
+  here twice, marked wide-only and narrow-only.
+*/}}
+{{define "site-nav" -}}
+{{if .User -}}
+<nav class="site-nav" aria-label="Main">
+      <ul>
+        {{template "navlink" (navlink .Path "/library" "Library" "")}}
+        {{template "navlink" (navlink .Path "/shelves" "Shelves" "wide-only")}}
+        {{template "navlink" (navlink .Path "/tags" "Tags" "wide-only")}}
+        {{template "navlink" (navlink .Path "/scan" "Scan" "nav-scan")}}
+        {{template "navlink" (navlink .Path "/settings" "Settings" "wide-only")}}
+        {{template "navlink" (navlink .Path "/search" "Search" "narrow-only")}}
+      </ul>
+    </nav>
+    <form class="site-search wide-only" method="get" action="/search" role="search" aria-label="Site search">
+      <label for="site-search" class="visually-hidden">Title, author or ISBN</label>
+      <input id="site-search" name="q" type="search" placeholder="Title, author or ISBN" required>
+    </form>
+    <nav class="site-menu" aria-label="Menu">
+      <details>
+        <summary>Menu</summary>
+        <ul>
+          {{template "navlink" (navlink .Path "/shelves" "Shelves" "narrow-only")}}
+          {{template "navlink" (navlink .Path "/tags" "Tags" "narrow-only")}}
+          {{template "navlink" (navlink .Path "/books/new" "Add a book by hand" "")}}
+          {{template "navlink" (navlink .Path "/settings" "Settings" "narrow-only")}}
+          <li class="menu-user">Logged in as <strong>{{.User.Username}}</strong></li>
+          <li><form method="post" action="/logout"><button type="submit">Log out</button></form></li>
+        </ul>
+      </details>
+    </nav>
+{{- else -}}
+<nav class="site-nav" aria-label="Main">
+      <ul>
+        {{template "navlink" (navlink .Path "/login" "Log in" "")}}
+      </ul>
+    </nav>
+{{- end}}
+{{- end}}
+
 {{define "navlink" -}}
-<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+<li{{with .Class}} class="{{.}}"{{end}}><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
 {{- end}}
 
 {{/*

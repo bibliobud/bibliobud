@@ -141,11 +141,11 @@ func TestLibraryShelfTagFilter(t *testing.T) {
 
 	body = wantHTML(t, get(t, e.mux, fmt.Sprintf("/library?shelf=%d&tag=", sh.ID), e.cookie()), http.StatusOK)
 	wantContains(t, body, "Dune", fmt.Sprintf(`<option value="%d" selected>SF</option>`, sh.ID),
-		fmt.Sprintf(`<a href="/library?shelf=%d&amp;status=read">Read</a>`, sh.ID), `<a href="/library">Clear</a>`)
+		fmt.Sprintf(`<a href="/library?shelf=%d&amp;status=read">Read</a>`, sh.ID), `href="/library">Clear</a>`)
 	wantNotContains(t, body, "Emma")
 
 	body = wantHTML(t, get(t, e.mux, fmt.Sprintf("/library?status=read&tag=%d", tag.ID), e.cookie()), http.StatusOK)
-	wantContains(t, body, "Emma", `<input type="hidden" name="status" value="read">`, `<a href="/library?status=read">Clear</a>`)
+	wantContains(t, body, "Emma", `<input type="hidden" name="status" value="read">`, `href="/library?status=read">Clear</a>`)
 	wantNotContains(t, body, "Dune")
 
 	wantHTML(t, get(t, e.mux, "/library?shelf=abc", e.cookie()), http.StatusBadRequest)

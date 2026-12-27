@@ -200,7 +200,7 @@ func TestLibraryFullPage(t *testing.T) {
 		`src="/static/feedback.js?v=`, `id="announce-done" role="status"`, `id="announce-problem" role="alert"`,
 		"Your library",
 		`<meta name="htmx-config" content='{"historyCacheSize":0,`,
-		"Signed in as <strong>"+e.user.Username+"</strong>",
+		"Logged in as <strong>"+e.user.Username+"</strong>",
 		`<form method="post" action="/logout">`,
 		`<a href="/settings">Settings</a>`,
 	)
@@ -259,7 +259,7 @@ func TestDenyCrossOrigin(t *testing.T) {
 	e.web.DenyCrossOrigin(rec, req)
 	body := wantHTML(t, rec, http.StatusForbidden)
 	// The nav still shows who is signed in.
-	wantContains(t, body, "<h1>Forbidden</h1>", "Signed in as <strong>"+e.user.Username)
+	wantContains(t, body, "<h1>Forbidden</h1>", "Logged in as <strong>"+e.user.Username)
 }
 
 func TestStatic(t *testing.T) {
@@ -373,7 +373,7 @@ func TestNavLink(t *testing.T) {
 		{"/libraryx", "/library", false},
 	}
 	for _, tt := range tests {
-		if got := newNavLink(tt.path, tt.href, "x").Current; got != tt.want {
+		if got := newNavLink(tt.path, tt.href, "x", "").Current; got != tt.want {
 			t.Errorf("newNavLink(%q, %q).Current = %v, want %v", tt.path, tt.href, got, tt.want)
 		}
 	}
