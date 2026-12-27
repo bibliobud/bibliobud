@@ -71,18 +71,18 @@ func TestLimiterMaxWait(t *testing.T) {
 	c := newFakeClock()
 	l := newLimiter(time.Second, c.now, func(context.Context, time.Duration) error { return nil }) // sleep doesn't advance: callers queue up
 	ctx := context.Background()
-	for i, want := range []time.Duration{0, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second} {
+	for i, want := range []time.Duration{0, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second, 5 * time.Second} {
 		if got, err := l.acquire(ctx, l.maxWait); err != nil || got != want {
 			t.Fatalf("call %d: waited %v, %v; want %v", i, got, err, want)
 		}
 	}
-	// The next slot is 5 s away, past maxWait: refused without reserving.
+	// The next slot is 6 s away, past maxWait: refused without reserving.
 	if _, err := l.acquire(ctx, l.maxWait); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("over max wait err = %v", err)
 	}
 	c.advance(time.Second)
-	if got, err := l.acquire(ctx, l.maxWait); err != nil || got != 4*time.Second {
-		t.Fatalf("after refusal: waited %v, %v; want 4s", got, err)
+	if got, err := l.acquire(ctx, l.maxWait); err != nil || got != 5*time.Second {
+		t.Fatalf("after refusal: waited %v, %v; want 5s", got, err)
 	}
 }
 
@@ -312,9 +312,8 @@ func TestNewInterval(t *testing.T) {
 func TestAuthorsGiveWay(t *testing.T) {
 	const latency = 250 * time.Millisecond
 	for people := 2; people <= 4; people++ {
-		// Without the second request, and with maxLimiterWait as it is.
-		plain, _ := scanTogether(people, maxLimiterWait, latency, false)
-		refused, skipped := scanTogether(people, maxLimiterWait+2*time.Second, latency, true)
+		plain, _ := scanTogether(people, latency, false)
+		refused, skipped := scanTogether(people, latency, true)
 		t.Logf("%d people: %d of %d lookups refused, %d without a second request; authors not asked for: %d",
 			people, refused, people*6, plain, skipped)
 		if refused > plain {
@@ -325,7 +324,9 @@ func TestAuthorsGiveWay(t *testing.T) {
 
 // scanTogether plays the scans on a limiter of one request a second, in
 // order of time, and counts the refused lookups and authors requests.
-func scanTogether(people int, maxWait, latency time.Duration, askAuthors bool) (refused, skipped int) {
+// Without authors requests, lookups only wait maxLimiterWait: the limiter's
+// longer maxWait is there to make up for them.
+func scanTogether(people int, latency time.Duration, askAuthors bool) (refused, skipped int) {
 	type event struct {
 		at      time.Duration
 		authors bool
@@ -344,9 +345,12 @@ func scanTogether(people int, maxWait, latency time.Duration, askAuthors bool) (
 		e := events[0]
 		events = events[1:]
 		clock.advance(start.Add(e.at).Sub(clock.now()))
-		limit := maxWait
-		if e.authors {
-			limit = l.interval
+		limit := maxLimiterWait
+		switch {
+		case e.authors:
+			limit = l.giveWayWait
+		case askAuthors:
+			limit = l.maxWait
 		}
 		waited, err := l.acquire(context.Background(), limit)
 		switch {
@@ -417,6 +421,11 @@ func TestWithISBN(t *testing.T) {
 		"9780306406157":       "9780306406157 isbn:*",
 		`"weyward`:            `"weyward`,
 		"weyward (a novel":    "weyward (a novel",
+		"WHY NOT":             "WHY NOT",
+		"beowulf OR":          "beowulf OR",
+		"fox -":               "fox -",
+		"KNOT":                "KNOT isbn:*",
+		"catch-22":            "catch-22 isbn:*",
 	} {
 		if got := withISBN(q); got != want {
 			t.Errorf("withISBN(%q) = %q, want %q", q, got, want)

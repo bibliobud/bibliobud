@@ -101,7 +101,7 @@ type request struct {
 	endpoint string // its name in the log
 	path     string // with the query
 	// maxWait is how far off its turn may be: limiter.maxWait, or
-	// limiter.interval for a request that gives way to others.
+	// limiter.giveWayWait for a request that gives way to others.
 	maxWait time.Duration
 	timeout time.Duration // for the answer, without the wait for its turn
 }
@@ -222,11 +222,11 @@ func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, erro
 }
 
 // How long to wait for an answer. Searches are slow: 5 to 7 seconds isn't
-// rare. authorsTimeout includes the wait for the request's turn, because
+// rare, and an overloaded one takes 10 to say so with a 503. authorsTimeout includes the wait for the request's turn, because
 // someone is waiting for a book that is already there.
 const (
 	lookupTimeout  = 5 * time.Second
-	searchTimeout  = 10 * time.Second
+	searchTimeout  = 12 * time.Second
 	authorsTimeout = 3 * time.Second
 )
 
@@ -234,15 +234,15 @@ const (
 var workIDRE = regexp.MustCompile(`^OL[0-9]{1,15}W$`)
 
 // fetchAuthors asks Open Library's search for the authors of the work that
-// isbn13 belongs to. It gives way: if anyone else is waiting for a turn, it
-// fails with ErrBusy.
+// isbn13 belongs to. It gives way: if several others are waiting for a turn,
+// it fails with ErrBusy.
 func (o *openLibrary) fetchAuthors(ctx context.Context, isbn13 string) (authors []string, err error) {
 	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
 	ctx, cancel := context.WithTimeout(ctx, authorsTimeout)
 	defer cancel()
 	v := url.Values{"q": {"isbn:" + isbn13}, "limit": {"1"}, "fields": {"author_name"}}
 	var resp olSearch
-	if err := o.get(ctx, request{endpointSearch, "/search.json?" + v.Encode(), o.limiter.interval, authorsTimeout}, &resp); err != nil {
+	if err := o.get(ctx, request{endpointSearch, "/search.json?" + v.Encode(), o.limiter.giveWayWait, authorsTimeout}, &resp); err != nil {
 		return nil, err
 	}
 	if len(resp.Docs) == 0 {
@@ -319,13 +319,17 @@ type olSearch struct {
 const searchFields = "title,author_name,first_publish_year," +
 	"editions,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
 
+// openEndedRE matches searches that would change what a condition after them
+// means: with a quote or bracket, which may be unclosed, or ending in an
+// operator.
+var openEndedRE = regexp.MustCompile(`["()\[\]{}]|(^|\s)(AND|OR|NOT)$|[-+!\\]$`)
+
 // withISBN limits a search to works that have an ISBN, and makes Open
 // Library pick an edition that has one: results without an ISBN are left
-// out, since they can't be looked up. After an unclosed quote or bracket
-// the condition would match nothing, so such a search goes without it and
-// can return fewer results.
+// out, since they can't be looked up. A search that matches openEndedRE goes
+// without the condition and can return fewer results.
 func withISBN(q string) string {
-	if strings.ContainsAny(q, `"()[]{}`) {
+	if openEndedRE.MatchString(q) {
 		return q
 	}
 	return q + " isbn:*"

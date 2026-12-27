@@ -18,7 +18,7 @@ const (
 	identifiedInterval = time.Second / 3
 
 	// maxLimiterWait bounds how long a request queues for its turn, not
-	// counting two turns (see newLimiter). Past that, the call fails at
+	// counting three turns (see newLimiter). Past that, the call fails at
 	// once and the user can enter the book by hand.
 	maxLimiterWait = 2 * time.Second
 
@@ -46,18 +46,22 @@ type limiter struct {
 
 	mu           sync.Mutex
 	interval     time.Duration
-	maxWait      time.Duration // the most a request waits, unless it gives way to others
+	maxWait      time.Duration // the most a request waits
+	giveWayWait  time.Duration // the same for one that gives way to others
 	next         time.Time     // earliest start of the next request
 	blockedUntil time.Time     // no requests before this
 }
 
 // newLimiter returns a limiter whose maxWait has room for the requests that
-// give way to others (see fetchAuthors). One of those only starts when the
-// next turn is at most one interval away and then takes that turn, so it
-// leaves the queue at most two turns long. Waiting two turns more than
-// maxLimiterWait means that nobody is refused because of it.
+// give way to others (see fetchAuthors). One of those only queues when its
+// turn is at most two intervals away, so it leaves the queue at most three
+// turns long. Waiting three turns more than maxLimiterWait means that nobody
+// is refused because of it.
 func newLimiter(interval time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) *limiter {
-	return &limiter{now: now, sleep: sleep, interval: interval, maxWait: maxLimiterWait + 2*interval}
+	return &limiter{
+		now: now, sleep: sleep, interval: interval,
+		maxWait: maxLimiterWait + 3*interval, giveWayWait: 2 * interval,
+	}
 }
 
 // acquire waits for the caller's turn and returns how long it waited. It

@@ -303,7 +303,8 @@ The code is `internal/books`.
   names the project and not the person running it unless they opt in (see
   below). It carries no version: Open Library doesn't ask for one, and it
   would tell a third party which release each server runs. A lookup has a
-  5 s timeout, and a search 10 s, because 5 to 7 s isn't rare. The response
+  5 s timeout, and a search 12 s: 5 to 7 s isn't rare, and an
+  overloaded Open Library takes 10 s to say so with a 503. The response
   cap is 1 MiB. A transport error, a timeout, rate limiting or a non-404 error
   status means Open Library is unavailable (`ErrUnavailable`), and the user can
   still enter the book by hand. Rate limiting and a 503 are `ErrBusy`, a kind
@@ -328,8 +329,9 @@ The code is `internal/books`.
   results are not stored: each shows one edition with its ISBN, and
   picking it runs the ISBN lookup, which stores it. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
-  of 20 results were lost. A query with quotes or brackets goes without it,
-  because after an unclosed one it matches nothing. An ISBN that Open Library
+  of 20 results were lost. A query with quotes or brackets, or ending
+  in an operator such as `OR`, goes without it, because it would then mean
+  something else. An ISBN that Open Library
   has under two works is listed once, so a search can still return a few
   results fewer than `limit`. Works without any ISBN are left out; add those by
   hand.
@@ -352,12 +354,13 @@ Every request goes through `openLibrary.get`:
   - Setting `BIBLIOBUD_OPENLIBRARY_CONTACT` adds `; contact: <email>` to the
     User-Agent, and the spacing becomes ⅓ s. It's opt-in, because it names
     whoever runs the server.
-  - A request waits at most 2 s plus two turns for its turn (4 s without a
-    contact email). Past that it fails at once as busy.
+  - A request waits at most 2 s plus three turns for its turn (5 s without
+    a contact email). Past that it fails at once as busy.
   - The second request for authors gives way: it is only sent if its turn is
-    at most one interval away, so nobody else is waiting. It can still make
-    the next people wait up to two turns longer, which is why the limit above
-    has those two turns: nobody is refused because of it.
+    at most two intervals away. It can still make the next people wait up to
+    three turns longer, which is why the limit above has those three turns:
+    nobody is refused because of it. When several people scan at once it is
+    sometimes skipped, and the book then has no author.
   - The limiter, negative cache and metrics belong to a `books.Service`.
     `main` builds one per process and hands it to both the web UI and the
     API, so they share one budget.
