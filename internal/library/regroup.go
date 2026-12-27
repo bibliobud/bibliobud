@@ -11,24 +11,25 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 )
 
-var (
-	// ErrWorkNotFound means no work has the given id.
-	ErrWorkNotFound = errors.New("no such work")
-	// ErrOwnerOnly means only the server's owner may move this edition.
-	ErrOwnerOnly = errors.New("only the owner can move this edition")
-	// ErrSameWork means a work can't be joined with itself.
-	ErrSameWork = errors.New("a work can't be joined with itself")
-)
+// Work ids stay inside this package's transactions: the methods here take
+// the id of any edition of a work. A join deletes the emptied work, and the
+// database can give its id to the next new book, so a request that was sent
+// twice, or came from an old page, could otherwise change the wrong book.
+// Books are never deleted, so a book's id always means the same edition.
 
-// MoveEdition makes a book an edition of the work toWork, or of a new work
-// of its own if toWork is 0. Moving it to where it already is changes
-// nothing. What happens to people's libraries is described at regroup.
+// ErrOwnerOnly means only the server's owner may move this edition.
+var ErrOwnerOnly = errors.New("only the owner can move this edition")
+
+// MoveEdition makes a book an edition of the same work as the book sameAs,
+// or of a new work of its own if sameAs is 0. Moving it to where it already
+// is changes nothing. What happens to people's libraries is described at
+// regroup.
 //
 // The server's owner can move any edition. Anyone else can only move one
 // that is alone in its work and in nobody else's library, and otherwise
-// gets ErrOwnerOnly. It returns ErrBookNotFound or ErrWorkNotFound if there
-// is no such book or work.
-func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, bookID, toWork int64) error {
+// gets ErrOwnerOnly. It returns ErrBookNotFound if either book doesn't
+// exist.
+func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, bookID, sameAs int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: begin move edition: %w", err)
@@ -37,6 +38,12 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 	from, err := workOf(ctx, tx, bookID)
 	if err != nil {
 		return err
+	}
+	var toWork int64 // 0 for a new one
+	if sameAs != 0 {
+		if toWork, err = workOf(ctx, tx, sameAs); err != nil {
+			return err
+		}
 	}
 	var alone, othersHaveIt bool
 	if err := tx.QueryRowContext(ctx,
@@ -52,12 +59,9 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 		return ErrOwnerOnly
 	}
 	if toWork == 0 {
-		toWork, err = books.NewWork(ctx, tx, s.now())
-	} else {
-		err = checkWork(ctx, tx, toWork)
-	}
-	if err != nil {
-		return err
+		if toWork, err = books.NewWork(ctx, tx, s.now()); err != nil {
+			return err
+		}
 	}
 	if err := s.regroup(ctx, tx, []int64{bookID}, from, toWork); err != nil {
 		return err
@@ -68,24 +72,28 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 	return nil
 }
 
-// JoinWorks moves every edition of the work from to the work into, and
-// deletes from. What happens to people's libraries is described at regroup.
-// It returns ErrWorkNotFound if either doesn't exist, and ErrSameWork if
-// they are the same. Only the server's owner may do this; the caller checks
-// that.
-func (s *Service) JoinWorks(ctx context.Context, from, into int64) error {
+// JoinWorks moves every edition of the work that bookID belongs to, to the
+// work that the book into belongs to, and deletes the emptied work. If they
+// are in the same work already, it changes nothing. What happens to
+// people's libraries is described at regroup. It returns ErrBookNotFound if
+// either book doesn't exist. Only the server's owner may do this; the
+// caller checks that.
+func (s *Service) JoinWorks(ctx context.Context, bookID, into int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: begin join: %w", err)
 	}
 	defer tx.Rollback()
-	for _, id := range []int64{from, into} {
-		if err := checkWork(ctx, tx, id); err != nil {
-			return err
-		}
+	from, err := workOf(ctx, tx, bookID)
+	if err != nil {
+		return err
 	}
-	if from == into {
-		return ErrSameWork
+	to, err := workOf(ctx, tx, into)
+	if err != nil {
+		return err
+	}
+	if from == to {
+		return nil
 	}
 	editions, err := books.Editions(ctx, tx, from)
 	if err != nil {
@@ -95,22 +103,11 @@ func (s *Service) JoinWorks(ctx context.Context, from, into int64) error {
 	for _, b := range editions {
 		bookIDs = append(bookIDs, b.ID)
 	}
-	if err := s.regroup(ctx, tx, bookIDs, from, into); err != nil {
+	if err := s.regroup(ctx, tx, bookIDs, from, to); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: commit join: %w", err)
-	}
-	return nil
-}
-
-func checkWork(ctx context.Context, tx *sql.Tx, workID int64) error {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works WHERE id = $1)`, workID).Scan(&exists); err != nil {
-		return fmt.Errorf("library: check work: %w", err)
-	}
-	if !exists {
-		return ErrWorkNotFound
 	}
 	return nil
 }

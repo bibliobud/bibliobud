@@ -93,10 +93,6 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", verr.Field+" "+verr.Message)
 	case errors.Is(err, library.ErrBookNotFound):
 		a.writeError(w, http.StatusNotFound, "book_not_found", "no book has this id")
-	case errors.Is(err, library.ErrWorkNotFound):
-		a.writeError(w, http.StatusNotFound, "work_not_found", "no work has this id")
-	case errors.Is(err, library.ErrSameWork):
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "into must be another work")
 	case errors.Is(err, library.ErrOwnerOnly):
 		a.writeError(w, http.StatusForbidden, "owner_only",
 			"only this server's owner can move an edition that is grouped with others or in someone else's library")

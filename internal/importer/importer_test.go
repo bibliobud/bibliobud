@@ -182,7 +182,7 @@ func TestImportTwoEditions(t *testing.T) {
 	if err := f.lib.Remove(t.Context(), f.uid, b.Book.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.lib.JoinWorks(t.Context(), b.Book.WorkID, a.Book.WorkID); err != nil {
+	if err := f.lib.JoinWorks(t.Context(), b.Book.ID, a.Book.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i, created := range []int{1, 0} {

@@ -91,9 +91,9 @@ func TestJoinAndMoveBack(t *testing.T) {
 	if _, _, err := s.Update(ctx, tracks, paper, Patch{Status: ptr(StatusWanted)}); err != nil {
 		t.Fatal(err)
 	}
-	gone, target := work(t, db, paper), work(t, db, hard)
+	gone := work(t, db, paper)
 
-	if err := s.JoinWorks(ctx, gone, target); err != nil {
+	if err := s.JoinWorks(ctx, paper, hard); err != nil {
 		t.Fatal(err)
 	}
 	joined := fmt.Sprintf("shows %d: read 4 2024-01-02  %q; copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h, tag p",
@@ -174,7 +174,7 @@ func TestMoveCopyToExistingEntry(t *testing.T) {
 	if _, err := s.AddCopy(ctx, uid, a2, CopyInput{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MoveEdition(ctx, uid, owner, a2, work(t, db, b)); err != nil {
+	if err := s.MoveEdition(ctx, uid, owner, a2, b); err != nil {
 		t.Fatal(err)
 	}
 	wantEntry(t, s, uid, a, fmt.Sprintf("shows %d:  2   %q; copy of %d, shelf a, shelf all, tag a", a, "", a))
@@ -246,7 +246,7 @@ func TestAddNotes(t *testing.T) {
 	a, b := insertBook(t, db, "A"), insertBook(t, db, "B")
 	record(t, s, uid, a, "a", Patch{Notes: ptr(long[:MaxNotes])})
 	record(t, s, uid, b, "b", Patch{Notes: ptr(long[MaxNotes+2:])})
-	if err := s.JoinWorks(t.Context(), work(t, db, b), work(t, db, a)); err != nil {
+	if err := s.JoinWorks(t.Context(), b, a); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := s.Get(t.Context(), uid, a); d.Notes != long {
@@ -270,6 +270,39 @@ func TestAddNotes(t *testing.T) {
 	}
 }
 
+// A join that is sent twice, or from an old page, changes nothing the
+// second time, even when the emptied work's id belongs to a new book.
+func TestRepeatedJoin(t *testing.T) {
+	s, db, uid := newRegroupService(t)
+	hard, paper := insertBook(t, db, "Weyward"), insertBook(t, db, "Weyward: A Novel")
+	record(t, s, uid, hard, "h", Patch{Rating: ptr(4)})
+	record(t, s, uid, paper, "p", Patch{Rating: ptr(3)})
+	gone := work(t, db, paper)
+	join := func() {
+		t.Helper()
+		if err := s.JoinWorks(t.Context(), paper, hard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	join()
+	joined := describe(t, s, uid, hard)
+	join()
+	wantEntry(t, s, uid, hard, joined)
+
+	added := insertBook(t, db, "Emma")
+	record(t, s, uid, added, "e", Patch{Rating: ptr(5)})
+	if work(t, db, added) != gone {
+		t.Fatalf("the new book has work %d; this test needs it to reuse %d", work(t, db, added), gone)
+	}
+	before := describe(t, s, uid, added)
+	join()
+	wantEntry(t, s, uid, hard, joined)
+	wantEntry(t, s, uid, added, before)
+	if work(t, db, added) != gone {
+		t.Error("the new book was joined too")
+	}
+}
+
 // Importing the same file again after a join keeps what the join wrote.
 func TestImportAfterJoin(t *testing.T) {
 	s, db, uid := newRegroupService(t)
@@ -279,7 +312,7 @@ func TestImportAfterJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	record(t, s, uid, paper, "p", Patch{Rating: ptr(3), Notes: ptr("for the train")})
-	if err := s.JoinWorks(t.Context(), work(t, db, paper), work(t, db, hard)); err != nil {
+	if err := s.JoinWorks(t.Context(), paper, hard); err != nil {
 		t.Fatal(err)
 	}
 	before := describe(t, s, uid, hard)
@@ -321,14 +354,15 @@ func TestMoveEditionRules(t *testing.T) {
 		to      int64
 		want    error
 	}{
-		{"grouped", notOwner, grouped2, work(t, db, free), ErrOwnerOnly},
+		{"grouped", notOwner, grouped2, free, ErrOwnerOnly},
 		{"grouped, to its own", notOwner, grouped2, 0, ErrOwnerOnly},
-		{"in someone else's library", notOwner, theirs, target, ErrOwnerOnly},
-		{"already there", notOwner, grouped2, target, nil},
+		{"in someone else's library", notOwner, theirs, grouped, ErrOwnerOnly},
+		{"already there", notOwner, grouped2, grouped, nil},
+		{"the same book", notOwner, grouped2, grouped2, nil},
 		{"already alone", notOwner, theirs, 0, nil},
-		{"no such book", owner, 999, target, ErrBookNotFound},
-		{"no such work", owner, free, 99999, ErrWorkNotFound},
-		{"no such work", notOwner, free, 99999, ErrWorkNotFound},
+		{"no such book", owner, 999, grouped, ErrBookNotFound},
+		{"no such target", owner, free, 999, ErrBookNotFound},
+		{"no such target", notOwner, free, 999, ErrBookNotFound},
 	} {
 		before := count(t, db, `SELECT sum(id * work_id) FROM books`)
 		if err := s.MoveEdition(ctx, uid, tt.isOwner, tt.book, tt.to); !errors.Is(err, tt.want) {
@@ -339,22 +373,19 @@ func TestMoveEditionRules(t *testing.T) {
 		}
 	}
 	for _, book := range []int64{free, mine} {
-		if err := s.MoveEdition(ctx, uid, notOwner, book, target); err != nil || work(t, db, book) != target {
+		if err := s.MoveEdition(ctx, uid, notOwner, book, grouped); err != nil || work(t, db, book) != target {
 			t.Errorf("moving %d: %v, work %d", book, err, work(t, db, book))
 		}
 	}
-	if err := s.MoveEdition(ctx, uid, owner, theirs, target); err != nil || work(t, db, theirs) != target {
+	if err := s.MoveEdition(ctx, uid, owner, theirs, grouped); err != nil || work(t, db, theirs) != target {
 		t.Errorf("the owner moving a book others have: %v", err)
 	}
 	if n := count(t, db, `SELECT count(*) FROM works`); n != 2 {
 		t.Errorf("%d works, want the target and the one addEdition leaves empty", n)
 	}
 
-	if err := s.JoinWorks(ctx, target, target); !errors.Is(err, ErrSameWork) {
-		t.Errorf("join with itself: %v", err)
-	}
-	for _, pair := range [][2]int64{{target, 99999}, {99999, target}, {99999, 99999}} {
-		if err := s.JoinWorks(ctx, pair[0], pair[1]); !errors.Is(err, ErrWorkNotFound) {
+	for _, pair := range [][2]int64{{grouped, 999}, {999, grouped}, {999, 999}} {
+		if err := s.JoinWorks(ctx, pair[0], pair[1]); !errors.Is(err, ErrBookNotFound) {
 			t.Errorf("join %v: %v", pair, err)
 		}
 	}
@@ -450,11 +481,11 @@ func TestRegroupLosesNothing(t *testing.T) {
 	for step := range 150 {
 		book, to := bookIDs[rnd.IntN(len(bookIDs))], int64(0)
 		if rnd.IntN(3) > 0 {
-			to = work(t, db, bookIDs[rnd.IntN(len(bookIDs))])
+			to = bookIDs[rnd.IntN(len(bookIDs))]
 		}
 		var err error
-		if from := work(t, db, book); to != 0 && to != from && rnd.IntN(3) == 0 {
-			err = s.JoinWorks(ctx, from, to)
+		if to != 0 && rnd.IntN(3) == 0 {
+			err = s.JoinWorks(ctx, book, to)
 		} else {
 			err = s.MoveEdition(ctx, userIDs[0], owner, book, to)
 		}

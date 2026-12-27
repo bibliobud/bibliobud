@@ -63,7 +63,7 @@ func (a *API) routes() []route {
 		{"POST", "/books", a.createBook},
 		{"GET", "/books/matches/{book_id}", a.listMatches},
 		{"PUT", "/books/{book_id}/work", a.setWork},
-		{"POST", "/works/{work_id}/join", a.requireOwner(a.joinWork)},
+		{"POST", "/books/{book_id}/join", a.requireOwner(a.joinWorks)},
 
 		// Library
 		{"GET", "/library", a.listLibrary},

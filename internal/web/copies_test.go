@@ -92,11 +92,10 @@ func TestCopiesOfAnotherEdition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, _, err := lib.Add(t.Context(), e.user.ID, hard)
-	if err != nil {
+	if _, _, err := lib.Add(t.Context(), e.user.ID, hard); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.JoinWorks(t.Context(), b.WorkID, h.Book.WorkID); err != nil {
+	if err := lib.JoinWorks(t.Context(), paper, hard); err != nil {
 		t.Fatal(err)
 	}
 	path := func(book int64) string { return fmt.Sprintf("/books/%d/copies/%d", book, b.ID) }

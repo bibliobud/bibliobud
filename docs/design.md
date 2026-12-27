@@ -391,6 +391,10 @@ The code is `internal/library`. It owns `user_books`, `copies`,
   edition that is alone in its work and in nobody else's library, so that
   adding a second edition doesn't need the owner. `MoveEdition` checks this
   inside its transaction.
+- **Works are named by an edition.** `MoveEdition` and `JoinWorks` take book
+  ids and find the works inside their transaction. A work id from outside
+  could be out of date and belong to another book by now (see "Editions and
+  works" under the API).
 - **Matches.** `books.Matches` suggests works for a person to choose from,
   and nothing is grouped by itself. An edition matches when the titles are
   equal without case, punctuation, a subtitle after `:` or anything in
@@ -751,8 +755,8 @@ GET    /books/isbn/{isbn}            look up (cache, then Open Library)
 GET    /books/search?q=&source=&limit=
 POST   /books                        manual entry
 GET    /books/matches/{book_id}      works that look like the same book
-PUT    /books/{book_id}/work         move the edition to another work, or a new one
-POST   /works/{work_id}/join         move all of its editions to another work (owner only)
+PUT    /books/{book_id}/work         move the edition to another book's work, or a new one
+POST   /books/{book_id}/join         move its whole work into another book's work (owner only)
 
 GET    /library?status=&shelf=&tag=&cursor=&limit=
 GET    /library/{book_id}            entry with editions, copies, shelves, tags
@@ -810,20 +814,24 @@ GET    /export                       full JSON export
     returns `201` with the book. Errors: the body errors below, `422
     invalid_field`, `409 book_exists` (the message gives the stored id).
 - **Editions and works.** `{book_id}` in a library route can be any edition
-  of the work, so `book.id` in the answer can differ from it. A work's id
-  can disappear when works are joined, and be used again later, so clients
-  should store book ids.
+  of the work, so `book.id` in the answer can differ from it. `work_id`
+  is only for comparing: books with the same one, in the same answer, are
+  editions of one work. It is never sent back. Requests name a work by any
+  of its editions, because a join deletes the emptied work and its id can go
+  to the next new book, while a book's id always means the same edition.
   - A work is `{"work_id", "editions"}`, where `editions` is every book in
     it.
   - `GET /books/matches/{book_id}` lists at most 5 works, as one page.
     Errors: `404 book_not_found`.
-  - `PUT /books/{book_id}/work` takes `{"work_id": 12}`, or `null` for a new
-    work, and returns `200` with the work the book is now in. Errors: `403
-    owner_only`, `404 book_not_found` or `work_not_found`, `422
-    invalid_field`.
-  - `POST /works/{work_id}/join` takes `{"into": 12}` and returns `200` with
-    that work. Errors: `403 owner_only`, `404 work_not_found`, `422
-    invalid_field`.
+  - `PUT /books/{book_id}/work` takes `{"same_as": 12}`, the id of a book in
+    the work to move to, or `null` for a new work. It returns `200` with the
+    work the book is now in. Errors: `403 owner_only`, `404 book_not_found`,
+    `422 invalid_field`.
+  - `POST /books/{book_id}/join` takes `{"into": 12}`, also a book's id. It
+    moves every edition of the first book's work to the second's, and
+    returns `200` with that work. If both are in one work already, nothing
+    changes, so repeating it is harmless. Errors: `403 owner_only`, `404
+    book_not_found`, `422 invalid_field`.
   - `PUT /library/{book_id}/edition` has no body and returns `200` with the
     entry. Errors: `404 not_in_library`.
 - Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
@@ -895,6 +903,7 @@ GET    /export                       full JSON export
   shape (with editions, copies, shelves and tags), oldest first. The client
   has 5 minutes to receive it (see "Timeouts"). Version 1 (up to v0.2.0) had
   no `work_id` or `editions`, and every copy was of the entry's `book`.
+  `work_id` only groups books within one file.
 
 ## Import
 

@@ -12,6 +12,9 @@ import (
 )
 
 // workJSON is a work: a book in the general sense, with its editions.
+// work_id only tells which books belong together. Requests name a work by
+// one of its editions, because a work's id can be given to another work
+// after a join.
 type workJSON struct {
 	WorkID   int64      `json:"work_id"`
 	Editions []bookJSON `json:"editions"`
@@ -59,12 +62,12 @@ func (a *API) listMatches(w http.ResponseWriter, r *http.Request) {
 	a.writeJSON(w, http.StatusOK, newList(items, ""))
 }
 
-// setWork handles PUT /books/{book_id}/work: make the book an edition of
-// another work, or, with null, of a new work of its own. Everyone's copies
+// setWork handles PUT /books/{book_id}/work: make the book an edition of the
+// same work as another book, or, with null, of a new work of its own. Everyone's copies
 // and entries follow (see "Editions and works" in docs/design.md).
 //
 //	PUT /api/v1/books/42/work
-//	{"work_id": 12}
+//	{"same_as": 12}
 //
 //	200 OK, with the work the book is now in
 //	{"work_id": 12, "editions": [{"id": 12, …}, {"id": 42, …}]}
@@ -72,7 +75,7 @@ func (a *API) listMatches(w http.ResponseWriter, r *http.Request) {
 // The server's owner can move any edition; anyone else only one that is
 // alone in its work and in nobody else's library.
 //
-// Errors: 403 owner_only, 404 book_not_found or work_not_found, 422
+// Errors: 403 owner_only, 404 book_not_found (either of the two), 422
 // invalid_field.
 func (a *API) setWork(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")
@@ -80,44 +83,40 @@ func (a *API) setWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		WorkID json.RawMessage `json:"work_id"` // null is a value; leaving it out is a mistake
+		SameAs json.RawMessage `json:"same_as"` // null is a value; leaving it out is a mistake
 	}
 	if !a.decodeJSON(w, r, &req) {
 		return
 	}
-	var workID int64
-	if !bytes.Equal(req.WorkID, []byte("null")) {
-		if json.Unmarshal(req.WorkID, &workID) != nil || workID < 1 {
-			a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "work_id must be a work's id, or null for a new work")
+	var sameAs int64
+	if !bytes.Equal(req.SameAs, []byte("null")) {
+		if json.Unmarshal(req.SameAs, &sameAs) != nil || sameAs < 1 {
+			a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "same_as must be a book's id, or null for a new work")
 			return
 		}
 	}
 	u, _ := auth.UserFrom(r.Context())
-	if err := a.lib.MoveEdition(r.Context(), u.ID, u.IsOwner, bookID, workID); err != nil {
+	if err := a.lib.MoveEdition(r.Context(), u.ID, u.IsOwner, bookID, sameAs); err != nil {
 		a.libraryError(w, r, err)
 		return
 	}
-	b, err := a.books.ByID(r.Context(), bookID)
-	if err != nil {
-		a.serverError(w, r, err)
-		return
-	}
-	a.writeWork(w, r, b.WorkID)
+	a.writeWork(w, r, bookID)
 }
 
-// joinWork handles POST /works/{work_id}/join: move every edition of this
-// work to another one, and delete it. Owner only. Everyone's copies and
-// entries follow, and two entries of one person become one.
+// joinWorks handles POST /books/{book_id}/join: move this book and every
+// other edition of its work to the work of another book. Owner only.
+// Everyone's copies and entries follow, and two entries of one person
+// become one. If the two are in the same work already, nothing changes.
 //
-//	POST /api/v1/works/31/join
+//	POST /api/v1/books/42/join
 //	{"into": 12}
 //
-//	200 OK, with work 12, as in setWork
+//	200 OK, with the work of both books, as in setWork
 //
-// Errors: 403 owner_only, 404 work_not_found (either of the two), 422
-// invalid_field (into is missing, or the same work).
-func (a *API) joinWork(w http.ResponseWriter, r *http.Request) {
-	workID, ok := a.pathID(w, r, "work_id")
+// Errors: 403 owner_only, 404 book_not_found (either of the two), 422
+// invalid_field.
+func (a *API) joinWorks(w http.ResponseWriter, r *http.Request) {
+	bookID, ok := a.pathID(w, r, "book_id")
 	if !ok {
 		return
 	}
@@ -128,19 +127,24 @@ func (a *API) joinWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Into < 1 {
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "into must be a work's id")
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "into must be a book's id")
 		return
 	}
-	if err := a.lib.JoinWorks(r.Context(), workID, req.Into); err != nil {
+	if err := a.lib.JoinWorks(r.Context(), bookID, req.Into); err != nil {
 		a.libraryError(w, r, err)
 		return
 	}
-	a.writeWork(w, r, req.Into)
+	a.writeWork(w, r, bookID)
 }
 
-// writeWork answers 200 with a work and its editions.
-func (a *API) writeWork(w http.ResponseWriter, r *http.Request, workID int64) {
-	work, err := a.books.Editions(r.Context(), workID)
+// writeWork answers 200 with the work of a book and its editions.
+func (a *API) writeWork(w http.ResponseWriter, r *http.Request, bookID int64) {
+	b, err := a.books.ByID(r.Context(), bookID)
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	work, err := a.books.Editions(r.Context(), b.WorkID)
 	if err != nil {
 		a.serverError(w, r, err)
 		return

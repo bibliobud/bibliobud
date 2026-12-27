@@ -13,7 +13,7 @@ import (
 //	GET /api/v1/books/matches/2
 //	200 {"items":[{"work_id":1001,"editions":[{"id":1,"work_id":1001,...}]}],"next_cursor":null}
 //
-//	PUT /api/v1/books/2/work   {"work_id": 1001}
+//	PUT /api/v1/books/2/work   {"same_as": 1}
 //	200 {"work_id":1001,"editions":[{"id":1,...},{"id":2,...}]}
 //
 //	PUT /api/v1/library/2/edition
@@ -22,7 +22,7 @@ import (
 //	PATCH /api/v1/copies/1   {"book_id": 2}
 //	200 {"id":1,"book_id":2,...}
 //
-//	POST /api/v1/works/1003/join   {"into": 1001}
+//	POST /api/v1/books/2/join   {"into": 1}
 //	200 {"work_id":1001,"editions":[...]}
 func TestWorksAPI(t *testing.T) {
 	srv := newServer(t) // srv.token belongs to the owner
@@ -49,11 +49,11 @@ func TestWorksAPI(t *testing.T) {
 
 	// Anyone can group a book nobody else has.
 	var w workJSON
-	call(ordinary, "PUT", bookPath(paper, "work"), fmt.Sprintf(`{"work_id": %d}`, target), &w)
+	call(ordinary, "PUT", bookPath(paper, "work"), fmt.Sprintf(`{"same_as": %d}`, hard), &w)
 	if w.WorkID != target || len(w.Editions) != 2 {
 		t.Errorf("after grouping: %+v", w)
 	}
-	wantError(t, request(t, srv, "PUT", Prefix+bookPath(paper, "work"), ordinary, `{"work_id": null}`), http.StatusForbidden, "owner_only")
+	wantError(t, request(t, srv, "PUT", Prefix+bookPath(paper, "work"), ordinary, `{"same_as": null}`), http.StatusForbidden, "owner_only")
 
 	// One entry, whichever edition the path names.
 	decode(t, request(t, srv, "PUT", fmt.Sprintf("%s/library/%d", Prefix, hard), ordinary, `{"status": "read"}`), http.StatusCreated, nil)
@@ -76,16 +76,18 @@ func TestWorksAPI(t *testing.T) {
 	}
 
 	// The owner splits and joins.
-	call(srv.token, "PUT", bookPath(paper, "work"), `{"work_id": null}`, &w)
+	call(srv.token, "PUT", bookPath(paper, "work"), `{"same_as": null}`, &w)
 	if w.WorkID == target || len(w.Editions) != 1 {
 		t.Errorf("after splitting: %+v", w)
 	}
-	joinPath := fmt.Sprintf("/works/%d/join", w.WorkID)
-	into := fmt.Sprintf(`{"into": %d}`, target)
+	joinPath := bookPath(paper, "join")
+	into := fmt.Sprintf(`{"into": %d}`, hard)
 	wantError(t, request(t, srv, "POST", Prefix+joinPath, ordinary, into), http.StatusForbidden, "owner_only")
-	call(srv.token, "POST", joinPath, into, &w)
-	if w.WorkID != target || len(w.Editions) != 2 {
-		t.Errorf("after joining: %+v", w)
+	for range 2 { // the second time changes nothing
+		call(srv.token, "POST", joinPath, into, &w)
+		if w.WorkID != target || len(w.Editions) != 2 {
+			t.Errorf("after joining: %+v", w)
+		}
 	}
 
 	for _, tt := range []struct {
@@ -94,14 +96,14 @@ func TestWorksAPI(t *testing.T) {
 		code               string
 	}{
 		{"GET", "/books/matches/999", "", 404, "book_not_found"},
-		{"PUT", "/books/999/work", `{"work_id": null}`, 404, "book_not_found"},
-		{"PUT", bookPath(other, "work"), `{"work_id": 99999}`, 404, "work_not_found"},
+		{"PUT", "/books/999/work", `{"same_as": null}`, 404, "book_not_found"},
+		{"PUT", bookPath(other, "work"), `{"same_as": 999}`, 404, "book_not_found"},
 		{"PUT", bookPath(other, "work"), `{}`, 422, "invalid_field"},
-		{"PUT", bookPath(other, "work"), `{"work_id": 0}`, 422, "invalid_field"},
-		{"PUT", bookPath(other, "work"), `{"work_id": "1"}`, 422, "invalid_field"},
-		{"POST", joinPath, into, 404, "work_not_found"}, // it was joined already
-		{"POST", fmt.Sprintf("/works/%d/join", target), into, 422, "invalid_field"},
-		{"POST", fmt.Sprintf("/works/%d/join", target), `{}`, 422, "invalid_field"},
+		{"PUT", bookPath(other, "work"), `{"same_as": 0}`, 422, "invalid_field"},
+		{"PUT", bookPath(other, "work"), `{"same_as": "1"}`, 422, "invalid_field"},
+		{"POST", "/books/999/join", into, 404, "book_not_found"},
+		{"POST", joinPath, `{"into": 999}`, 404, "book_not_found"},
+		{"POST", joinPath, `{}`, 422, "invalid_field"},
 		{"PUT", fmt.Sprintf("/library/%d/edition", other), "", 404, "not_in_library"},
 	} {
 		wantError(t, request(t, srv, tt.method, Prefix+tt.path, srv.token, tt.body), tt.status, tt.code)
@@ -113,7 +115,7 @@ func TestWorksAPI(t *testing.T) {
 func TestWorkRoutesNeedSignIn(t *testing.T) {
 	srv := newServer(t)
 	for _, r := range [][2]string{
-		{"GET", "/books/matches/1"}, {"PUT", "/books/1/work"}, {"POST", "/works/1/join"}, {"PUT", "/library/1/edition"},
+		{"GET", "/books/matches/1"}, {"PUT", "/books/1/work"}, {"POST", "/books/1/join"}, {"PUT", "/library/1/edition"},
 	} {
 		wantUnauthorized(t, request(t, srv, r[0], Prefix+r[1], "", ""))
 	}
