@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -197,26 +196,17 @@ func (k *kind) create(ctx context.Context, db *sql.DB, userID int64, name string
 // update renames and, for shelves, moves a shelf or tag. A nil field is
 // left as it is.
 func (k *kind) update(ctx context.Context, db *sql.DB, userID, id int64, name *string, position *int) (collection, error) {
-	var sets []string
-	var args []any
-	set := func(col string, v any) {
-		args = append(args, v)
-		sets = append(sets, col+" = $"+strconv.Itoa(len(args)))
-	}
 	var newName string
 	if name != nil {
-		n, err := normalizeName(*name)
-		if err != nil {
+		var err error
+		if newName, err = normalizeName(*name); err != nil {
 			return collection{}, err
 		}
-		newName = n
-		set("name", n)
 	}
 	if position != nil {
 		if err := validatePosition(*position); err != nil {
 			return collection{}, err
 		}
-		set("position", *position)
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
@@ -242,14 +232,15 @@ func (k *kind) update(ctx context.Context, db *sql.DB, userID, id int64, name *s
 		if taken {
 			return collection{}, k.exists
 		}
-	}
-	if len(sets) > 0 {
-		n := len(args)
-		args = append(args, id, userID)
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE `+k.table+` SET `+strings.Join(sets, ", ")+
-				` WHERE id = $`+strconv.Itoa(n+1)+` AND user_id = $`+strconv.Itoa(n+2), args...); err != nil {
-			return collection{}, fmt.Errorf("library: update %s: %w", k.table, err)
+			`UPDATE `+k.table+` SET name = $1 WHERE id = $2 AND user_id = $3`, newName, id, userID); err != nil {
+			return collection{}, fmt.Errorf("library: rename %s: %w", k.table, err)
+		}
+	}
+	if position != nil {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE `+k.table+` SET position = $1 WHERE id = $2 AND user_id = $3`, *position, id, userID); err != nil {
+			return collection{}, fmt.Errorf("library: move %s: %w", k.table, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -275,12 +266,9 @@ func (k *kind) remove(ctx context.Context, db *sql.DB, userID, id int64) error {
 	return nil
 }
 
-// insertLink links a book to a shelf or tag inside tx, anchoring the
-// library entry first. Linking twice changes nothing.
+// insertLink links a book to a shelf or tag inside tx. The caller has
+// already ensured the library entry. Linking twice changes nothing.
 func (s *Service) insertLink(ctx context.Context, tx *sql.Tx, k *kind, userID, id, bookID int64) error {
-	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
-		return err
-	}
 	args := []any{id, userID, bookID}
 	if k == shelfKind {
 		args = append(args, s.now().UTC())
@@ -303,6 +291,9 @@ func (s *Service) addLink(ctx context.Context, k *kind, userID, id, bookID int64
 		return err
 	} else if !ok {
 		return k.notFound
+	}
+	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
+		return err
 	}
 	if err := s.insertLink(ctx, tx, k, userID, id, bookID); err != nil {
 		return err

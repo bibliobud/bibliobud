@@ -91,7 +91,7 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	if err != nil {
 		return false, err
 	}
-	if err := applyPatch(ctx, tx, userID, bookID, in.Patch); err != nil {
+	if _, err := s.applyPatch(ctx, tx, userID, bookID, in.Patch); err != nil {
 		return false, err
 	}
 	for _, l := range []struct {

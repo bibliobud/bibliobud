@@ -109,59 +109,48 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 	if err != nil {
 		return Entry{}, false, err
 	}
-	if err := applyPatch(ctx, tx, userID, bookID, p); err != nil {
+	e, err := s.applyPatch(ctx, tx, userID, bookID, p)
+	if err != nil {
 		return Entry{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Entry{}, false, fmt.Errorf("library: commit update: %w", err)
 	}
-	e, err := s.entry(ctx, s.db, userID, bookID)
-	return e, created, err
+	return e, created, nil
 }
 
 // applyPatch writes the set fields of p, already validated, to an entry
-// that exists, inside tx.
-func applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int64, p Patch) error {
-	var sets []string
-	var args []any
-	set := func(col string, v any) {
-		args = append(args, v)
-		sets = append(sets, col+" = $"+strconv.Itoa(len(args)))
+// that exists, and returns the result. It reads the entry inside tx, which
+// holds the write lock, so another request can't change it in between.
+func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int64, p Patch) (Entry, error) {
+	e, err := s.entry(ctx, tx, userID, bookID)
+	if err != nil {
+		return Entry{}, err
 	}
 	if p.Status != nil {
-		var v any
-		if *p.Status != StatusNone {
-			v = string(*p.Status)
-		}
-		set("status", v)
+		e.Status = *p.Status
 	}
 	if p.Rating != nil {
-		var v any
-		if *p.Rating != 0 {
-			v = *p.Rating
-		}
-		set("rating", v)
+		e.Rating = *p.Rating
 	}
 	if p.StartedOn != nil {
-		set("started_on", nullDate(*p.StartedOn))
+		e.StartedOn = *p.StartedOn
 	}
 	if p.FinishedOn != nil {
-		set("finished_on", nullDate(*p.FinishedOn))
+		e.FinishedOn = *p.FinishedOn
 	}
 	if p.Notes != nil {
-		set("notes", *p.Notes)
+		e.Notes = *p.Notes
 	}
-	if len(sets) == 0 {
-		return nil
-	}
-	n := len(args)
-	args = append(args, userID, bookID)
+	// No status and no rating are stored as NULL.
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE user_books SET `+strings.Join(sets, ", ")+
-			` WHERE user_id = $`+strconv.Itoa(n+1)+` AND book_id = $`+strconv.Itoa(n+2), args...); err != nil {
-		return fmt.Errorf("library: update entry: %w", err)
+		`UPDATE user_books SET status = NULLIF($1, ''), rating = NULLIF($2, 0),
+		 started_on = $3, finished_on = $4, notes = $5
+		 WHERE user_id = $6 AND book_id = $7`,
+		e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, userID, bookID); err != nil {
+		return Entry{}, fmt.Errorf("library: update entry: %w", err)
 	}
-	return nil
+	return e, nil
 }
 
 // Get returns the user's entry for a book with its copies, shelves and
