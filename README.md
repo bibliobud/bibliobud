@@ -29,7 +29,7 @@ docker run -d --name bibliobud --restart unless-stopped \
   -p 8080:8080 -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest
 ```
 
-Open <http://localhost:8080> and sign up: the first account can always sign up, and later signups are closed unless you set `BIBLIOBUD_SIGNUP=open`. The database lives on the `bibliobud-data` volume. The [self-hosting guide](docs/self-hosting.md) covers [choosing a version](docs/self-hosting.md#choose-a-version), HTTPS, backups and [upgrades](docs/self-hosting.md#upgrades).
+Open <http://localhost:8080> and sign up: the first account can always sign up, and it owns the server. Later signups are closed, but the owner can [add users](docs/self-hosting.md#users). The database lives on the `bibliobud-data` volume. The [self-hosting guide](docs/self-hosting.md) covers [choosing a version](docs/self-hosting.md#choose-a-version), HTTPS, backups and [upgrades](docs/self-hosting.md#upgrades).
 
 ### From source
 

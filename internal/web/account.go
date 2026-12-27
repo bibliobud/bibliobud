@@ -67,6 +67,18 @@ func (s *Web) requireUser(next http.Handler) http.Handler {
 	})
 }
 
+// requireOwner answers 403 unless the signed-in user is the server's
+// owner. It goes inside requireUser.
+func (s *Web) requireOwner(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := auth.UserFrom(r.Context()); !u.IsOwner {
+			s.renderError(w, r, http.StatusForbidden, "Only this server's owner can open this page.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // formPage returns the page whose form posts to path. It goes by the path
 // alone rather than the Referer header: after a form was rejected, the
 // browser's address is the posted path, which has no page to go back to.

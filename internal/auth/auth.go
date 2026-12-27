@@ -94,9 +94,13 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 
 // User is an account. Email is "" when the user has none.
 type User struct {
-	ID        int64
-	Username  string
-	Email     string
+	ID       int64
+	Username string
+	Email    string
+	// IsOwner marks the server's one owner, who may do things ordinary
+	// users can't, such as adding users. It is read from the database on
+	// every request, so it is never out of date in a session.
+	IsOwner   bool
 	CreatedAt time.Time
 }
 
@@ -113,6 +117,7 @@ var (
 type ValidationError struct {
 	Field   string // "username", "email", "password", "current_password" or "new_password"
 	Message string
+	Taken   bool // the value is valid, but another account has it
 }
 
 func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }

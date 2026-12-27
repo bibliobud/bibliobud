@@ -153,10 +153,130 @@ func TestSignupValues(t *testing.T) {
 	for _, tt := range bad {
 		_, err := s.Signup(t.Context(), tt.username, tt.email, tt.password)
 		wantField(t, err, tt.field)
+		_, err = s.CreateUser(t.Context(), tt.username, tt.email, tt.password)
+		wantField(t, err, tt.field)
 	}
 	// Exactly 72 bytes and 8 multi-byte characters are fine.
 	mustSignupPW(t, s, "seventytwo", strings.Repeat("x", 72))
 	mustSignupPW(t, s, "umlauts", "äöüäöüäö")
+}
+
+// ownerNames returns the usernames of every owner in the database.
+func ownerNames(t *testing.T, s *Service) []string {
+	t.Helper()
+	rows, err := s.db.QueryContext(t.Context(), `SELECT username FROM users WHERE is_owner`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func TestOwnerIsFirstAccount(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	if u := mustSignup(t, s, "first", ""); !u.IsOwner {
+		t.Error("the first account is not the owner")
+	}
+	if u := mustSignup(t, s, "second", ""); u.IsOwner {
+		t.Error("the second account is an owner")
+	}
+	u, err := s.CreateUser(t.Context(), "third", "", pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.IsOwner {
+		t.Error("a user the owner added is an owner")
+	}
+	if got := ownerNames(t, s); len(got) != 1 || got[0] != "first" {
+		t.Errorf("owners = %v, want [first]", got)
+	}
+	// Login reads the flag back from the database.
+	for name, want := range map[string]bool{"first": true, "second": false, "third": false} {
+		if u, err := s.Login(t.Context(), name, pw, ""); err != nil || u.IsOwner != want {
+			t.Errorf("Login(%s): IsOwner = %v, %v; want %v", name, u.IsOwner, err, want)
+		}
+	}
+}
+
+// TestConcurrentFirstSignupsOneOwner checks that several first signups at
+// once give one owner, even with signups open, when all of them succeed.
+func TestConcurrentFirstSignupsOneOwner(t *testing.T) {
+	for _, mode := range []string{SignupOpen, SignupClosed} {
+		t.Run(mode, func(t *testing.T) {
+			s := newService(t, dbtest.Open(t), mode)
+			var wg sync.WaitGroup
+			for i := range 8 {
+				wg.Go(func() {
+					_, err := s.Signup(context.Background(), "racer"+string(rune('a'+i)), "", pw)
+					if err != nil && !errors.Is(err, ErrSignupClosed) {
+						t.Errorf("unexpected error: %v", err)
+					}
+				})
+			}
+			wg.Wait()
+			if got := ownerNames(t, s); len(got) != 1 {
+				t.Fatalf("owners = %v, want exactly one", got)
+			}
+		})
+	}
+}
+
+// TestOwnerMoves checks that moving the role in the database (see
+// "Users" in docs/self-hosting.md) applies to sessions already open.
+func TestOwnerMoves(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	ada, bob := mustSignup(t, s, "ada", ""), mustSignup(t, s, "bob", "")
+	adas, _, _ := s.CreateSession(t.Context(), ada.ID)
+	bobs, _, _ := s.CreateSession(t.Context(), bob.ID)
+	if _, err := s.db.ExecContext(t.Context(), `
+UPDATE users SET is_owner = FALSE;
+UPDATE users SET is_owner = TRUE WHERE username = 'bob'`); err != nil {
+		t.Fatal(err)
+	}
+	if u, ok, _ := do(s, bearer(adas)); !ok || u.IsOwner {
+		t.Errorf("ada's session: ok=%v, IsOwner=%v; want signed in, not owner", ok, u.IsOwner)
+	}
+	if u, ok, _ := do(s, bearer(bobs)); !ok || !u.IsOwner {
+		t.Errorf("bob's session: ok=%v, IsOwner=%v; want signed in as owner", ok, u.IsOwner)
+	}
+}
+
+func TestCreateUser(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupClosed)
+	mustSignup(t, s, "ada", "ada@example.com")
+	u, err := s.CreateUser(t.Context(), " bob ", " bob@example.com ", pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Username != "bob" || u.Email != "bob@example.com" {
+		t.Errorf("user = %+v, want trimmed values", u)
+	}
+	for _, tt := range []struct{ username, email, field string }{
+		{"ADA", "", "username"},
+		{"carol", "Ada@Example.com", "email"},
+	} {
+		_, err := s.CreateUser(t.Context(), tt.username, tt.email, pw)
+		wantField(t, err, tt.field)
+		var verr *ValidationError
+		if errors.As(err, &verr) && !verr.Taken {
+			t.Errorf("%s %s: Taken is false", tt.username, tt.email)
+		}
+	}
+	// Adding users doesn't open signups.
+	if _, err := s.Signup(t.Context(), "dave", "", pw); !errors.Is(err, ErrSignupClosed) {
+		t.Errorf("signup err = %v, want ErrSignupClosed", err)
+	}
 }
 
 func mustSignupPW(t *testing.T, s *Service, username, password string) {

@@ -73,9 +73,10 @@ func TestExpiredFormReturnsToItsPage(t *testing.T) {
 		"/tags":                        "/tags",
 		"/settings/password":           "/settings",
 		"/import/{source}":             "/import",
+		"/users":                       "/users",
 	}
 	for _, rt := range e.web.routes() {
-		if rt.method != http.MethodPost || rt.access != signedIn {
+		if rt.method != http.MethodPost || rt.access != signedIn && rt.access != ownerOnly {
 			continue
 		}
 		rec := post(t, e.mux, fill.Replace(rt.path), nil, nil)

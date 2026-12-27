@@ -155,6 +155,18 @@ func (a *API) requireUser(next http.Handler) http.Handler {
 	})
 }
 
+// requireOwner answers 403 owner_only unless the signed-in user is the
+// server's owner. Register puts requireUser in front of it.
+func (a *API) requireOwner(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := auth.UserFrom(r.Context()); !u.IsOwner {
+			a.writeError(w, http.StatusForbidden, "owner_only", "only this server's owner can do this")
+			return
+		}
+		next(w, r)
+	}
+}
+
 // DenyCrossOrigin answers a request rejected by http.CrossOriginProtection.
 // Install it with CrossOriginProtection.SetDenyHandler for API paths.
 func (a *API) DenyCrossOrigin(w http.ResponseWriter, r *http.Request) {

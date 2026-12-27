@@ -7,6 +7,7 @@ the internet only to look books up on Open Library.
 - [Docker](#docker)
 - [Docker Compose](#docker-compose)
 - [HTTPS](#https): reverse proxy or built-in TLS
+- [Users](#users)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 - [Settings](#settings)
@@ -21,8 +22,8 @@ docker run -d --name bibliobud --restart unless-stopped \
 ```
 
 Open <http://localhost:8080> and sign up: the first account can always
-sign up. After that, signups are closed unless you set
-`BIBLIOBUD_SIGNUP=open`.
+sign up, and it owns the server. After that, signups are closed, and the
+owner [adds users](#users).
 
 The image:
 - is a static Go binary on `gcr.io/distroless/static` (no shell), with
@@ -233,6 +234,43 @@ docker run -d --name bibliobud --restart unless-stopped \
 User 65532 must be able to read the key. A renewed certificate takes
 effect on restart. There is no HTTP-to-HTTPS redirect and no automatic
 certificate (ACME) support; for those, use Caddy.
+
+## Users
+
+The first account to sign up is the server's **owner**. Only the owner can
+add users: open **Settings**, then **add a user**. You choose the new user's
+first password and pass it on yourself, because BiblioBud doesn't send email.
+Ask them to change it in Settings.
+
+To let anyone who can reach the server sign up, set `BIBLIOBUD_SIGNUP=open`.
+
+If you upgraded from v0.2.0 or older, the oldest account became the owner.
+Settings shows **add a user** only to the owner.
+
+### Change the owner
+
+You need this when the wrong account is the owner, or when the owner's
+password is lost. BiblioBud can't reset a password: in that case, first start
+the server with `BIBLIOBUD_SIGNUP=open`, sign up a new account, and close
+signups again. The old account keeps its library, but nobody can log in to it.
+
+There is one owner at a time. With the server stopped and
+[backed up](#backups), change it in the database file with the `sqlite3`
+command, here to the user `ada`:
+
+```sh
+sqlite3 /srv/bibliobud/bibliobud.db "
+  BEGIN;
+  UPDATE users SET is_owner = FALSE;
+  UPDATE users SET is_owner = TRUE WHERE username = 'ada';
+  COMMIT;
+  SELECT username FROM users WHERE is_owner;"
+```
+
+It prints the new owner's name. If it prints nothing, no user has that exact
+name: run it again with the right one. The file is on your bind mount, or in
+the volume's directory (see [The database file](#the-database-file)). Run the
+command as root there, then start the server.
 
 ## Backups
 

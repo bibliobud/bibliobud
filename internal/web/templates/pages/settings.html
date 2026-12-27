@@ -19,6 +19,11 @@
     <div><button type="submit">Change password</button></div>
   </form>
 
+  {{if .User.IsOwner}}
+  <h2>Users</h2>
+  <p>You own this server, so you can <a href="/users">add a user</a>.</p>
+  {{end}}
+
   <h2>Your data</h2>
   <ul class="data-links">
     <li><a href="/import">Import</a> a library export from Goodreads or Hardcover.</li>
