@@ -42,7 +42,7 @@ func TestPreviewsAreTrue(t *testing.T) {
 		u, _ := authtest.Login(t, db)
 		users = append(users, u.ID)
 	}
-	splits, boths := 0, 0
+	splits, boths, unequal := 0, 0, 0
 	for range 25 {
 		a, b := insertBook(t, db, "A"), insertBook(t, db, "B")
 		a2 := addEdition(t, db, a, "A2")
@@ -66,8 +66,23 @@ func TestPreviewsAreTrue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for _, c := range []struct {
+			book int64
+			have int
+		}{{a, j.HaveFrom}, {b, j.HaveInto}} {
+			var n int
+			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM user_books WHERE work_id = (SELECT work_id FROM books WHERE id = $1)`, c.book).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != c.have {
+				t.Errorf("join: %d people have book %d, the preview says %d", n, c.book, c.have)
+			}
+		}
+		if j.HaveFrom != j.HaveInto {
+			unequal++
+		}
 		before := countEntries(t, db)
-		if err := s.JoinWorks(ctx, a, b, ids(j.From, j.Into)); err != nil {
+		if err := s.JoinWorks(ctx, a, b, &JoinShown{Editions: ids(j.From, j.Into), Both: j.Both}); err != nil {
 			t.Fatal(err)
 		}
 		if got := before - countEntries(t, db); got != j.Both {
@@ -90,8 +105,8 @@ func TestPreviewsAreTrue(t *testing.T) {
 		}
 		splits, boths = splits+p.Split, boths+j.Both
 	}
-	if splits == 0 || boths == 0 {
-		t.Errorf("nothing tested: %d splits, %d joined entries", splits, boths)
+	if splits == 0 || boths == 0 || unequal == 0 {
+		t.Errorf("nothing tested: %d splits, %d joined entries, %d joins with unequal numbers", splits, boths, unequal)
 	}
 }
 
@@ -104,15 +119,15 @@ func TestEditionsChanged(t *testing.T) {
 	shown := []int64{b, a} // the order doesn't matter
 	late := addEdition(t, db, b, "B2")
 	for _, bad := range [][]int64{shown, {}, {a}, {a, b, late, late}} {
-		if err := s.JoinWorks(ctx, a, b, bad); !errors.Is(err, ErrEditionsChanged) {
+		if err := s.JoinWorks(ctx, a, b, &JoinShown{Editions: bad}); !errors.Is(err, ErrChanged) {
 			t.Errorf("JoinWorks with %v: %v", bad, err)
 		}
-		if err := s.SeparateEdition(ctx, b, bad); !errors.Is(err, ErrEditionsChanged) {
+		if err := s.SeparateEdition(ctx, b, bad); !errors.Is(err, ErrChanged) {
 			t.Errorf("SeparateEdition with %v: %v", bad, err)
 		}
 	}
 	for range 2 {
-		if err := s.JoinWorks(ctx, a, b, []int64{a, b, late}); err != nil {
+		if err := s.JoinWorks(ctx, a, b, &JoinShown{Editions: []int64{a, b, late}}); err != nil {
 			t.Errorf("JoinWorks: %v", err)
 		}
 	}
@@ -136,7 +151,29 @@ func TestEditionsChanged(t *testing.T) {
 	}
 }
 
-// Joining every pair that is listed leaves none.
+// A join is refused if more people have both books than the owner was shown,
+// and goes ahead if fewer do.
+func TestJoinShownBoth(t *testing.T) {
+	s, db, _ := newRegroupService(t)
+	ctx := t.Context()
+	a, b := insertBook(t, db, "A"), insertBook(t, db, "B")
+	u, _ := authtest.Login(t, db)
+	mustAdd(t, s, u.ID, a)
+	shown := &JoinShown{Editions: []int64{a, b}} // nobody has both
+	mustAdd(t, s, u.ID, b)
+	if err := s.JoinWorks(ctx, a, b, shown); !errors.Is(err, ErrChanged) {
+		t.Errorf("JoinWorks: %v, want ErrChanged", err)
+	}
+	if n := countEntries(t, db); n != 2 {
+		t.Errorf("%d entries after a refused join, want 2", n)
+	}
+	shown.Both = 2
+	if err := s.JoinWorks(ctx, a, b, shown); err != nil {
+		t.Errorf("JoinWorks when fewer people have both: %v", err)
+	}
+}
+
+// Every pair is listed, and joining them all leaves none.
 func TestDuplicates(t *testing.T) {
 	s, db, _ := newRegroupService(t)
 	emma := insertBook(t, db, "Emma")
@@ -160,7 +197,7 @@ func TestDuplicates(t *testing.T) {
 		return out
 	}
 	got := list()
-	if want := [][2]int64{{emma2, emma}, {emma3, emma}, {pierre, stone}}; !slices.Equal(got, want) {
+	if want := [][2]int64{{emma2, emma}, {emma3, emma}, {emma3, emma2}, {pierre, stone}}; !slices.Equal(got, want) {
 		t.Fatalf("Duplicates = %v, want %v", got, want)
 	}
 	for _, p := range got {
@@ -170,5 +207,33 @@ func TestDuplicates(t *testing.T) {
 	}
 	if got := list(); got != nil {
 		t.Errorf("after joining: %v", got)
+	}
+}
+
+// A book without an author looks like those of several authors. Each pair is
+// listed, because only the owner can tell which one is real.
+func TestDuplicatesWithoutAuthor(t *testing.T) {
+	s, db, _ := newRegroupService(t)
+	poems := func(authors string) int64 {
+		t.Helper()
+		id := insertBook(t, db, "Poems")
+		if _, err := db.ExecContext(t.Context(), `UPDATE books SET authors = $1 WHERE id = $2`, authors, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	keats, yeats := poems(`["John Keats"]`), poems(`["W. B. Yeats"]`)
+	unknown, unknown2 := poems(`[]`), poems(`[]`)
+	ds, err := s.Duplicates(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]int64
+	for _, d := range ds {
+		got = append(got, [2]int64{d.Book.ID, d.Other.ID})
+	}
+	want := [][2]int64{{unknown, keats}, {unknown, yeats}, {unknown2, keats}, {unknown2, yeats}, {unknown2, unknown}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Duplicates = %v, want %v", got, want)
 	}
 }

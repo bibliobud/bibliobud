@@ -10,13 +10,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
-const changedMessage = "Nothing was changed: the editions are not the ones this page showed before. Check them, then try again."
+const changedMessage = "Nothing was changed, because the editions or the people who have them are not the same as this page showed before. Check them, then try again."
 
 type joinData struct {
 	library.JoinPreview
@@ -79,9 +80,13 @@ func (s *Web) joinBooks(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	err := s.lib.JoinWorks(r.Context(), id, sameAs, shownEditions(r))
+	both, err := strconv.Atoi(r.PostForm.Get("both"))
+	if err != nil {
+		both = -1 // refused, like a form without the editions
+	}
+	err = s.lib.JoinWorks(r.Context(), id, sameAs, &library.JoinShown{Editions: shownEditions(r), Both: both})
 	switch {
-	case errors.Is(err, library.ErrEditionsChanged):
+	case errors.Is(err, library.ErrChanged):
 		s.showJoinPage(w, r, id, r.PostForm, http.StatusConflict, changedMessage)
 	case err != nil:
 		s.libraryErr(w, r, err)
@@ -133,7 +138,7 @@ func (s *Web) separateEdition(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.lib.SeparateEdition(r.Context(), id, shownEditions(r))
 	switch {
-	case errors.Is(err, library.ErrEditionsChanged):
+	case errors.Is(err, library.ErrChanged):
 		s.showSeparatePage(w, r, id, http.StatusConflict, changedMessage)
 	case err != nil:
 		s.libraryErr(w, r, err)

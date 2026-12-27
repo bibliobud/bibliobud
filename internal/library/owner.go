@@ -5,6 +5,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -15,15 +16,20 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 )
 
-// ErrEditionsChanged means that a work's editions are no longer the ones
-// the owner was shown.
-var ErrEditionsChanged = errors.New("the editions have changed")
+// ErrChanged means that a change would no longer do what the owner was shown.
+var ErrChanged = errors.New("the books have changed since they were shown")
 
 // JoinPreview is what joining two works means, for the owner to confirm.
 // The numbers are of people, the owner included.
 type JoinPreview struct {
 	From, Into               books.Work
 	HaveFrom, HaveInto, Both int
+}
+
+// JoinShown is what the owner was shown before joining two works.
+type JoinShown struct {
+	Editions []int64 // every edition of both works
+	Both     int     // how many people have both
 }
 
 // PreviewJoin tells what JoinWorks(bookID, into) would do. If the books are
@@ -39,16 +45,28 @@ func (s *Service) PreviewJoin(ctx context.Context, bookID, into int64) (JoinPrev
 		if p.Into, err = workWithEditions(ctx, tx, into); err != nil {
 			return err
 		}
-		const having = `SELECT count(*) FROM user_books WHERE work_id = $1`
 		if err := tx.QueryRowContext(ctx,
-			`SELECT (`+having+`), (SELECT count(*) FROM user_books WHERE work_id = $2),
-			        (`+having+` AND user_id IN (SELECT user_id FROM user_books WHERE work_id = $2))`,
-			p.From.ID, p.Into.ID).Scan(&p.HaveFrom, &p.HaveInto, &p.Both); err != nil {
+			`SELECT (SELECT count(*) FROM user_books WHERE work_id = $1),
+			        (SELECT count(*) FROM user_books WHERE work_id = $2)`,
+			p.From.ID, p.Into.ID).Scan(&p.HaveFrom, &p.HaveInto); err != nil {
 			return fmt.Errorf("library: count readers: %w", err)
 		}
-		return nil
+		p.Both, err = haveBoth(ctx, tx, p.From.ID, p.Into.ID)
+		return err
 	})
 	return p, err
+}
+
+// haveBoth counts the people with an entry on both works. A join makes
+// their two entries one.
+func haveBoth(ctx context.Context, tx *sql.Tx, a, b int64) (n int, err error) {
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM user_books
+		 WHERE work_id = $1 AND user_id IN (SELECT user_id FROM user_books WHERE work_id = $2)`,
+		a, b).Scan(&n); err != nil {
+		return 0, fmt.Errorf("library: count people with both: %w", err)
+	}
+	return n, nil
 }
 
 // SeparatePreview is what giving an edition a work of its own means, for
@@ -89,7 +107,7 @@ func (s *Service) PreviewSeparate(ctx context.Context, bookID int64) (SeparatePr
 // SeparateEdition gives an edition a work of its own. If it is alone in its
 // work already, it changes nothing. What happens to people's libraries is
 // described at regroup. shown is every edition of its work that the owner
-// was shown; if that has changed, it returns ErrEditionsChanged. It returns
+// was shown; if that has changed, it returns ErrChanged. It returns
 // ErrBookNotFound if the book doesn't exist. Only the server's owner may do
 // this; the caller checks that.
 func (s *Service) SeparateEdition(ctx context.Context, bookID int64, shown []int64) error {
@@ -106,7 +124,7 @@ func (s *Service) SeparateEdition(ctx context.Context, bookID int64, shown []int
 		return nil
 	}
 	if !sameEditions(from.Editions, shown) {
-		return ErrEditionsChanged
+		return ErrChanged
 	}
 	to, err := books.NewWork(ctx, tx, s.now())
 	if err != nil {
@@ -121,16 +139,18 @@ func (s *Service) SeparateEdition(ctx context.Context, bookID int64, shown []int
 	return nil
 }
 
-// Duplicate is a work that looks like the same book as an older one. Book
-// and Other are the editions that look alike.
+// Duplicate is two works that look like the same book. Book and Other are
+// the editions that look alike.
 type Duplicate struct {
 	Book  books.Book // of the newer work
 	Other books.Book // of the older work
 }
 
-// Duplicates lists the works on this server that look like the same book as
-// an older one (see books.LooksLike), by title. Each is listed once, with
-// the oldest work it looks like, so joining every pair joins them all.
+// Duplicates lists every two works on this server that look like the same
+// book (see books.LooksLike), by title. Three copies of one book give three
+// pairs, and joining one pair leaves one. Leaving a pair out because its
+// works both look like a third could hide a real duplicate: "Poems" without
+// an author looks like the "Poems" of every author.
 func (s *Service) Duplicates(ctx context.Context) ([]Duplicate, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+books.Columns("")+` FROM books ORDER BY id`)
 	all, err := scanBooks(rows, err)
@@ -144,26 +164,24 @@ func (s *Service) Duplicates(ctx context.Context) ([]Duplicate, error) {
 		}
 	}
 	index := newTwinIndex(all)
-	oldest := map[int64]Duplicate{} // by the newer work
+	type pair struct{ newer, older int64 }
+	seen := map[pair]bool{}
+	out := []Duplicate{}
 	for _, b := range all {
 		for _, other := range index.twins(b) {
-			if age[other.WorkID] > age[b.WorkID] {
-				continue // found from the other side
+			p := pair{b.WorkID, other.WorkID}
+			if age[p.older] > age[p.newer] || seen[p] {
+				continue // the first is found from the other side
 			}
-			if d, ok := oldest[b.WorkID]; !ok || age[other.WorkID] < age[d.Other.WorkID] {
-				oldest[b.WorkID] = Duplicate{Book: b, Other: other}
-			}
+			seen[p] = true
+			out = append(out, Duplicate{Book: b, Other: other})
 		}
 	}
-	out := []Duplicate{}
-	for _, d := range oldest {
-		out = append(out, d)
-	}
-	slices.SortFunc(out, func(a, b Duplicate) int {
-		if c := strings.Compare(books.TitleKey(a.Book.Title), books.TitleKey(b.Book.Title)); c != 0 {
-			return c
-		}
-		return int(a.Book.ID - b.Book.ID)
+	slices.SortStableFunc(out, func(a, b Duplicate) int {
+		return cmp.Or(
+			strings.Compare(books.TitleKey(a.Book.Title), books.TitleKey(b.Book.Title)),
+			cmp.Compare(a.Book.ID, b.Book.ID),
+			cmp.Compare(a.Other.ID, b.Other.ID))
 	})
 	return out, nil
 }

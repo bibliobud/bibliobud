@@ -312,7 +312,11 @@ func (s *Web) linkBook(w http.ResponseWriter, r *http.Request) {
 	err := s.lib.MoveEdition(r.Context(), u.ID, false, id, sameAs)
 	switch {
 	case errors.Is(err, library.ErrOwnerOnly) && u.IsOwner: // someone else just added the book
-		http.Redirect(w, r, fmt.Sprintf("/books/%d/join?same_as=%d", id, sameAs), http.StatusSeeOther)
+		to := fmt.Sprintf("/books/%d/join?same_as=%d", id, sameAs)
+		if fromScan(r) {
+			to += "&from=scan"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.Is(err, library.ErrOwnerOnly):
 		s.showMatchPage(w, r, id, "", http.StatusConflict, "Not linked: this edition can't be linked now.")
 	case err != nil:

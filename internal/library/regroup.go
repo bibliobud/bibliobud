@@ -76,9 +76,10 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 // either book doesn't exist. Only the server's owner may do this; the
 // caller checks that.
 //
-// shown is every edition of both works that the owner was shown. If that
-// has changed, it returns ErrEditionsChanged. nil skips this check.
-func (s *Service) JoinWorks(ctx context.Context, bookID, into int64, shown []int64) error {
+// It returns ErrChanged if the works have other editions than shown says, or
+// if more people have both: their entries become one, which can't be undone.
+// A nil shown skips this check.
+func (s *Service) JoinWorks(ctx context.Context, bookID, into int64, shown *JoinShown) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: begin join: %w", err)
@@ -95,8 +96,14 @@ func (s *Service) JoinWorks(ctx context.Context, bookID, into int64, shown []int
 	if from.ID == to.ID {
 		return nil
 	}
-	if shown != nil && !sameEditions(slices.Concat(from.Editions, to.Editions), shown) {
-		return ErrEditionsChanged
+	if shown != nil {
+		both, err := haveBoth(ctx, tx, from.ID, to.ID)
+		if err != nil {
+			return err
+		}
+		if both > shown.Both || !sameEditions(slices.Concat(from.Editions, to.Editions), shown.Editions) {
+			return ErrChanged
+		}
 	}
 	var bookIDs []int64
 	for _, b := range from.Editions {

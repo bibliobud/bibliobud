@@ -405,12 +405,15 @@ The code is `internal/library`. It owns `user_books`, `copies`,
 - **The owner confirms first.** `PreviewJoin` and `PreviewSeparate` count the
   people a change affects, for a page that says so. That page's form sends back
   every edition it showed, and `JoinWorks` and `SeparateEdition` refuse with
-  `ErrEditionsChanged` if there are others by then. The API doesn't ask for the
-  list.
-- **Possible duplicates.** `Duplicates` lists each work that looks like an
-  older one, by the rule under "Matches". It reads every book once and compares
-  only those with the same title or Open Library work. Pairs that are different
-  books stay on the list: there is no "ignore" yet.
+  `ErrChanged` if there are others by then. A join is also refused if more
+  people have both books than the page said, because their entries would become
+  one, which can't be undone. The API doesn't ask for any of this.
+- **Possible duplicates.** `Duplicates` lists every two works that look alike, by
+  the rule under "Matches". It leaves none out, because a book without an author
+  can look like several different ones and only the owner can tell which is
+  real. It reads every book once and compares only those with the same title or
+  Open Library work. Pairs that are different books stay on the list: there is
+  no "ignore" yet.
 - **Works are named by an edition.** `MoveEdition` and `JoinWorks` take book
   ids and find the works inside their transaction. A work id from outside
   could be out of date and belong to another book by now (see "Editions and
@@ -658,7 +661,7 @@ POST /books/{id}/edition                      show this edition in the library
 GET  /books/{id}/match?q=                     look for a book that this is another edition of
 POST /books/{id}/work                         "Same book": link to the work of the book `same_as`
 GET  /books/{id}/join?same_as=                owner: who joining the two books affects
-POST /books/{id}/join                         owner: join them (`edition`: each edition shown)
+POST /books/{id}/join                         owner: join them (`edition`: each edition shown, `both`: people with both)
 GET  /books/{id}/separate                     owner: who separating this edition affects
 POST /books/{id}/separate                     owner: give it a work of its own (`edition` as above)
 POST /books/{id}/entry                        set the posted fields of status, rating,

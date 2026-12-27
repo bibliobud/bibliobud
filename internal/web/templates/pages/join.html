@@ -28,6 +28,7 @@
   </ul>
   <form method="post" action="/books/{{$d.Book.ID}}/join" class="form-actions">
     <input type="hidden" name="same_as" value="{{$d.SameAs.ID}}">
+    <input type="hidden" name="both" value="{{$d.Both}}">
     <input type="hidden" name="from" value="{{$d.Origin}}">
     {{- range $d.From.Editions}}<input type="hidden" name="edition" value="{{.ID}}">{{end}}
     {{- range $d.Into.Editions}}<input type="hidden" name="edition" value="{{.ID}}">{{end}}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -22,6 +23,10 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	third, _ := authtest.Login(t, e.db)
+	if _, _, err := lib.Add(t.Context(), third.ID, hard); err != nil {
+		t.Fatal(err)
+	}
 	path := fmt.Sprintf("/books/%d", paper)
 	page := func(p string) string {
 		t.Helper()
@@ -37,15 +42,27 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 	wantContains(t, body, "1 person has this in their library", "1 person has both, so their two entries become one",
 		"back up the database first", `href="`+path+`?from=scan">Go back`, fmt.Sprintf(`name="edition" value="%d"`, hard), fmt.Sprintf(`name="edition" value="%d"`, paper))
 
+	// Each number of people is under its own book, the one being joined first.
+	if one, two := strings.Index(body, "1 person has this in"), strings.Index(body, "2 people have this in"); one < 0 || two < one {
+		t.Errorf("1 person at %d, 2 people at %d", one, two)
+	}
+
 	// So does a page from before the other person had the book.
 	wantRedirect(t, post(t, e.mux, path+"/work", url.Values{"same_as": {fmt.Sprint(hard)}}, e.cookie()), joinURL)
+	wantRedirect(t, post(t, e.mux, path+"/work?from=scan", url.Values{"same_as": {fmt.Sprint(hard)}}, e.cookie()), joinURL+"&from=scan")
 
 	// An out-of-date form is shown again.
-	form := url.Values{"same_as": {fmt.Sprint(hard)}, "from": {"scan"}, "edition": {fmt.Sprint(paper)}}
+	form := url.Values{"same_as": {fmt.Sprint(hard)}, "from": {"scan"}, "both": {"1"}, "edition": {fmt.Sprint(paper)}}
 	body = wantHTML(t, post(t, e.mux, path+"/join", form, e.cookie()), http.StatusConflict)
 	wantContains(t, body, "Nothing was changed", "Join books", `name="from" value="scan"`)
 
 	form.Add("edition", fmt.Sprint(hard))
+	for _, both := range []string{"0", ""} { // somebody has added the second book since
+		form.Set("both", both)
+		body = wantHTML(t, post(t, e.mux, path+"/join", form, e.cookie()), http.StatusConflict)
+		wantContains(t, body, "Nothing was changed", `name="both" value="1"`)
+	}
+	form.Set("both", "1")
 	for range 2 {
 		wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), path+"?notice=joined&from=scan")
 	}
