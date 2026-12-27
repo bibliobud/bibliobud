@@ -40,11 +40,16 @@ decisions, order and the reasons.
   shelves and tags".
 - **Body:** scope, dependencies ("Waits for #42"), trade-offs, and **Done
   when**. State the severity of a bug or risk: high, medium or low.
-- **Milestone:** a new issue goes in the planned phase whose goal it fits, or in
-  *Later* if none does. It never goes in the active milestone, however severe, so
-  that one doesn't keep growing. Only the maintainer moves an issue into the active
-  milestone, or says to. Whoever finds something urgent (data loss, security, a
-  release blocker) tells them right away (maintainer, 2026-12-26 and 2026-12-27).
+- **Milestone:** whoever finds a problem or has an idea, a reviewer, another
+  session or the maintainer, files it in the planned phase whose goal it fits. If
+  no phase fits, it goes in *Later*, the milestone for triage: a planning session
+  sorts it (maintainer, 2026-12-27).
+  - **Never in the active milestone,** however severe, so that it doesn't keep
+    growing. Only the maintainer moves an issue there, or says to.
+  - **Urgent** (data loss, security, a release blocker): also tell the maintainer
+    right away.
+
+  Keep this table current when phases are planned, start or close:
 
   | Milestone | New issues about |
   |---|---|
@@ -67,7 +72,7 @@ N, H and C for review findings). They are history; don't add more.
    table above gives: review findings, deferred items, ideas, maintainer
    requests. Don't leave it in session notes.
 2. **Review.** When a phase closes, the maintainer and agents review the open
-   issues: close, order and move them between milestones, and answer the open
+   issues, *Later* above all: close, order and move them between milestones, and answer the open
    questions in `next.md`.
 3. **Promote.** Move the next phase from `next.md` to its own
    `phase-N-<name>.md` (e.g. `phase-2-hardening.md`) and set its status to

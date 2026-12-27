@@ -1,4 +1,4 @@
-# Next phase (phase 3)
+# Next phases (3 and 4)
 
 Status: **Living.** Goals, order and open questions for the phases after
 [phase 2](phase-2-hardening.md). The tasks are the
@@ -28,8 +28,9 @@ Trying the navigation on a real phone [#113](https://github.com/bibliobud/biblio
 Goal (maintainer, 2026-12-27): the maintainer and their family use BiblioBud on their
 phones, away from home, with their real books in it.
 
-- **Host it** [#120](https://github.com/bibliobud/bibliobud/issues/120): at home on a Raspberry Pi 4 from the published image, behind an
-  outbound tunnel, with no open router ports. A cheap rented server is the fallback.
+- **Host it** [#120](https://github.com/bibliobud/bibliobud/issues/120): from the published image. Suggested, not decided: a Raspberry Pi at home,
+  behind an outbound tunnel, with no open router ports. A cheap rented server is the
+  fallback.
 - **Before relying on it:** nightly backups outside the home [#121](https://github.com/bibliobud/bibliobud/issues/121), the backup steps
   for Compose [#95](https://github.com/bibliobud/bibliobud/issues/95), and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64).
 - **Before anyone else joins:** the security check [#122](https://github.com/bibliobud/bibliobud/issues/122), resetting a lost password
