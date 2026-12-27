@@ -3,8 +3,9 @@
 Status: **Active.** This is the plan of record for current work.
 
 Goal: make the code easy to come back to, close the known gaps, and make
-BiblioBud easy to run, back up and upgrade. Shared works joined the phase later
-(maintainer, 2026-12-26). The tasks and their status are the
+BiblioBud easy to run, back up and upgrade. Shared works (one library
+entry for all editions of a book) and picking an edition in search joined the
+phase later (maintainer, 2026-12-26). The tasks and their status are the
 [Phase 2 milestone](https://github.com/bibliobud/bibliobud/milestone/2); see
 [README › Tasks are GitHub issues](README.md#tasks-are-github-issues).
 
@@ -19,9 +20,11 @@ largest change in the phase.
    need. Not alongside [#43](https://github.com/bibliobud/bibliobud/issues/43): both edit the routes in `web.go`.
 3. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
    editions.
-4. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because they change the export
+4. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
+   a book already in the library.
+5. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
    format.
-5. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+6. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
 
 In between, in any order: the small fixes [#45](https://github.com/bibliobud/bibliobud/issues/45), [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
 [#50](https://github.com/bibliobud/bibliobud/issues/50); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
