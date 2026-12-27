@@ -254,9 +254,26 @@ password is lost. BiblioBud can't reset a password: in that case, first start
 the server with `BIBLIOBUD_SIGNUP=open`, sign up a new account, and close
 signups again. The old account keeps its library, but nobody can log in to it.
 
-There is one owner at a time. With the server stopped and
-[backed up](#backups), change it in the database file with the `sqlite3`
-command, here to the user `ada`:
+There is one owner at a time. Changing it means editing the database, here to
+make the user `ada` the owner. First [back up](#backups) and stop the server.
+
+With a **named volume**, as in [Docker](#docker) above, run this. It opens the
+database from a temporary container. It needs a Unix-style shell, such as the
+ones on Linux and macOS, or WSL on Windows: PowerShell doesn't have `<<'SQL'`.
+
+```sh
+docker run --rm -i -v bibliobud-data:/data alpine:3 \
+  sh -c 'apk add -q sqlite && sqlite3 /data/bibliobud.db' <<'SQL'
+BEGIN;
+UPDATE users SET is_owner = FALSE;
+UPDATE users SET is_owner = TRUE WHERE username = 'ada';
+COMMIT;
+SELECT username FROM users WHERE is_owner;
+SQL
+```
+
+With a **bind mount**, or without Docker, use the `sqlite3` command on the
+file itself (as root for a bind mount):
 
 ```sh
 sqlite3 /srv/bibliobud/bibliobud.db "
@@ -267,10 +284,9 @@ sqlite3 /srv/bibliobud/bibliobud.db "
   SELECT username FROM users WHERE is_owner;"
 ```
 
-It prints the new owner's name. If it prints nothing, no user has that exact
-name: run it again with the right one. The file is on your bind mount, or in
-the volume's directory (see [The database file](#the-database-file)). Run the
-command as root there, then start the server.
+Both print the new owner's name. **If nothing is printed, the server now has no
+owner:** no user has exactly that name, including upper and lower case. Run it
+again with the right name. Then start the server.
 
 ## Backups
 
