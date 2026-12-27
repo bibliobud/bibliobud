@@ -19,8 +19,8 @@ func sampleLibrary() libraryData {
 			Status: library.StatusRead, Rating: 4, CopyCount: 1,
 		}},
 		Filter:  libraryFilter{Status: "read", Shelf: 2, Tag: 3},
-		Shelves: []collectionItem{{ID: 2, Name: "SF"}},
-		Tags:    []collectionItem{{ID: 3, Name: "fav"}},
+		Shelves: []library.Collection{{ID: 2, Name: "SF"}},
+		Tags:    []library.Collection{{ID: 3, Name: "fav"}},
 		Older:   "/library?cursor=x",
 	}
 }

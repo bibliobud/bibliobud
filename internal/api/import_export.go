@@ -82,13 +82,13 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 type exportJSON struct {
-	Format     string       `json:"format"`
-	Version    int          `json:"version"`
-	ExportedAt time.Time    `json:"exported_at"`
-	User       userJSON     `json:"user"`
-	Shelves    []shelfJSON  `json:"shelves"`
-	Tags       []tagJSON    `json:"tags"`
-	Library    []detailJSON `json:"library"`
+	Format     string           `json:"format"`
+	Version    int              `json:"version"`
+	ExportedAt time.Time        `json:"exported_at"`
+	User       userJSON         `json:"user"`
+	Shelves    []collectionJSON `json:"shelves"`
+	Tags       []collectionJSON `json:"tags"`
+	Library    []detailJSON     `json:"library"`
 }
 
 // export handles GET /export: everything the user has, as one JSON
@@ -103,14 +103,8 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	out := exportJSON{
 		Format: "bibliobud", Version: 1, ExportedAt: now, User: newUserJSON(u),
-		Shelves: make([]shelfJSON, 0, len(ex.Shelves)), Tags: make([]tagJSON, 0, len(ex.Tags)),
+		Shelves: newCollectionsJSON(ex.Shelves), Tags: newCollectionsJSON(ex.Tags),
 		Library: make([]detailJSON, 0, len(ex.Entries)),
-	}
-	for _, s := range ex.Shelves {
-		out.Shelves = append(out.Shelves, newShelfJSON(s))
-	}
-	for _, t := range ex.Tags {
-		out.Tags = append(out.Tags, newTagJSON(t))
 	}
 	for _, d := range ex.Entries {
 		out.Library = append(out.Library, newDetailJSON(d))

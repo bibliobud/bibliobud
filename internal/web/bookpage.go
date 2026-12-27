@@ -1,6 +1,6 @@
 // Book page: GET /books/{id}, adding and removing the book from the
 // library, and its entry form. The copies section is in copies.go and the
-// shelves-tags section in shelves.go; pathID and libraryErr here are
+// shelves-tags section in shelves_tags.go; pathID and libraryErr here are
 // shared by both.
 
 package web

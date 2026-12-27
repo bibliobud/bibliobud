@@ -25,8 +25,8 @@ type libraryData struct {
 	// Filter is the current filter; its Cursor is "".
 	Filter libraryFilter
 	// Shelves and Tags fill the filter form's menus.
-	Shelves []collectionItem
-	Tags    []collectionItem
+	Shelves []library.Collection
+	Tags    []library.Collection
 	// Older is the link to the next page, or "" on the last page.
 	Older string
 }
@@ -95,11 +95,11 @@ func (s *Web) libraryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := libraryData{Items: items, Filter: f}
-	if data.Shelves, err = s.shelfKind().list(r.Context(), u.ID); err != nil {
+	if data.Shelves, err = s.lib.Collections(r.Context(), u.ID, library.Shelf); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if data.Tags, err = s.tagKind().list(r.Context(), u.ID); err != nil {
+	if data.Tags, err = s.lib.Collections(r.Context(), u.ID, library.Tag); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
