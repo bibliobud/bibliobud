@@ -13,10 +13,7 @@ the internet only to look books up on Open Library.
 
 ## Docker
 
-Images are published for every release after `v0.1.0`, for amd64 and arm64
-(Raspberry Pi, Apple silicon). `v0.1.0` has none: until a newer stable version
-is on the [releases page](https://github.com/bibliobud/bibliobud/releases),
-[build the image](#build-the-image-yourself) instead.
+Images are published for amd64 and arm64 (Raspberry Pi, Apple silicon).
 
 ```sh
 docker run -d --name bibliobud --restart unless-stopped \
@@ -37,11 +34,15 @@ The image:
 
 ### Choose a version
 
+Use `latest` unless you want to choose when to upgrade; then use `vX.Y.Z`.
+Neither upgrades by itself: see [Upgrades](#upgrades).
+
 - `latest` is the newest stable release, never a pre-release or unreleased
   code.
 - `vX.Y.Z` is one release, with the same name as on the
-  [releases page](https://github.com/bibliobud/bibliobud/releases). Use it to
-  decide yourself when to upgrade. Once released, its image doesn't change.
+  [releases page](https://github.com/bibliobud/bibliobud/releases). Once
+  released, its image doesn't change. `v0.1.0` came before published images
+  and has none.
 
 ### Check where an image came from
 
@@ -58,7 +59,8 @@ gh attestation verify oci://ghcr.io/bibliobud/bibliobud:vX.Y.Z \
 
 ### Build the image yourself
 
-From a checkout of this repository:
+From a checkout of this repository. A fresh clone is the newest, unreleased
+code; for a release, run `git switch --detach vX.Y.Z` first.
 
 ```sh
 docker build --build-arg VERSION=$(git describe --tags --always) -t bibliobud:local .
@@ -270,7 +272,9 @@ The result is a single self-contained file. Check it with `sqlite3
 
 **Restore.** Stop the server. Replace `bibliobud.db` with the backup,
 delete any `bibliobud.db-wal` and `bibliobud.db-shm` next to it, make the
-files owned by 65532, then start the server. Restoring is easiest with a
+files owned by 65532, then start the server. If you miss the owner step, the
+server still starts, but every login fails and the log says `attempt to write
+a readonly database`. Restoring is easiest with a
 bind mount. For a named volume, copy the backup into a fresh bind-mounted
 directory and run from that.
 
@@ -285,13 +289,29 @@ alongside the database backup.
 ## Upgrades
 
 1. Back up the database (above).
-2. Get the new version: `docker pull ghcr.io/bibliobud/bibliobud:latest`, or
-   `docker compose pull`. If you use one version, change its number first. If
-   you build the image yourself, `git pull` and build it again.
-3. Recreate the container on the same volume: `docker stop -t 30
-   bibliobud && docker rm bibliobud` and the same `docker run`, or
-   `docker compose up -d`. Moving from an image you built to a published one
-   is the same step: the data is on the volume.
+2. Get the new image and recreate the container on the same volume. The data
+   is on the volume, so removing the container doesn't touch it. If you use one
+   version, or an image you built, put the new image name in both the `pull` and
+   the `run`: `:latest`, or the `:vX.Y.Z` you want. Otherwise the old version
+   starts again. Use your own `docker run` command, with every `-p`, `-v` and
+   `-e` you had before.
+
+   ```sh
+   docker pull ghcr.io/bibliobud/bibliobud:latest
+   docker stop -t 30 bibliobud
+   docker rm bibliobud
+   docker run -d --name bibliobud --restart unless-stopped \
+     -p 8080:8080 -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest
+   ```
+
+   With compose, change the version in `compose.yaml` if you use one, then run
+   `docker compose pull` and `docker compose up -d`.
+3. Check the version that is running: `docker exec bibliobud /bibliobud
+   --version`, or `docker compose exec bibliobud /bibliobud --version`.
+
+To keep building the image yourself, [build it](#build-the-image-yourself) from
+the newer code instead of pulling: `git pull` on `main`, or `git fetch --tags`
+and `git switch --detach vX.Y.Z` for a release.
 
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to

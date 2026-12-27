@@ -13,22 +13,25 @@ workflow is [`release.yml`](../.github/workflows/release.yml).
 
 ## Make a release
 
-1. Check that `main` is green, then push a signed tag:
+1. Read the README and [self-hosting.md](self-hosting.md) as a new user of this
+   version would, and fix them on `main` first. The guide at the tag can't be
+   changed afterwards.
+2. Check that `main` is green, then push a signed tag:
 
    ```sh
    git switch main && git pull
-   git tag -s v0.2.0 -m "BiblioBud v0.2.0"
-   git push origin v0.2.0
+   git tag -s vX.Y.Z -m "BiblioBud vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
-   Versions look like `v0.2.0`, or `v0.2.0-rc.1` for a pre-release. Push
+   Versions look like `vX.Y.Z`, or `vX.Y.Z-rc.1` for a pre-release. Push
    the tag with git. Don't create it by publishing a release on GitHub: a
    published release can't be changed, so the workflow stops.
-2. Open the run on the [Actions page](https://github.com/bibliobud/bibliobud/actions/workflows/release.yml).
+3. Open the run on the [Actions page](https://github.com/bibliobud/bibliobud/actions/workflows/release.yml).
    When the tests have passed, read the smoke test reports on the run page.
    Then choose **Review deployments**, tick `release` and approve. A run
    that isn't approved within 30 days fails.
-3. Open the new draft on the [releases page](https://github.com/bibliobud/bibliobud/releases).
+4. Open the new draft on the [releases page](https://github.com/bibliobud/bibliobud/releases).
    Write the notes; they are the changelog. For a patch to an older version,
    untick **Set as the latest release**. Publish.
 
@@ -37,7 +40,7 @@ and the workflow won't replace its image. Only the title and notes can be
 edited.
 
 What the approval publishes:
-- **`v0.2.0`**, for amd64 and arm64. `v0.2.0-amd64` and `v0.2.0-arm64` are
+- **`vX.Y.Z`**, for amd64 and arm64. `vX.Y.Z-amd64` and `vX.Y.Z-arm64` are
   its two parts.
 - **`latest`**, moved to it only if it is the newest stable version. A
   pre-release or a patch to an older version leaves `latest` alone.

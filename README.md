@@ -2,7 +2,7 @@
 
 A self-hostable book tracking app. Scan barcodes, organize your library, import from GoodReads. Built with Go, HTMX, and SQLite.
 
-**Status: early release.** [`v0.1.0`](https://github.com/bibliobud/bibliobud/releases/tag/v0.1.0) has the v1 features (scanning, library, shelves, tags, import and export); expect rough edges.
+**Status: early release.** Scanning, library, shelves, tags, import and export work; expect rough edges. The [latest release](https://github.com/bibliobud/bibliobud/releases/latest) lists what's new.
 
 ## What is this?
 
@@ -29,13 +29,11 @@ docker run -d --name bibliobud --restart unless-stopped \
   -p 8080:8080 -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest
 ```
 
-Images are published for releases after `v0.1.0`. Until there is a newer stable release on the [releases page](https://github.com/bibliobud/bibliobud/releases), [build the image yourself](docs/self-hosting.md#build-the-image-yourself).
-
-Open <http://localhost:8080> and sign up: the first account can always sign up, and later signups are closed unless you set `BIBLIOBUD_SIGNUP=open`. The database lives on the `bibliobud-data` volume.
+Open <http://localhost:8080> and sign up: the first account can always sign up, and later signups are closed unless you set `BIBLIOBUD_SIGNUP=open`. The database lives on the `bibliobud-data` volume. The [self-hosting guide](docs/self-hosting.md) covers [choosing a version](docs/self-hosting.md#choose-a-version), HTTPS, backups and [upgrades](docs/self-hosting.md#upgrades).
 
 ### From source
 
-Requires Go 1.27 or newer. `go.mod` pins the `go1.27.4` toolchain, so an older `go` command downloads it automatically.
+Requires Go 1.27 or newer. `go.mod` pins the `go1.27.4` toolchain, so an older `go` command downloads it automatically. A fresh clone is the newest, unreleased code; for a release, run `git switch --detach vX.Y.Z` first.
 
 ```sh
 go run ./cmd/bibliobud            # serves on :8080; database in ./data/bibliobud.db

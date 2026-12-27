@@ -14,7 +14,7 @@ Status: **Done.** Started 2026-12-08, closed 2026-12-26. Work continues in
   [the return test](workflow.md#the-return-test): it mostly passes. The fixes
   worth having before the release are in #33. The rest are phase 2 issues. Its
   closing check of `f9e5a6e` found nothing that blocks the release.
-- What's left before the tag is in the [v0.1.0 milestone](https://github.com/bibliobud/bibliobud/milestone/1).
+- Released as [`v0.1.0`](https://github.com/bibliobud/bibliobud/releases/tag/v0.1.0).
 - How the sessions run, and how to resume on another computer:
   [workflow.md](workflow.md).
 
