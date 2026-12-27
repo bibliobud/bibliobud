@@ -97,10 +97,13 @@ values, and it follows the device: there is no switch.
 - The bar must never hide what has focus: give the page the bar's height as
   `padding-bottom` and `scroll-padding-bottom`.
 - Fix the bar in place only when the screen is at least 30rem high. Lower than
-  that (zoomed in, sideways, keyboard open) it would cover too much, so it sits at
+  that (zoomed in, or a phone held sideways) it would cover too much, so it sits at
   the end of the page.
 
-**From 60rem** one row at the top holds every link and a search field.
+**From 60rem** one row at the top: Library, Shelves, Tags, Scan, Settings, a search field,
+and Menu for the rest (Add a book by hand, who is logged in, Log out). Everything at once
+doesn't fit in 60rem. Links in the row have `--space-2` at the sides. Shelves, Tags and
+Settings are in the HTML twice, in the row and in Menu, and CSS shows one of each.
 
 The current page has `aria-current="page"`. "Skip to content" stays the first link.
 
@@ -121,6 +124,17 @@ From 60rem wide:
 | Book page | One column | Cover and facts, then the answer and reading, then shelves, tags and copies, side by side |
 
 - **One set of HTML, laid out twice by CSS.** Don't send a list and a table and hide one.
+  The three links that move out of Menu are the only exception.
+  Three things need care:
+  - *The table* is a `<table>` with explicit roles: `table`, `rowgroup`, `row`,
+    `columnheader`, `cell`. Without them, `display: block` on a phone makes screen
+    readers lose the rows.
+  - *The row's link* is on the title. On a phone its `::after` covers the row, so all of
+    it can be tapped; checkboxes sit above that.
+  - *Folds that are open on wide screens* are a `<details>`, opened with
+    `details::details-content { content-visibility: visible }`. Hide its `<summary>` only
+    inside `@supports selector(::details-content)`, so older browsers keep a fold that
+    works.
 - **The order in the HTML is the phone's order.** Columns must not make Tab jump around.
 - **Tools for many books are quiet until needed.** Someone with one book to add should
   not have to look past them.
@@ -140,9 +154,9 @@ The first item must be visible on a 390 by 844 px screen without scrolling.
 
 ## Books
 
-- **In a list:** cover, title, author, then status, rating and owned. The whole row
-  is one link. The same row in the library and in search. In the wide table only the
-  title is a link, because the row also has a checkbox.
+- **In a list:** cover, title, author, then status, rating and owned. On a
+  phone the whole row can be tapped; in the wide table only the title is a link. The same
+  row in the library and in search.
 - **One row per book, not per edition.** It shows the edition chosen for the library,
   and "Owned" if you have a copy of any edition. Search adds "3 editions" when there
   is more than one. Open Library results say "Owned" too, when we know it is your book.
@@ -161,22 +175,47 @@ Every book page answers "do I have this?" in a box under the title, always in th
 same place, however you got there. The page is about one edition, so the answer says
 which edition you have. Use the first row that fits.
 
-| When | Box | Button |
+| When | Box | Buttons |
 |---|---|---|
 | You have a copy of this edition | **You own this** · "2 copies: hardcover, ebook", on `--owned` | |
 | You have a copy of another edition | **You own another edition** · "Hardcover, Larkspur Press 1999", on `--owned` | I bought it |
 | In your library, no copy | **You don't own this** · "It is in your library: Want to read" | I bought it |
-| Looks like a book you own, but not linked to it | **You may own another edition** · "It looks like *Nine Winters at Harrow Sound*: hardcover, Larkspur Press 1999" | Same book, or Different book |
+| Not in your library, but [looks like](#likely-matches) a book you own | **You may own another edition** · "It looks like *Nine Winters at Harrow Sound*: hardcover, Larkspur Press 1999" | Same book; Different book: add it |
 | Not in your library | **Not in your library** | Add to library |
 
 - **Another edition is yellow,** because the question in a shop is "do I have this
   book?". The words say that the edition differs.
-- **"May own" is not yellow.** Yellow is only for what is certain. Never say "Not in your
-  library" alone when there is a likely match: that is how a book gets bought twice. If
-  you listed the match but don't own it, say "This may already be in your library".
+- **"May own" is not yellow.** Yellow is only for what is certain.
 - **If you own this edition and others,** add a line: "Also: ebook, Dunmore House 2007".
 - **"I bought it"** adds a copy of the edition on the page, with no details.
+- **Buttons go under the box, never in it.** In dark mode the focus ring is the same
+  yellow, so it would vanish.
 - After a scan there is also "Scan another".
+
+### Likely matches
+
+An edition may belong to a book that is already here without being linked to it yet.
+Missing that is how a book gets bought twice, so the last three rows above
+also show its likely matches:
+
+- **You own the match, and this edition is in your library without a copy:** keep "You
+  don't own this" and add the line "You may own another edition", naming it.
+- **The match is in your library, but you don't own it:** "This may already be in your
+  library".
+- **The match is only on this server:** "Not in your library", then "It may be another
+  edition of a book on this server".
+- **Several matches:** list up to five under the box, the ones you own first, each with
+  its own "Same book". "Look for another book" comes last.
+
+What the buttons do:
+
+- **Same book** links the edition to that book. Show it only to someone who may do that.
+  Leave it out for others and don't say why, because the reason can be that somebody else
+  has the book. The only button is then "Add to library".
+- If linking changes other people's libraries, which only the owner can do, "Same book"
+  first opens a page that says how many people it affects.
+- **Different book: add it** puts the edition in your library as a book of its own. To
+  do neither, just leave the page; it asks again next time.
 
 ## Buttons and links
 
@@ -297,7 +336,7 @@ change is large, and say in the PR what you didn't check.
 
 ## Not built yet
 
-What the app doesn't do yet, on 2026-12-26. Delete a line when it lands.
+The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it lands.
 
 - The colours: the app is still green, with yellow stars. `--control`, `--header`, `--owned`,
   `--owned-text` and `--done` don't exist yet.
@@ -306,7 +345,12 @@ What the app doesn't do yet, on 2026-12-26. Delete a line when it lands.
   ([#100](https://github.com/bibliobud/bibliobud/issues/100)) and
   changing several books at once ([#101](https://github.com/bibliobud/bibliobud/issues/101))
   are features of their own.
-- The answer box, one-line copies, star buttons and letter tiles.
+- The answer box with "Scan another", one-line copies, star buttons and letter tiles.
+- Search results that say which books you own, in the same row as the library's.
+- Book facts on one line, "No author listed", and the texts for empty pages.
+- Sizes: covers, page widths, badges (0.8125rem), and 44 px for the status filters and
+  "Add a copy".
+- Notices shown once: they come back on reload.
 - Deleting in a fold: it is still a browser pop-up.
 - `autofocus` on the first error, and hints linked to their fields.
 - The wording rules, across the site: [#79](https://github.com/bibliobud/bibliobud/issues/79).
