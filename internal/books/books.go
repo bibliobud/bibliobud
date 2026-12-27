@@ -4,9 +4,9 @@
 // The rules are in "Data model" and "Book metadata" in docs/design.md. In
 // short: there is one row per edition, shared by every user, and each
 // belongs to a work, the book in the general sense; ISBNs are stored as
-// ISBN-13; and rows are only ever added, never changed or deleted. Lookup
-// by ISBN checks the table first, then Open Library, and stores what it
-// finds.
+// ISBN-13; and rows are only ever added, never changed or deleted, except
+// that regrouping editions changes their work. Lookup by ISBN checks the
+// table first, then Open Library, and stores what it finds.
 package books
 
 import (

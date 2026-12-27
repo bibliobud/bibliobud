@@ -161,6 +161,7 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 	for _, e := range rowErrs {
 		res.addError(e.Row, e.Message)
 	}
+	seen := map[int64]bool{} // works that an earlier row was for
 	for _, rec := range recs {
 		if err := ctx.Err(); err != nil {
 			return res.sorted(), err // rows so far are committed; say how many
@@ -174,7 +175,7 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 			res.addError(rec.Row, rec.Invalid)
 			continue
 		}
-		created, err := s.apply(ctx, userID, src, rec, &res)
+		created, err := s.apply(ctx, userID, src, rec, seen, &res)
 		var rowErr rowError
 		switch {
 		case errors.As(err, &rowErr):
@@ -205,9 +206,11 @@ type rowError struct{ msg string }
 
 func (e rowError) Error() string { return e.msg }
 
-// apply imports one record. Errors that concern only this row come back
+// apply imports one record. When an earlier row was for the same work, such
+// as another edition, this one only adds to it: otherwise the last row would
+// win and the values of the others would be lost. Errors that concern only this row come back
 // as rowError; anything else stops the import.
-func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, res *Result) (bool, error) {
+func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, seen map[int64]bool, res *Result) (bool, error) {
 	// Check the entry before the book: a row the library would reject
 	// must not leave a new book behind.
 	in := entryFor(rec)
@@ -218,8 +221,16 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	if err != nil {
 		return false, err
 	}
-	created, err := s.lib.Import(ctx, userID, b.ID, in)
-	return created, libraryRowError(err)
+	in.FillOnly = seen[b.WorkID]
+	done, err := s.lib.Import(ctx, userID, b.ID, in)
+	if err != nil {
+		return false, libraryRowError(err)
+	}
+	seen[b.WorkID] = true
+	if len(done.Kept) > 0 {
+		res.addError(rec.Row, "an earlier row is for the same book, so this was left out: "+strings.Join(done.Kept, ", "))
+	}
+	return done.Created, nil
 }
 
 // libraryRowError turns a *library.ValidationError into a rowError and

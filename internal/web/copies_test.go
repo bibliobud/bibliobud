@@ -82,3 +82,31 @@ func TestCopyAddedThenDeleted(t *testing.T) {
 	}
 	wantContains(t, buf.String(), `<ul hx-swap-oob="beforeend:#copy-list"></ul>`)
 }
+
+// The page of any edition lists and edits the copies of all of them.
+func TestCopiesOfAnotherEdition(t *testing.T) {
+	e := newTestEnv(t)
+	hard, paper, other := e.insertBook(t, "Dune"), e.insertBook(t, "Dune"), e.insertBook(t, "Emma")
+	lib := library.New(e.db)
+	b, err := lib.AddCopy(t.Context(), e.user.ID, paper, library.CopyInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, err := lib.Add(t.Context(), e.user.ID, hard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.JoinWorks(t.Context(), b.WorkID, h.Book.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	path := func(book int64) string { return fmt.Sprintf("/books/%d/copies/%d", book, b.ID) }
+	wantRedirect(t, post(t, e.mux, path(hard), url.Values{"format": {"ebook"}}, e.cookie()), fmt.Sprintf("/books/%d?notice=saved", hard))
+	c, err := lib.Copy(t.Context(), e.user.ID, b.ID)
+	if err != nil || c.Format != "ebook" || c.BookID != paper {
+		t.Errorf("copy = %+v, %v; want an ebook, still of the paperback", c, err)
+	}
+	if w := post(t, e.mux, path(other), url.Values{"format": {"other"}}, e.cookie()); w.Code != http.StatusNotFound {
+		t.Errorf("under another book: status %d, want 404", w.Code)
+	}
+	wantRedirect(t, post(t, e.mux, path(hard)+"/delete", nil, e.cookie()), fmt.Sprintf("/books/%d?notice=saved", hard))
+}

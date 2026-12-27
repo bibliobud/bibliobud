@@ -133,8 +133,7 @@ func (s *Service) insert(ctx context.Context, b *Book) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx,
-		`INSERT INTO works (created_at) VALUES ($1) RETURNING id`, b.CreatedAt).Scan(&b.WorkID); err != nil {
+	if b.WorkID, err = NewWork(ctx, tx, b.CreatedAt); err != nil {
 		return err
 	}
 	// ON CONFLICT DO NOTHING returns no row when the ISBN is taken, which
@@ -299,23 +298,7 @@ func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, erro
 	args = append(args, limit)
 	query := `SELECT ` + Columns("") + ` FROM books WHERE ` + strings.Join(where, " AND ") +
 		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args))
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("books: search: %w", err)
-	}
-	defer rows.Close()
-	out := []Book{}
-	for rows.Next() {
-		b, err := Scan(rows)
-		if err != nil {
-			return nil, fmt.Errorf("books: search: %w", err)
-		}
-		out = append(out, b)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("books: search: %w", err)
-	}
-	return out, nil
+	return scanBooks(s.db.QueryContext(ctx, query, args...))
 }
 
 // SearchOpenLibrary searches Open Library for q and returns at most limit

@@ -122,19 +122,21 @@ Rules:
   of it.** Every edition belongs to one work. A library entry, its shelves
   and its tags are for the work, so someone with several editions of a book
   has one entry. Each copy is of one edition. In the code, the URLs and the
-  API, "book" and `book_id` always mean an edition. For now every edition
-  gets a work of its own; grouping them is
+  API, "book" and `book_id` always mean an edition. A new edition gets a
+  work of its own until someone groups it (see "Editions and works").
+  Grouping is only in the API so far; the pages for it are
   [#84](https://github.com/bibliobud/bibliobud/issues/84).
 - **A work has no title or cover of its own.** `user_books.book_id` is the
-  edition an entry shows: the first one the user added. It need not be one
-  they own, so a book can be tracked without a copy.
+  edition an entry shows: the first one the user added, until they choose
+  another. It need not be one they own, so a book can be tracked without a copy.
 - **`books` is shared.** There is one row per edition, and every user
   points at it. ISBN-10 input is normalized to ISBN-13. Books without an
   ISBN (some imported rows) are allowed.
 - **Users never edit `books`.** The table is a local archive and cache of
   book metadata, filled from Open Library, imports and manual entry.
   Manual entry and import add rows but never change existing ones, and
-  the API has no route to update or delete a book. Anything a user
+  the API has no route to update or delete a book. The one exception is
+  `work_id`, which grouping changes. Anything a user
   wants to record about a book goes on their own rows (`user_books`,
   `copies`, shelves, tags).
 - **`user_books` is the anchor.** A work is "in your library" when this
@@ -367,6 +369,32 @@ The code is `internal/library`. It owns `user_books`, `copies`,
 
 - **Editions and works.** Methods take the id of any edition (`bookID`) and
   find its work (`workID`) themselves, so callers only need edition ids.
+- **Regrouping.** `regroup` (`regroup.go`) is the only code that changes an
+  edition's work. It moves some editions of a work to another one; joining
+  two works moves all of them and deletes the emptied work. In the same
+  transaction, for each person who has the work:
+  - Copies follow their edition. Status, rating, dates, notes, shelves and
+    tags follow the edition the entry shows. If that leaves copies on the
+    other side, they get a plain entry there.
+  - If they already have an entry for the other work, the two become one
+    (`joinEntries`). The entry whose status is further along stays (read,
+    did not finish, reading, want to read, none; on a tie, the one of the
+    work moved to). Its blanks are filled from the other. Copies, shelves,
+    tags, both notes and the earlier `added_at` are kept. Values that differ
+    become a line in the notes: `Joined on 2026-12-27 from Weyward (ISBN
+    9781250288974): rating 3, finished 2024-02-01.` The notes can pass the
+    10 000 characters a person can type; they are still accepted unchanged
+    with a new rating or date, but an edit has to fit the limit.
+  - Moving an edition back out doesn't undo such a join: the joined details
+    stay with the edition the entry shows.
+- **Who may regroup.** The server's owner. Anyone else can only move an
+  edition that is alone in its work and in nobody else's library, so that
+  adding a second edition doesn't need the owner. `MoveEdition` checks this
+  inside its transaction.
+- **Matches.** `books.Matches` suggests works for a person to choose from,
+  and nothing is grouped by itself. An edition matches when the titles are
+  equal without case, punctuation, a subtitle after `:` or anything in
+  brackets, and they share an author or one of them has none.
 - **Anchoring.** Every write that adds something to a book (status,
   rating, dates, notes, a copy, a shelf entry or a tag) first creates
   the `user_books` row if it's missing, in the same `IMMEDIATE`
@@ -722,11 +750,15 @@ POST   /users                        add a user (owner only)
 GET    /books/isbn/{isbn}            look up (cache, then Open Library)
 GET    /books/search?q=&source=&limit=
 POST   /books                        manual entry
+GET    /books/matches/{book_id}      works that look like the same book
+PUT    /books/{book_id}/work         move the edition to another work, or a new one
+POST   /works/{work_id}/join         move all of its editions to another work (owner only)
 
 GET    /library?status=&shelf=&tag=&cursor=&limit=
-GET    /library/{book_id}            entry with copies, shelves, tags
+GET    /library/{book_id}            entry with editions, copies, shelves, tags
 PUT    /library/{book_id}            add if missing; replace status, rating, dates, notes
 DELETE /library/{book_id}            hard delete, with copies, shelf entries, tags
+PUT    /library/{book_id}/edition    show this edition in your library
 
 POST   /library/{book_id}/copies     add a copy (adds the book if missing)
 PATCH  /copies/{id}                  change the fields present
@@ -761,7 +793,7 @@ GET    /export                       full JSON export
   doesn't log anyone in. Errors: `403 owner_only` for anyone but the
   server's owner, the body errors below, `422 invalid_field`, `409
   user_exists` (the username or email is taken, ignoring case).
-- **Books.** A book is `{"id", "isbn13", "title", "authors", "publisher",
+- **Books.** A book is `{"id", "work_id", "isbn13", "title", "authors", "publisher",
   "published_year", "page_count", "cover_url", "source", "created_at"}`.
   `isbn13`, `published_year` and `page_count` are null when unknown.
   - `GET /books/isbn/{isbn}` takes either ISBN form and returns `200`
@@ -769,14 +801,31 @@ GET    /export                       full JSON export
     Open Library too), `502 upstream_unavailable`.
   - `GET /books/search` has `source` `local` (the default) or
     `openlibrary`, and `limit` 1–50 (default 20). Results come as one page,
-    so `next_cursor` is null. Open Library results have `"id": null` and
-    `"created_at": null` and are not stored; look one up by `isbn13` to
+    so `next_cursor` is null. Open Library results have `null` for `id`,
+    `work_id` and `created_at` and are not stored; look one up by `isbn13` to
     store it. Errors: `400` `missing_query`, `invalid_source` or
     `invalid_limit`; `502 upstream_unavailable`.
   - `POST /books` takes `{"isbn", "title", "authors", "publisher",
     "published_year", "page_count"}` (only `title` is required) and
     returns `201` with the book. Errors: the body errors below, `422
     invalid_field`, `409 book_exists` (the message gives the stored id).
+- **Editions and works.** `{book_id}` in a library route can be any edition
+  of the work, so `book.id` in the answer can differ from it. A work's id
+  can disappear when works are joined, and be used again later, so clients
+  should store book ids.
+  - A work is `{"work_id", "editions"}`, where `editions` is every book in
+    it.
+  - `GET /books/matches/{book_id}` lists at most 5 works, as one page.
+    Errors: `404 book_not_found`.
+  - `PUT /books/{book_id}/work` takes `{"work_id": 12}`, or `null` for a new
+    work, and returns `200` with the work the book is now in. Errors: `403
+    owner_only`, `404 book_not_found` or `work_not_found`, `422
+    invalid_field`.
+  - `POST /works/{work_id}/join` takes `{"into": 12}` and returns `200` with
+    that work. Errors: `403 owner_only`, `404 work_not_found`, `422
+    invalid_field`.
+  - `PUT /library/{book_id}/edition` has no body and returns `200` with the
+    entry. Errors: `404 not_in_library`.
 - Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
   The status code carries the HTTP meaning, and `code` is a short,
   stable snake_case string.
@@ -792,14 +841,16 @@ GET    /export                       full JSON export
   "started_on", "finished_on", "notes", "added_at",
   "owned", "copy_count"}`, where `book` has the shape above; unknown or
   unset values are `null`. `GET
-  /library/{book_id}` adds `"copies"`, `"shelves"` and `"tags"` (arrays;
-  shelves and tags are `{"id", "name"}`). A copy is `{"id", "book_id",
+  /library/{book_id}` adds `"editions"` (every book of the work),
+  `"copies"`, `"shelves"` and `"tags"` (arrays; shelves and tags are
+  `{"id", "name"}`). A copy is `{"id", "book_id",
   "format", "condition", "signed", "acquired_on", "notes"}`.
 - `PUT /library/{book_id}` is a full replace of the five editable fields:
   an omitted or `null` field is cleared (`""` status or dates and `0`
   rating are rejected; send `null`). It answers `201` when it added the book, else `200`, with the
   entry. `PATCH /copies/{id}` changes only the fields present;
-  `"acquired_on": null` clears the date. Copy routes reject
+  `"acquired_on": null` clears the date, and `book_id` can change to another
+  edition of the same work. Copy routes reject
   `"acquired_on": ""`.
 - `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
   `none`), `shelf` and `tag` (ids), `cursor` and `limit` (1–200, default
@@ -838,11 +889,12 @@ GET    /export                       full JSON export
   the message says which).
 - **Export.** `GET /export` answers `200` with `Content-Disposition:
   attachment; filename="bibliobud-export-YYYY-MM-DD.json"` and
-  `{"format": "bibliobud", "version": 1, "exported_at", "user", "shelves",
+  `{"format": "bibliobud", "version": 2, "exported_at", "user", "shelves",
   "tags", "library"}`: `user` is the `/me` shape, shelves and tags the
   shapes above, and `library` every entry in the `GET /library/{book_id}`
-  shape (with copies, shelves and tags), oldest first. The client has 5
-  minutes to receive it (see "Timeouts").
+  shape (with editions, copies, shelves and tags), oldest first. The client
+  has 5 minutes to receive it (see "Timeouts"). Version 1 (up to v0.2.0) had
+  no `work_id` or `editions`, and every copy was of the entry's `book`.
 
 ## Import
 
@@ -878,10 +930,16 @@ registered in `cmd/bibliobud` (`newServices`).
 - **Entries.** Each row is applied in one transaction (entry, fields,
   shelves, tags, copy). Only values present in the file are written: an
   empty field never clears anything, shelves and tags are only added, and
-  notes, when present, replace the entry's notes. A new entry's
+  notes, when present, replace the entry's notes, unless they are already in
+  there as whole paragraphs (joined works have more after them). A new entry's
   `added_at` is the source's date added (at 12:00 UTC); an existing
   entry keeps its own. Owned rows add one copy (format from the binding)
   only if the user has no copy of that edition yet.
+- **Several rows for one work,** such as two editions. An import never groups
+  editions, so this only happens when they already are. The first row is
+  applied as above. The later ones only fill blanks and add their copy,
+  shelves, tags and notes (after the ones there, unless they are there
+  already). A value that differs is left out and reported for its row.
 - **Idempotent.** Importing the same file again creates nothing new and
   reports every row as updated.
 - **Stopped part-way.** Rows are committed one at a time, so an import cut

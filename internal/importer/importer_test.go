@@ -151,6 +151,56 @@ func TestImportBothSourcesTwice(t *testing.T) {
 	}
 }
 
+// Two rows of one file that are editions of the same work: the first is
+// applied as always, and the second only adds to it.
+func TestImportTwoEditions(t *testing.T) {
+	f := newFixture(t)
+	hard := importer.Record{Row: 2, ISBN13: "9780306406157", Title: "Two", Status: library.StatusReading, Rating: 4,
+		Notes: "one", Shelves: []string{"a"}, Owned: true, Format: "hardcover"}
+	paper := importer.Record{Row: 3, ISBN13: "9781861972712", Title: "Two", Status: library.StatusRead, Rating: 4,
+		FinishedOn: "2024-02-01", Notes: "two", Shelves: []string{"b"}, Owned: true, Format: "paperback"}
+	src := importer.Source{Name: "fake", BookSource: books.SourceGoodreads,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) {
+			return []importer.Record{hard, paper}, nil, nil
+		}}
+	run := func() importer.Result {
+		t.Helper()
+		res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	// Not grouped: two entries, as the import never groups.
+	if res := run(); res.Created != 2 || res.ErrorCount != 0 {
+		t.Fatalf("not grouped: %+v", res)
+	}
+	a, b := f.entry(t, hard.ISBN13), f.entry(t, paper.ISBN13)
+	if err := f.lib.Remove(t.Context(), f.uid, a.Book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lib.Remove(t.Context(), f.uid, b.Book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lib.JoinWorks(t.Context(), b.Book.WorkID, a.Book.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	for i, created := range []int{1, 0} {
+		res := run()
+		if res.Created != created || res.Updated != 2-created || res.Failed != 0 {
+			t.Errorf("run %d: %+v", i, res)
+		}
+		if len(res.Errors) != 1 || res.Errors[0].Row != 3 || !strings.HasSuffix(res.Errors[0].Message, ": status read (kept reading)") {
+			t.Errorf("run %d: errors = %+v", i, res.Errors)
+		}
+		d := f.entry(t, paper.ISBN13)
+		if d.Status != library.StatusReading || d.Rating != 4 || d.FinishedOn != "2024-02-01" || d.Notes != "one\n\ntwo" ||
+			len(d.Shelves) != 2 || len(d.Copies) != 2 || d.Copies[0].BookID != a.Book.ID || d.Copies[1].BookID != b.Book.ID {
+			t.Errorf("run %d: entry = %+v", i, d)
+		}
+	}
+}
+
 func TestImportRowFailures(t *testing.T) {
 	recs := []importer.Record{
 		{Row: 2, ISBN13: "9780000000019"},                                          // unknown ISBN, no title

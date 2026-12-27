@@ -133,13 +133,14 @@ type Ref struct {
 	Name string
 }
 
-// Detail is an entry with its copies, shelves and tags. The slices are
-// never nil.
+// Detail is an entry with every edition of the work, and the user's
+// copies, shelves and tags. The slices are never nil.
 type Detail struct {
 	Entry
-	Copies  []Copy
-	Shelves []Ref
-	Tags    []Ref
+	Editions []books.Book
+	Copies   []Copy
+	Shelves  []Ref
+	Tags     []Ref
 }
 
 // Copy is one copy that a user owns, of the edition BookID. AcquiredOn is
@@ -205,6 +206,7 @@ type scanner interface {
 
 type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // workOf returns the work that a book is an edition of, or ErrBookNotFound.

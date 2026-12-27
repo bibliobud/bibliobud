@@ -35,6 +35,7 @@ func (in CopyInput) Validate() error {
 
 // CopyPatch changes some fields of a copy. A nil field is left as it is.
 type CopyPatch struct {
+	BookID     *int64 // another edition of the same work
 	Format     *string
 	Condition  *string
 	Signed     *bool
@@ -126,10 +127,10 @@ func (s *Service) getCopy(ctx context.Context, q queryer, userID, copyID int64) 
 	return c, nil
 }
 
-// copies returns the user's copies of a work, in any edition, oldest
+// copiesOf returns the user's copies of a work, in any edition, oldest
 // first. It is empty, not nil, when there are none.
-func (s *Service) copies(ctx context.Context, userID, workID int64) ([]Copy, error) {
-	rows, err := s.db.QueryContext(ctx,
+func copiesOf(ctx context.Context, q queryer, userID, workID int64) ([]Copy, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT `+copyColumns+` FROM copies WHERE user_id = $1 AND work_id = $2 ORDER BY id`, userID, workID)
 	if err != nil {
 		return nil, fmt.Errorf("library: list copies: %w", err)
@@ -167,6 +168,16 @@ func (s *Service) UpdateCopy(ctx context.Context, userID, copyID int64, p CopyPa
 	if err != nil {
 		return Copy{}, err
 	}
+	if p.BookID != nil {
+		work, err := workOf(ctx, tx, *p.BookID)
+		if err != nil && !errors.Is(err, ErrBookNotFound) {
+			return Copy{}, err
+		}
+		if work != c.WorkID {
+			return Copy{}, &ValidationError{"book_id", "must be an edition of the same book"}
+		}
+		c.BookID = *p.BookID
+	}
 	if p.Format != nil {
 		c.Format = *p.Format
 	}
@@ -183,9 +194,9 @@ func (s *Service) UpdateCopy(ctx context.Context, userID, copyID int64, p CopyPa
 		c.Notes = *p.Notes
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE copies SET format = $1, condition = $2, signed = $3, acquired_on = $4, notes = $5
-		 WHERE id = $6 AND user_id = $7`,
-		c.Format, c.Condition, c.Signed, nullDate(c.AcquiredOn), c.Notes, copyID, userID); err != nil {
+		`UPDATE copies SET book_id = $1, format = $2, condition = $3, signed = $4, acquired_on = $5, notes = $6
+		 WHERE id = $7 AND user_id = $8`,
+		c.BookID, c.Format, c.Condition, c.Signed, nullDate(c.AcquiredOn), c.Notes, copyID, userID); err != nil {
 		return Copy{}, fmt.Errorf("library: update copy: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

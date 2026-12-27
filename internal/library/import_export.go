@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/bibliobud/bibliobud/internal/books"
 )
 
 // ImportEntry is what an import records about one book in a library.
@@ -21,6 +23,10 @@ type ImportEntry struct {
 	// or created.
 	Shelves []string
 	Tags    []string
+	// FillOnly keeps what the entry already has: Patch only fills blanks,
+	// and its notes are added after the ones there. An import sets it for
+	// the second and later rows of one work, such as two editions.
+	FillOnly bool
 	// Copy, if not nil, is added when the user has no copy of this edition
 	// yet, so re-importing "owned" doesn't add a copy each time.
 	Copy *CopyInput
@@ -68,14 +74,22 @@ func (in ImportEntry) normalize() (shelves, tags []string, err error) {
 	return shelves, tags, nil
 }
 
+// Imported is what Import did.
+type Imported struct {
+	Created bool // whether the entry is new
+	// Kept lists the values that FillOnly left out because the entry has
+	// another, for people to read: "rating 3 (kept 4)".
+	Kept []string
+}
+
 // Import applies in to the user's entry for a book in one transaction,
-// creating the entry first if needed (the anchor rule). It reports
-// whether it created the entry. It returns ErrBookNotFound, or the
-// *ValidationError of in.Validate.
-func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEntry) (bool, error) {
+// creating the entry first if needed (the anchor rule). It returns
+// ErrBookNotFound, or the *ValidationError of in.Validate.
+func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEntry) (Imported, error) {
+	var out Imported
 	shelfNames, tagNames, err := in.normalize()
 	if err != nil {
-		return false, err
+		return Imported{}, err
 	}
 	addedAt := in.AddedAt
 	if addedAt.IsZero() {
@@ -84,48 +98,104 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("library: begin import: %w", err)
+		return Imported{}, fmt.Errorf("library: begin import: %w", err)
 	}
 	defer tx.Rollback()
-	workID, created, err := s.ensureEntryAt(ctx, tx, userID, bookID, addedAt)
+	var workID int64
+	workID, out.Created, err = s.ensureEntryAt(ctx, tx, userID, bookID, addedAt)
 	if err != nil {
-		return false, err
+		return Imported{}, err
 	}
-	if _, err := s.applyPatch(ctx, tx, userID, workID, in.Patch); err != nil {
-		return false, err
+	e, err := s.entry(ctx, tx, userID, workID)
+	if err != nil {
+		return Imported{}, err
+	}
+	patch := in.Patch
+	if in.FillOnly {
+		patch, out.Kept = patch.fillOnly(e)
+	} else if patch.Notes != nil && addNotes(e.Notes, *patch.Notes) == e.Notes {
+		// Already there, perhaps with more after it: another edition's
+		// notes, or the line that joining two works writes.
+		patch.Notes = nil
+	}
+	if _, err := s.applyPatch(ctx, tx, userID, workID, patch); err != nil {
+		return Imported{}, err
 	}
 	for _, name := range shelfNames {
 		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, workID); err != nil {
-			return false, err
+			return Imported{}, err
 		}
 	}
 	for _, name := range tagNames {
 		if _, err := s.linkNamed(ctx, tx, userID, Tag, name, workID); err != nil {
-			return false, err
+			return Imported{}, err
 		}
 	}
 	if in.Copy != nil {
 		var n int
 		if err := tx.QueryRowContext(ctx,
 			`SELECT count(*) FROM copies WHERE user_id = $1 AND book_id = $2`, userID, bookID).Scan(&n); err != nil {
-			return false, fmt.Errorf("library: count copies: %w", err)
+			return Imported{}, fmt.Errorf("library: count copies: %w", err)
 		}
 		if n == 0 {
 			if _, err := insertCopy(ctx, tx, userID, workID, bookID, *in.Copy); err != nil {
-				return false, err
+				return Imported{}, err
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("library: commit import: %w", err)
+		return Imported{}, fmt.Errorf("library: commit import: %w", err)
 	}
-	return created, nil
+	return out, nil
+}
+
+// fillOnly returns the part of p that fills blanks of e, with p's notes
+// added after e's, and describes the values it left out.
+func (p Patch) fillOnly(e Entry) (fill Patch, kept []string) {
+	leftOut := func(field string, given, has any) {
+		if given != has {
+			kept = append(kept, fmt.Sprintf("%s %v (kept %v)", field, given, has))
+		}
+	}
+	if p.Status != nil {
+		if e.Status == StatusNone {
+			fill.Status = p.Status
+		} else {
+			leftOut("status", *p.Status, e.Status)
+		}
+	}
+	if p.Rating != nil {
+		if e.Rating == 0 {
+			fill.Rating = p.Rating
+		} else {
+			leftOut("rating", *p.Rating, e.Rating)
+		}
+	}
+	if p.StartedOn != nil {
+		if e.StartedOn == "" {
+			fill.StartedOn = p.StartedOn
+		} else {
+			leftOut("started_on", *p.StartedOn, e.StartedOn)
+		}
+	}
+	if p.FinishedOn != nil {
+		if e.FinishedOn == "" {
+			fill.FinishedOn = p.FinishedOn
+		} else {
+			leftOut("finished_on", *p.FinishedOn, e.FinishedOn)
+		}
+	}
+	if p.Notes != nil {
+		notes := addNotes(e.Notes, *p.Notes)
+		fill.Notes = &notes
+	}
+	return fill, kept
 }
 
 // Export is everything a user has in their library.
 type Export struct {
-	// Entries is every entry with its copies, shelves and tags, oldest
-	// first. The slices are never nil.
+	// Entries is every entry with its editions, copies, shelves and tags,
+	// oldest first. The slices are never nil.
 	Entries []Detail
 	Shelves []Collection
 	Tags    []Collection
@@ -133,10 +203,17 @@ type Export struct {
 
 // Export reads the user's whole library: entries, copies, shelf and tag
 // links, shelves and tags. It runs a fixed number of queries, however
-// large the library.
+// large the library, and reads the entries in one transaction, so that an
+// edition moved meanwhile can't leave its copies out.
 func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 	out := Export{Entries: []Detail{}}
-	rows, err := s.db.QueryContext(ctx,
+	// ReadOnly: it doesn't take the write lock.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Export{}, fmt.Errorf("library: begin export: %w", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx,
 		`SELECT `+entryColumns+entryFrom+` WHERE ub.user_id = $1 ORDER BY ub.added_at, ub.work_id`, userID)
 	if err != nil {
 		return Export{}, fmt.Errorf("library: export entries: %w", err)
@@ -148,14 +225,34 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 			return err
 		}
 		index[e.Book.WorkID] = len(out.Entries)
-		out.Entries = append(out.Entries, Detail{Entry: e, Copies: []Copy{}, Shelves: []Ref{}, Tags: []Ref{}})
+		out.Entries = append(out.Entries, Detail{Entry: e, Editions: []books.Book{}, Copies: []Copy{}, Shelves: []Ref{}, Tags: []Ref{}})
 		return nil
 	})
 	if err != nil {
 		return Export{}, fmt.Errorf("library: export entries: %w", err)
 	}
 
-	rows, err = s.db.QueryContext(ctx,
+	rows, err = tx.QueryContext(ctx,
+		`SELECT `+books.Columns("b")+` FROM books b JOIN user_books ub ON ub.work_id = b.work_id
+		 WHERE ub.user_id = $1 ORDER BY b.id`, userID)
+	if err != nil {
+		return Export{}, fmt.Errorf("library: export editions: %w", err)
+	}
+	err = eachRow(rows, func() error {
+		b, err := books.Scan(rows)
+		if err != nil {
+			return err
+		}
+		if i, ok := index[b.WorkID]; ok {
+			out.Entries[i].Editions = append(out.Entries[i].Editions, b)
+		}
+		return nil
+	})
+	if err != nil {
+		return Export{}, fmt.Errorf("library: export editions: %w", err)
+	}
+
+	rows, err = tx.QueryContext(ctx,
 		`SELECT `+copyColumns+` FROM copies WHERE user_id = $1 ORDER BY id`, userID)
 	if err != nil {
 		return Export{}, fmt.Errorf("library: export copies: %w", err)
@@ -185,7 +282,7 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 		  WHERE bt.user_id = $1 ORDER BY lower(t.name), t.id`,
 			func(d *Detail, r Ref) { d.Tags = append(d.Tags, r) }},
 	} {
-		rows, err := s.db.QueryContext(ctx, l.query, userID)
+		rows, err := tx.QueryContext(ctx, l.query, userID)
 		if err != nil {
 			return Export{}, fmt.Errorf("library: export links: %w", err)
 		}
@@ -203,6 +300,10 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 		if err != nil {
 			return Export{}, fmt.Errorf("library: export links: %w", err)
 		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Export{}, fmt.Errorf("library: end export: %w", err)
 	}
 
 	if out.Shelves, err = s.Collections(ctx, userID, Shelf); err != nil {

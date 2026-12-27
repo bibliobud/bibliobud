@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
 )
 
@@ -86,7 +87,7 @@ func (s *Web) addCopy(w http.ResponseWriter, r *http.Request) {
 
 // bookCopy reads the book and copy ids of a request under
 // /books/{id}/copies/{copy_id} and checks that the copy is the user's
-// and is of that book. It writes the 404 page and returns false if not.
+// and is of that book, in any edition. It writes the 404 page and returns false if not.
 func (s *Web) bookCopy(w http.ResponseWriter, r *http.Request) (bookID, copyID int64, ok bool) {
 	if bookID, ok = s.readBookForm(w, r); !ok {
 		return 0, 0, false
@@ -96,8 +97,12 @@ func (s *Web) bookCopy(w http.ResponseWriter, r *http.Request) (bookID, copyID i
 	}
 	u, _ := auth.UserFrom(r.Context())
 	c, err := s.lib.Copy(r.Context(), u.ID, copyID)
-	if err == nil && c.BookID != bookID {
-		err = library.ErrCopyNotFound
+	if err == nil {
+		var b books.Book
+		b, err = s.books.ByID(r.Context(), bookID)
+		if errors.Is(err, books.ErrNotFound) || err == nil && b.WorkID != c.WorkID {
+			err = library.ErrCopyNotFound
+		}
 	}
 	if err != nil {
 		s.libraryErr(w, r, err)

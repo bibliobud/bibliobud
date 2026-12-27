@@ -247,7 +247,7 @@ func TestImportOntoExistingEntry(t *testing.T) {
 		AddedAt: added.AddDate(-1, 0, 0),
 		Shelves: []string{"a", "b"}, Tags: []string{"x", "y"},
 	})
-	if err != nil || created {
+	if err != nil || created.Created {
 		t.Fatalf("Import = %v, created %v", err, created)
 	}
 	want.Status, want.FinishedOn = StatusRead, "2024-02-03"

@@ -102,7 +102,7 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	out := exportJSON{
-		Format: "bibliobud", Version: 1, ExportedAt: now, User: newUserJSON(u),
+		Format: "bibliobud", Version: 2, ExportedAt: now, User: newUserJSON(u),
 		Shelves: newCollectionsJSON(ex.Shelves), Tags: newCollectionsJSON(ex.Tags),
 		Library: make([]detailJSON, 0, len(ex.Entries)),
 	}
