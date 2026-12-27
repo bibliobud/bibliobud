@@ -63,6 +63,10 @@ type bookData struct {
 	TagError     string
 }
 
+// LinkMatches reports whether the answer offers to link the book to its
+// likely matches.
+func (d bookData) LinkMatches() bool { return d.MayLink && len(d.Matches) > 0 }
+
 // LastCopy is the newest copy, which the "copy-added" block shows, or none
 // if it was deleted again meanwhile.
 func (d bookData) LastCopy() []copyView {
@@ -118,6 +122,7 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 				Format:  c.Format, Condition: c.Condition, Signed: c.Signed,
 				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
 			})
+			v.Name = copiesText([]library.Copy{c}, data.Editions)
 			if len(data.Editions) > 1 {
 				v.Editions = data.Editions
 			}
@@ -164,8 +169,8 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
 // library, its status, rating, dates, notes and copies. ?notice= shows a
 // banner: added or exists after the add-book form, saved after an edit made
-// without HTMX, and bought, shown, linked, joined or separated after the
-// buttons in editions.go and owner.go.
+// without HTMX, copy-deleted likewise, and bought, shown, linked, joined or
+// separated after the buttons in editions.go and owner.go.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
@@ -176,7 +181,7 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists", "saved", "bought", "shown", "linked", "joined", "separated":
+	case "added", "exists", "saved", "bought", "shown", "linked", "joined", "separated", "copy-deleted":
 		data.Notice = n
 	}
 	s.render(w, r, http.StatusOK, "book", data)
@@ -268,12 +273,7 @@ func (s *Web) removeFromLibrary(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Redirect", "/library")
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	http.Redirect(w, r, "/library", http.StatusSeeOther)
+	http.Redirect(w, r, "/library?notice=removed", http.StatusSeeOther)
 }
 
 // readEntryForm copies the entry fields that f posted (rating,

@@ -3,6 +3,7 @@
 {{define "content"}}
 <section class="library-page">
   <h1>Your library</h1>
+  {{- if .Data.Removed}}<p class="notice" role="status">Book removed from your library.</p>{{end}}
   <nav class="tabs" aria-label="Filter by status">
     <ul>
       {{- range .Data.Tabs}}

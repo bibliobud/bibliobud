@@ -172,15 +172,61 @@ func TestRemoveFromLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := post(t, e.mux, path+"/library/delete", nil, e.hx())
-	if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != "/library" {
-		t.Fatalf("HTMX remove: %d, HX-Redirect %q", rec.Code, rec.Header().Get("HX-Redirect"))
+	body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+	wantContains(t, body, "everything you recorded about <cite>Dune</cite>", "status, rating, dates and notes",
+		"all your copies and their details", "its shelves and tags")
+	other := e.insertBook(t, "Dune")
+	if err := lib.JoinWorks(t.Context(), other, id, nil); err != nil {
+		t.Fatal(err)
 	}
+	wantContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), "all your copies, of every edition, and their details")
+
+	const removed = "/library?notice=removed"
+	wantRedirect(t, post(t, e.mux, path+"/library/delete", nil, e.cookie()), removed)
 	if _, err := lib.Get(t.Context(), e.user.ID, id); err == nil {
 		t.Fatal("still in the library")
 	}
 	// Removing again is harmless.
-	wantRedirect(t, post(t, e.mux, path+"/library/delete", nil, e.cookie()), "/library")
+	wantRedirect(t, post(t, e.mux, path+"/library/delete", nil, e.cookie()), removed)
+	wantContains(t, wantHTML(t, get(t, e.mux, removed, e.cookie()), http.StatusOK), `role="status">Book removed from your library.`)
+	wantNotContains(t, wantHTML(t, get(t, e.mux, "/library", e.cookie()), http.StatusOK), "Book removed")
+}
+
+// TestDeletingTakesTwoSteps checks that every delete button is inside a
+// closed <details> that says it can't be undone, so that one press never
+// deletes anything, with or without JavaScript.
+func TestDeletingTakesTwoSteps(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	for _, p := range []string{"/shelves", "/tags"} {
+		wantRedirect(t, post(t, e.mux, path+p, url.Values{"name": {"SF"}}, e.cookie()), path+"?notice=saved")
+	}
+	for range 2 {
+		wantRedirect(t, post(t, e.mux, path+"/copies", nil, e.cookie()), path+"?notice=saved")
+	}
+	fold := regexp.MustCompile(`(?s)<details[^>]*>.*?</details>`)
+	deleteForm := regexp.MustCompile(`(?s)<form[^>]* action="[^"]*/delete".*?</form>`)
+	for page, want := range map[string]int{path: 3, "/shelves": 1, "/tags": 1} {
+		body := wantHTML(t, get(t, e.mux, page, e.cookie()), http.StatusOK)
+		wantNotContains(t, body, "hx-confirm", ` form="`) // a form= button could submit from outside the fold
+		n := 0
+		for _, f := range fold.FindAllString(body, -1) {
+			if !deleteForm.MatchString(f) {
+				continue
+			}
+			n++
+			tag, _, _ := strings.Cut(f, ">")
+			if strings.Contains(tag, "open") {
+				t.Errorf("%s: a delete button shows at once: %s", page, tag)
+			}
+			wantContains(t, f, "This can't be undone.", `class="button-danger"`)
+		}
+		outside := fold.ReplaceAllString(body, "")
+		if n != want || deleteForm.MatchString(outside) || strings.Contains(outside, "button-danger") {
+			t.Errorf("%s: %d deletes in folds, want %d and none outside", page, n, want)
+		}
+	}
 }
 
 // htmxForm is a form tag's HTMX attributes. Targets and selects are ids.
@@ -238,13 +284,10 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 	page := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 
 	forms := htmxForms(page)
-	if len(forms) != 11 { // status, details, 1 shelf, 2 "new" boxes, 2 x 2 copy forms, new copy, remove
+	if len(forms) != 10 { // status, details, 1 shelf, 2 "new" boxes, 2 x 2 copy forms, new copy
 		t.Fatalf("found %d HTMX forms: %+v", len(forms), forms)
 	}
 	for _, f := range forms {
-		if f.target == "" { // "Remove from library" leaves the page
-			continue
-		}
 		element(t, page, f.target)
 		rec := post(t, e.mux, f.post, url.Values{"on": {"1"}, "name": {"new"}}, e.hx())
 		answer := wantHTML(t, rec, http.StatusOK)
@@ -285,7 +328,7 @@ func TestBookButtonsHaveIDs(t *testing.T) {
 		ids[m[1]] = true
 	}
 	for _, b := range regexp.MustCompile(`<button[^>]*>`).FindAllString(buf.String(), -1) {
-		if !strings.Contains(b, `id="`) && !strings.Contains(b, "button-danger") {
+		if !strings.Contains(b, `id="`) {
 			t.Errorf("button without an id: %s", b)
 		}
 	}

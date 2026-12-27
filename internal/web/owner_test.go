@@ -69,7 +69,7 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 	wantContains(t, page(path+"?notice=joined&from=scan"), "Books joined.", "Scan another")
 	wantRedirect(t, get(t, e.mux, joinURL, e.cookie()), path) // nothing left to join
 	body = page(path)
-	wantContains(t, body, path+"/separate", "Look for another book")
+	wantContains(t, body, path+"/separate", "Link another edition")
 
 	body = page(path + "/separate")
 	wantContains(t, body, "1 person has this edition", "1 person has other editions too, and will have two entries")
@@ -109,7 +109,7 @@ func TestOwnerPagesForOthers(t *testing.T) {
 	wantNotContains(t, settings(), `href="/duplicates"`)
 
 	path := fmt.Sprintf("/books/%d", paper)
-	wantNotContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), "Separate this edition", "Look for another book")
+	wantNotContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), "Separate this edition", "Link another edition")
 	for _, p := range []string{path + "/join?same_as=1", path + "/separate", "/duplicates"} {
 		wantHTML(t, get(t, e.mux, p, e.cookie()), http.StatusForbidden)
 	}
