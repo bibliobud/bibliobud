@@ -129,6 +129,9 @@ pieces is not simpler by itself.
   ```
 
   Get the id and SHA from `gh pr view <n> --json id,headRefOid`.
+- **Releases** are the maintainer's: agents never push a `v*` tag, approve a
+  release run or publish a release. The steps, the approval and the tag rules are
+  in [releasing.md](../releasing.md).
 - `go test -race` needs cgo. If the local machine has no C toolchain, only CI
   runs it.
 - Pushing `.github/workflows` changes needs a token with the `workflow` scope.
