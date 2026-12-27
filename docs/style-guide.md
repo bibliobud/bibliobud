@@ -315,7 +315,7 @@ do next, in that order. Leave out a part that doesn't apply.
 | Say | For | Not |
 |---|---|---|
 | Add | It ends up in your library, or on your shelf | Create, save. Never for a book that is only stored on the server |
-| Join, separate | Make two books one, or give an edition a book of its own. Only the owner does this, for everyone. For one person's edition it is "Same book" | Merge, split, group |
+| Join, separate | Make two books one, or give an edition a book of its own. Only the owner does this, for everyone. The button that starts a join is "Same book" | Merge, split, group |
 | Remove | Take out of your library or off a shelf | Delete |
 | Delete | It is gone: a copy, a shelf, a tag | Remove |
 | Own, owned | You have at least one copy, of any edition | Have, in library |

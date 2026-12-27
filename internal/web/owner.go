@@ -27,8 +27,11 @@ type joinData struct {
 
 // Back is the page to return to without joining.
 func (d joinData) Back() string {
-	if d.Origin == "duplicates" {
+	switch d.Origin {
+	case "duplicates":
 		return "/duplicates"
+	case "scan":
+		return bookURL(d.Book.ID) + "?from=scan"
 	}
 	return bookURL(d.Book.ID)
 }
@@ -85,7 +88,7 @@ func (s *Web) joinBooks(w http.ResponseWriter, r *http.Request) {
 	case r.PostForm.Get("from") == "duplicates":
 		http.Redirect(w, r, "/duplicates?notice=joined", http.StatusSeeOther)
 	default:
-		to := bookURL(id) + "?notice=linked"
+		to := bookURL(id) + "?notice=joined"
 		if r.PostForm.Get("from") == "scan" {
 			to += "&from=scan"
 		}

@@ -518,6 +518,10 @@ textarea[aria-invalid="true"] {
   border-radius: var(--radius);
 }
 
+.notice[role="alert"] {
+  border-color: var(--danger);
+}
+
 /* How the last save went; feedback.js fills it in. */
 .form-status {
   margin: 0;
@@ -892,8 +896,27 @@ textarea {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   align-items: center;
+  min-height: calc(var(--target) + 1px);
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* The padding makes the link easy to tap without moving the text. */
+.match-list a:not(.lone-link) {
+  padding-block: 0.8rem;
+}
+
+/* Two books that may be the same one. */
+.pair {
+  flex: 1 1 16rem;
+}
+
+.pair p {
+  margin: 0;
+}
+
+.pair p + p {
+  margin-top: var(--space-4);
 }
 
 .match-list li > *,

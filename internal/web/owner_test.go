@@ -35,7 +35,7 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 	joinURL := fmt.Sprintf("%s/join?same_as=%d", path, hard)
 	body = page(joinURL + "&from=scan")
 	wantContains(t, body, "1 person has this in their library", "1 person has both, so their two entries become one",
-		"back up the database first", fmt.Sprintf(`name="edition" value="%d"`, hard), fmt.Sprintf(`name="edition" value="%d"`, paper))
+		"back up the database first", `href="`+path+`?from=scan">Go back`, fmt.Sprintf(`name="edition" value="%d"`, hard), fmt.Sprintf(`name="edition" value="%d"`, paper))
 
 	// So does a page from before the other person had the book.
 	wantRedirect(t, post(t, e.mux, path+"/work", url.Values{"same_as": {fmt.Sprint(hard)}}, e.cookie()), joinURL)
@@ -47,8 +47,9 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 
 	form.Add("edition", fmt.Sprint(hard))
 	for range 2 {
-		wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), path+"?notice=linked&from=scan")
+		wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), path+"?notice=joined&from=scan")
 	}
+	wantContains(t, page(path+"?notice=joined&from=scan"), "Books joined.", "Scan another")
 	wantRedirect(t, get(t, e.mux, joinURL, e.cookie()), path) // nothing left to join
 	body = page(path)
 	wantContains(t, body, path+"/separate", "Look for another book")
@@ -69,6 +70,7 @@ func TestOwnerJoinsAndSeparates(t *testing.T) {
 	form.Set("from", "duplicates")
 	wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), "/duplicates?notice=joined")
 	wantContains(t, page("/duplicates?notice=joined"), "Books joined.", "No duplicates found")
+	wantNotContains(t, page("/duplicates"), "These look like")
 
 	for _, p := range []string{"/books/9999/join?same_as=1", path + "/join", path + "/join?same_as=9999", "/books/9999/separate"} {
 		wantHTML(t, get(t, e.mux, p, e.cookie()), http.StatusNotFound)

@@ -15,6 +15,8 @@
 <p class="notice" role="status">Your library shows this edition now.</p>
 {{- else if eq .Data.Notice "separated"}}
 <p class="notice" role="status">Separated. This edition is a book of its own now.</p>
+{{- else if eq .Data.Notice "joined"}}
+<p class="notice" role="status">Books joined. Their editions now share one entry.</p>
 {{- else if eq .Data.Notice "linked"}}
 <p class="notice" role="status">Linked. The editions of this book now share one entry.</p>
 {{- end}}

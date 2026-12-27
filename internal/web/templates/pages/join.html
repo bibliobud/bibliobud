@@ -9,12 +9,12 @@
   <p>They become one book with all of these editions, for everyone on this server.</p>
 
   <h2 class="work-title">{{$d.Book.Title}}</h2>
-  {{- template "work-editions" $d.From}}
   <p>{{peopleHave $d.HaveFrom}} this in their library.</p>
+  {{- template "work-editions" $d.From}}
 
   <h2 class="work-title">{{$d.SameAs.Title}}</h2>
-  {{- template "work-editions" $d.Into}}
   <p>{{peopleHave $d.HaveInto}} this in their library.</p>
+  {{- template "work-editions" $d.Into}}
 
   <h2>What changes</h2>
   <ul class="effects">
