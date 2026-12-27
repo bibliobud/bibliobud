@@ -71,6 +71,8 @@ Every package, its job and what it imports: [`docs/design.md` › Layout](docs/d
 - [`docs/design.md`](docs/design.md): goals, data model, API routes, configuration and milestones.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): development setup (including Windows) and checks before a PR.
 - [`docs/releasing.md`](docs/releasing.md): making a release, and who can do what.
+- [`docs/planning/decisions.md`](docs/planning/decisions.md): what was decided, and when.
+- [Milestones](https://github.com/bibliobud/bibliobud/milestones): what is being worked on, and what comes next.
 
 ## License
 
