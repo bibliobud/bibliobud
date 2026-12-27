@@ -17,6 +17,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Tasks are GitHub issues with plain titles, no letter codes | Maintainer | 2026-12-26 |
 | Goals, order and status live on GitHub, in milestones and issues. The docs keep decisions and how we work, so reordering work needs no PR | Maintainer | 2026-12-27 |
 | A new issue goes in the planned phase it fits, or in *Later* for triage. Never in the active phase, so that it can be finished | Maintainer | 2026-12-27 |
+| Lighter process: at most two building sessions, mockups before new pages, small PRs, review that fits the risk, and a look back after each phase ([details](workflow.md#keeping-it-light)) | Maintainer | 2026-12-27 |
 | UI changes follow a style guide, and a design reviewer checks each PR that changes the UI | Maintainer | 2026-12-26 |
 
 ## Order of the work
@@ -66,5 +67,6 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Services are built once in `main` and injected | Maintainer | 2026-12-09 |
 | CI keeps a report and logs for every smoke test run, though they repeat the test output | Maintainer | 2026-12-26 |
 | Release images go to GHCR (free for public packages); GitHub release notes are the changelog | Maintainer | 2026-12-26 |
+| Release when something useful is ready, not once per phase. Phase 2 was to be one release | Maintainer | 2026-12-27 |
 | `latest` is the newest stable release. No `edge` image: a dry run of the Release workflow builds and tests `main` without publishing | Maintainer | 2026-12-26 |
 | Publishing needs a maintainer's approval, and release tags can't be moved or deleted ([releasing.md](../releasing.md#who-can-do-what)) | Maintainer | 2026-12-26 |

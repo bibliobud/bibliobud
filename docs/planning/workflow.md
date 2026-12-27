@@ -52,17 +52,41 @@ Don't leave findings, deferred work or ideas in session notes: file them.
    all: close, move and order them, and answer the open questions.
 3. Close the milestone. Mark the next one as the active phase in its description,
    check its goal and order, and change its "New issues" line to none.
-4. Tell the reviewers.
+4. Look back at how the work went, briefly: what helped, what cost too much, and what
+   to change here.
+5. Tell the reviewers.
 
 ## Roles
 
 | Role | Does | Never |
 |---|---|---|
-| Maintainer | Approves plans, decides disputes, merges PRs, runs checks agents can't (e.g. container smoke) | — |
+| Maintainer | Approves plans, decides disputes, merges PRs, runs checks agents can't (e.g. container smoke), uses the app with their real library for about 15 minutes a week and files what gets in the way | — |
 | Overview session | Keeps the issues, milestones and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
 | Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
 | Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
 | Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues, in the same way as the continuous reviewer | Merges; fixes the pages itself |
+
+## Keeping it light
+
+Agreed with the maintainer on 2026-12-27, after looking back at phases 1 and 2.
+
+- **At most two sessions build at once.** Each one needs the maintainer to approve a
+  plan and try the result.
+- **Mockup first.** A new page, or a new layout for one, gets a mockup that the
+  maintainer approves before it is built.
+- **Small PRs.** Aim for under 500 changed lines without tests, and split work that is
+  bigger. The body starts with "Try this": a few steps the maintainer can follow.
+- **Review fits the risk:**
+
+  | Kind of change | Review |
+  |---|---|
+  | Stored data, accounts, security, the API, releases, or a large feature | Full: `/code-review high` by the session, then the reviewer |
+  | Docs and small fixes | Quick: the reviewer reads the change once and reports only what is wrong or misleading |
+
+  Tests and CI always run. If in doubt, it's a full review. The design reviewer still
+  checks every change to the UI.
+- **Release when something useful is ready,** not once per phase. The overview says when
+  `main` is worth releasing; the maintainer decides and makes the tag.
 
 ## Task lifecycle
 
@@ -82,7 +106,8 @@ Don't leave findings, deferred work or ideas in session notes: file them.
    - staticcheck at CI's version:
      `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`.
    - Run the server and exercise the change.
-   - `/code-review high`; fix or justify every finding.
+   - `/code-review high` if it needs a [full review](#keeping-it-light); fix or
+     justify every finding.
 5. **PR** against `main`, body via `--body-file`, with `Closes #N` for
    each issue it finishes. Give the PR the same milestone and labels as those
    issues, except `needs-maintainer`; with no issue, use the milestone it ships
@@ -90,7 +115,7 @@ Don't leave findings, deferred work or ideas in session notes: file them.
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
-7. **Review.** The reviewer checks the PR and reports "ready to merge", then
+7. **Review,** full or quick. The reviewer checks the PR and reports "ready to merge", then
    adds the `reviewed` label. The label covers the commit that was reviewed:
    whoever pushes to the PR afterwards removes it and asks for another look.
    Only the reviewer adds it (maintainer, 2026-12-26).
