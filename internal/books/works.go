@@ -164,14 +164,17 @@ func splitWords(s string) []string {
 }
 
 // mayShareAuthor reports whether two books have an author in common, or
-// one of them has none to compare. "J.R.R. Tolkien" and "J. R. R. Tolkien"
-// are the same.
+// one of them has none to compare.
 func mayShareAuthor(a, b []string) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return true
 	}
-	name := func(s string) string { return strings.Join(splitWords(s), "") }
-	return slices.ContainsFunc(a, func(x string) bool {
-		return slices.ContainsFunc(b, func(y string) bool { return name(x) == name(y) })
-	})
+	return slices.ContainsFunc(a, func(name string) bool { return hasAuthor(b, name) })
+}
+
+// hasAuthor reports whether authors has name. "J.R.R. Tolkien" and
+// "J. R. R. Tolkien" are the same.
+func hasAuthor(authors []string, name string) bool {
+	key := func(s string) string { return strings.Join(splitWords(s), "") }
+	return slices.ContainsFunc(authors, func(a string) bool { return key(a) == key(name) })
 }

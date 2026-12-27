@@ -136,7 +136,7 @@ func TestSearchWorks(t *testing.T) {
 func TestLookupWorkAndAuthors(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.AddEdition("9780306406157", bookstest.Edition{Title: "A", Work: "OL1W", WorkAuthors: []string{"Ann"}})
-	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Authors: []string{"Ann", "Bob"}, Work: "OL2W", WorkAuthors: []string{"Bob", "Cy"}})
+	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Authors: []string{"Ann", "Bob"}, Work: "OL2W", WorkAuthors: []string{"BOB", "Cy"}})
 	ol.AddEdition("9780140328721", bookstest.Edition{Title: "C"})
 	for _, tt := range []struct {
 		isbn, work string

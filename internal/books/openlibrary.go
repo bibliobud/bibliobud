@@ -257,7 +257,7 @@ func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook,
 	// Either list can lack someone: the edition's a co-author, the work's
 	// the author of a retold classic.
 	for _, a := range slices.Concat(e.Authors, record.Data.Authors) {
-		if !slices.Contains(nb.Authors, a.Name) {
+		if !hasAuthor(nb.Authors, a.Name) {
 			nb.Authors = append(nb.Authors, a.Name)
 		}
 	}
