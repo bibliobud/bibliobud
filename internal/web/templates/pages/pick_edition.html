@@ -21,13 +21,11 @@
         {{- with .OtherTitle}}<p class="book-byline">{{.}}</p>{{end}}
         {{- with .Facts}}<p class="book-byline">{{.}}</p>{{end}}
         <p class="book-isbn">{{with .ISBN13}}ISBN {{.}}{{else}}No ISBN listed{{end}}</p>
-        <div class="edition-links">
-          {{- if .ISBN13}}
-          <a class="lone-link" href="{{lookupURL .ISBN13 $d.Authors}}">Choose this edition<span class="visually-hidden">: {{.Name}}, ISBN {{.ISBN13}}</span></a>
-          {{- else}}
-          <a class="lone-link" href="{{.ByHand}}">Add by hand<span class="visually-hidden">: {{.Name}}</span></a>
-          {{- end}}
-        </div>
+        {{- if .ISBN13}}
+        <a class="button button-secondary" href="{{lookupURL .ISBN13 $d.Authors}}">Choose this edition<span class="visually-hidden">: {{.Name}}, ISBN {{.ISBN13}}</span></a>
+        {{- else}}
+        <a class="button button-secondary" href="{{.ByHand}}">Add by hand<span class="visually-hidden">: {{.Name}}</span></a>
+        {{- end}}
       </div>
     </li>
     {{- end}}

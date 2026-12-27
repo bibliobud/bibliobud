@@ -330,8 +330,8 @@ The code is `internal/books`.
   that matches; an ISBN always shows its own edition. The API lists every
   edition. A button then searches Open Library
   (`/search.json`, asking for each work's best-matching edition). Its
-  results are not stored: each shows one edition with its ISBN, and
-  picking it runs the ISBN lookup, which stores it. The query ends with
+  results are not stored: each comes with one edition's ISBN, and
+  choosing an edition runs the ISBN lookup, which stores it. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
   of 20 results were lost. A query with quotes or brackets, or ending
   in an operator such as `OR`, goes without it, because it would then mean
@@ -662,12 +662,13 @@ Book pages:
   ([style guide](style-guide.md#the-answer); `newAnswer` in
   `internal/web/editions.go`).
 - `/search?q=` searches local books, with a "Search Open Library" button
-  (`&source=openlibrary`). Each Open Library result links to
-  `/scan?isbn=…&author=…&from=search`, and to its other editions if it has any.
-  The authors are for the add-book form, in case the lookup finds none.
+  (`&source=openlibrary`). Each Open Library result is a book and
+  links to its editions. If it has only one, or the search was for its ISBN,
+  it links to `/scan?isbn=…&author=…&from=search` instead. The authors are for
+  the add-book form, in case the lookup finds none.
 - `/search/editions/{work}` lists the editions of a work on Open Library
-  (`&offset=` for the next 50). Choosing one is the same link as in the search
-  results, so what follows is too: the book page says if you may own another
+  (`&offset=` for the next 50). Choosing one is that same `/scan` link. The
+  book page then says if you may own another
   edition, and nothing is grouped by itself.
 
 Scanning uses the browser's `BarcodeDetector` API with the camera

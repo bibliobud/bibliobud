@@ -556,9 +556,8 @@ textarea[aria-invalid="true"] {
   order: 1;
 }
 
-/* Buttons with a .form-status beside them, and the links that choose an edition. */
-.form-actions,
-.edition-links {
+/* Buttons with a .form-status beside them. */
+.form-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
@@ -663,6 +662,16 @@ textarea {
   align-items: flex-start;
 }
 
+/* A search result: the whole row is the link. */
+a.book-item {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.book-item:hover .book-title {
+  text-decoration: underline;
+}
+
 .book-cover {
   flex: none;
   width: 60px;
@@ -696,6 +705,22 @@ textarea {
   flex: 1;
   min-width: 0;
   margin-bottom: 0;
+}
+
+.edition-list .book-item {
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.edition-list .book-cover {
+  width: 88px;
+  height: 132px;
+}
+
+.edition-list .button {
+  margin-top: var(--space-3);
 }
 
 @media (min-width: 60rem) {
@@ -1031,8 +1056,7 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
-.copy-fields + .form-actions,
-.edition-links {
+.copy-fields + .form-actions {
   margin-top: var(--space-3);
 }
 

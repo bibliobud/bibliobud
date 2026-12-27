@@ -30,6 +30,23 @@ type editionRow struct {
 	ByHand     string // address of the filled-in form for one without an ISBN
 }
 
+// searchResult is a book that Open Library found.
+type searchResult struct {
+	books.Result
+	URL  string
+	Pick bool // it has several editions, and URL lists them
+}
+
+// newSearchResult decides where a result leads: to the list of its editions,
+// or straight to the book if there is only one or q is its ISBN.
+func newSearchResult(res books.Result, q string) searchResult {
+	isbn, err := books.NormalizeISBN(q)
+	if res.Work == "" || res.Editions < 2 || err == nil && isbn == res.ISBN13 {
+		return searchResult{Result: res, URL: lookupURL(res.ISBN13, res.Authors)}
+	}
+	return searchResult{Result: res, URL: pickEditionURL(res, q), Pick: true}
+}
+
 // pickEditionURL is the page that lists the editions of a search result. The
 // address carries the title and authors, because Open Library's list of
 // editions has no author names.

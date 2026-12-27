@@ -85,9 +85,7 @@ func (s *Web) funcs() template.FuncMap {
 		"bookURL":    bookURL,
 		"lookupURL":  lookupURL,
 		"newBookURL": newBookURL,
-		// pickEditionURL lists the editions of an Open Library result.
-		"pickEditionURL": pickEditionURL,
-		"authors":        func(a []string) string { return strings.Join(a, ", ") },
+		"authors":    func(a []string) string { return strings.Join(a, ", ") },
 		// sourceLabel says where a book's metadata came from.
 		"sourceLabel": s.sourceLabel,
 		// Editions: "Ace 1965", and the same with the ISBN.

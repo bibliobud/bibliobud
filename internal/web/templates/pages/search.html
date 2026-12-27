@@ -15,13 +15,15 @@
   {{with $.Data.Local}}
   <ul class="book-list">
     {{range .}}
-    <li class="book-item">
-      {{template "bookcover" .Book}}
-      <div>
-        <a class="book-title" href="{{bookURL .Book.ID}}">{{.Book.Title}}</a>
-        {{template "bookbyline" .Book}}
-        {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
-      </div>
+    <li>
+      <a class="book-item" href="{{bookURL .Book.ID}}">
+        {{template "bookcover" .Book}}
+        <div>
+          <span class="book-title">{{.Book.Title}}</span>
+          {{template "bookbyline" .Book}}
+          {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
+        </div>
+      </a>
     </li>
     {{end}}
   </ul>
@@ -38,19 +40,19 @@
   {{with $.Data.Remote}}
   <ul class="book-list">
     {{range .}}
-    <li class="book-item">
-      {{template "bookcover" .}}
-      <div>
-        <span class="book-title">{{.Title}}</span>
-        {{template "bookbyline" .}}
-        <p class="book-isbn">ISBN {{.ISBN13}}</p>
-        <div class="edition-links">
-          <a class="lone-link" href="{{lookupURL .ISBN13 .Authors}}">Choose this edition<span class="visually-hidden">: {{.Title}}, ISBN {{.ISBN13}}</span></a>
-          {{- if and .Work (gt .Editions 1)}}
-          <a class="lone-link" href="{{pickEditionURL . $.Data.Q}}">{{.Editions}} editions: choose yours<span class="visually-hidden">, {{.Title}}</span></a>
+    <li>
+      <a class="book-item" href="{{.URL}}">
+        {{template "bookcover" .}}
+        <div>
+          <span class="book-title">{{.Title}}</span>
+          {{- if .Pick}}
+          <p class="book-byline">{{with .Authors}}{{authors .}}{{else}}No author listed{{end}}</p>
+          <p class="book-byline">{{.Editions}} editions</p>
+          {{- else}}
+          {{template "bookbyline" .}}
           {{- end}}
         </div>
-      </div>
+      </a>
     </li>
     {{end}}
   </ul>

@@ -161,7 +161,7 @@ The first item must be visible on a 390 by 844 px screen without scrolling.
 | Book | Cover, title, author, [the answer](#the-answer) | Reading, shelves and tags, copies, remove |
 | Scan | Start camera | ISBN field, then "Add a book by hand" |
 | Search | The search field | Results, saying which ones you own |
-| Choose your edition | The editions, each with "Choose this edition" | More editions, back to the results |
+| Choose your edition | The editions, each with its cover and a "Choose this edition" button | More editions, back to the results |
 | Shelves, Tags | Names with book counts, each a link | Rename and delete, folded |
 | Forms | The first field | One main button at the end |
 | Add a book, filled in by Open Library | Cover and [the answer](#the-answer) | The form |
