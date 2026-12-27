@@ -161,7 +161,7 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 	for _, e := range rowErrs {
 		res.addError(e.Row, e.Message)
 	}
-	seen := map[int64]bool{} // works that an earlier row was for
+	full := map[int64]bool{} // works that an earlier row was applied to in full
 	for _, rec := range recs {
 		if err := ctx.Err(); err != nil {
 			return res.sorted(), err // rows so far are committed; say how many
@@ -175,7 +175,7 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 			res.addError(rec.Row, rec.Invalid)
 			continue
 		}
-		created, err := s.apply(ctx, userID, src, rec, seen, &res)
+		created, err := s.apply(ctx, userID, src, rec, full, &res)
 		var rowErr rowError
 		switch {
 		case errors.As(err, &rowErr):
@@ -206,11 +206,13 @@ type rowError struct{ msg string }
 
 func (e rowError) Error() string { return e.msg }
 
-// apply imports one record. When an earlier row was for the same work, such
-// as another edition, this one only adds to it: otherwise the last row would
-// win and the values of the others would be lost. Errors that concern only this row come back
-// as rowError; anything else stops the import.
-func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, seen map[int64]bool, res *Result) (bool, error) {
+// apply imports one record. Only one row is applied in full to a work: the
+// first for the edition that the entry shows. Rows for its other editions,
+// and repeated ones, only add to it; otherwise the last row would win and
+// the values of the others would be lost. full holds the works that had
+// their row. Errors that concern only this row come back as rowError;
+// anything else stops the import.
+func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, full map[int64]bool, res *Result) (bool, error) {
 	// Check the entry before the book: a row the library would reject
 	// must not leave a new book behind.
 	in := entryFor(rec)
@@ -221,14 +223,20 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	if err != nil {
 		return false, err
 	}
-	in.FillOnly = seen[b.WorkID]
+	in.FillOnly = full[b.WorkID]
 	done, err := s.lib.Import(ctx, userID, b.ID, in)
 	if err != nil {
 		return false, libraryRowError(err)
 	}
-	seen[b.WorkID] = true
+	if !done.FilledOnly {
+		full[b.WorkID] = true
+	}
 	if len(done.Kept) > 0 {
-		res.addError(rec.Row, "an earlier row is for the same book, so this was left out: "+strings.Join(done.Kept, ", "))
+		reason := "your library shows another edition of this book"
+		if in.FillOnly {
+			reason = "an earlier row is for the same book"
+		}
+		res.addError(rec.Row, reason+", so this was left out: "+strings.Join(done.Kept, ", "))
 	}
 	return done.Created, nil
 }

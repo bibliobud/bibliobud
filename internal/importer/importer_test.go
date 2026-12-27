@@ -3,9 +3,11 @@ package importer_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,6 +200,84 @@ func TestImportTwoEditions(t *testing.T) {
 			len(d.Shelves) != 2 || len(d.Copies) != 2 || d.Copies[0].BookID != a.Book.ID || d.Copies[1].BookID != b.Book.ID {
 			t.Errorf("run %d: entry = %+v", i, d)
 		}
+	}
+}
+
+// Importing the same file again after its two editions were joined changes
+// nothing, whichever row comes first. A changed row for the edition the
+// entry shows still updates it, and one for the other edition doesn't.
+func TestImportAfterJoin(t *testing.T) {
+	for _, shownFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shown edition first %v", shownFirst), func(t *testing.T) {
+			f := newFixture(t)
+			other := importer.Record{ISBN13: "9780306406157", Title: "Two", Status: library.StatusWanted, Rating: 3,
+				StartedOn: "2024-01-01", Notes: "one", Shelves: []string{"a"}, Owned: true}
+			shown := importer.Record{ISBN13: "9781861972712", Title: "Two", Status: library.StatusRead, Rating: 5,
+				FinishedOn: "2024-02-01", Notes: "two", Shelves: []string{"b"}, Owned: true}
+			run := func() importer.Result {
+				t.Helper()
+				recs := []importer.Record{other, shown}
+				if shownFirst {
+					slices.Reverse(recs)
+				}
+				recs[0].Row, recs[1].Row = 2, 3
+				src := importer.Source{Name: "fake", BookSource: books.SourceHardcover,
+					Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+				res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
+				if err != nil || res.Failed != 0 {
+					t.Fatalf("import: %+v, %v", res, err)
+				}
+				return res
+			}
+			same := func(what string, want library.Detail) {
+				t.Helper()
+				if got := f.entry(t, other.ISBN13); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s:\n got %+v\nwant %+v", what, got, want)
+				}
+			}
+			run()
+			a, b := f.entry(t, other.ISBN13), f.entry(t, shown.ISBN13)
+			if err := f.lib.JoinWorks(t.Context(), b.Book.ID, a.Book.ID); err != nil {
+				t.Fatal(err)
+			}
+			joined := f.entry(t, other.ISBN13)
+			if joined.Book.ID != b.Book.ID || joined.Status != library.StatusRead || joined.Rating != 5 ||
+				!strings.Contains(joined.Notes, "Joined on") {
+				t.Fatalf("joined = %+v", joined)
+			}
+
+			res := run()
+			same("same file again", joined)
+			reason := "your library shows another edition of this book"
+			if shownFirst {
+				reason = "an earlier row is for the same book"
+			}
+			want := reason + ", so this was left out: status wanted (kept read), rating 3 (kept 5)"
+			if len(res.Errors) != 1 || res.Errors[0].Message != want {
+				t.Errorf("errors = %+v, want %q", res.Errors, want)
+			}
+
+			other.Rating = 1
+			run()
+			same("changed row for the other edition", joined)
+
+			shown.Rating = 4
+			run()
+			joined.Rating = 4
+			same("changed row for the shown edition", joined)
+
+			// Edited notes stay, in one piece.
+			edited := "two, but better"
+			if _, _, err := f.lib.Update(t.Context(), f.uid, b.Book.ID, library.Patch{Notes: &edited}); err != nil {
+				t.Fatal(err)
+			}
+			shown.Notes = ""
+			run()
+			joined.Notes = edited + "\n\none"
+			same("edited notes", joined)
+			run()
+			same("edited notes, again", joined)
+		})
 	}
 }
 

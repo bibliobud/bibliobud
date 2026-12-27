@@ -24,8 +24,10 @@ type ImportEntry struct {
 	Shelves []string
 	Tags    []string
 	// FillOnly keeps what the entry already has: Patch only fills blanks,
-	// and its notes are added after the ones there. An import sets it for
-	// the second and later rows of one work, such as two editions.
+	// and its notes are added after the ones there. An import sets it once
+	// an earlier row of the file was applied in full to the same work.
+	// Import does the same by itself for an edition that the entry doesn't
+	// show.
 	FillOnly bool
 	// Copy, if not nil, is added when the user has no copy of this edition
 	// yet, so re-importing "owned" doesn't add a copy each time.
@@ -77,13 +79,19 @@ func (in ImportEntry) normalize() (shelves, tags []string, err error) {
 // Imported is what Import did.
 type Imported struct {
 	Created bool // whether the entry is new
-	// Kept lists the values that FillOnly left out because the entry has
+	// FilledOnly means that the entry kept what it had and only its blanks
+	// were filled: FillOnly was set, or the entry shows another edition.
+	FilledOnly bool
+	// Kept lists the values that were left out then, because the entry has
 	// another, for people to read: "rating 3 (kept 4)".
 	Kept []string
 }
 
 // Import applies in to the user's entry for a book in one transaction,
-// creating the entry first if needed (the anchor rule). It returns
+// creating the entry first if needed (the anchor rule). The values of in
+// replace those of the entry only if the entry shows this edition, so that
+// importing a file again doesn't undo what joining two works made of them.
+// For another edition they only fill blanks, as with FillOnly. It returns
 // ErrBookNotFound, or the *ValidationError of in.Validate.
 func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEntry) (Imported, error) {
 	var out Imported
@@ -111,7 +119,9 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 		return Imported{}, err
 	}
 	patch := in.Patch
-	if in.FillOnly {
+	// An entry that was just created shows this edition.
+	out.FilledOnly = in.FillOnly || e.Book.ID != bookID
+	if out.FilledOnly {
 		patch, out.Kept = patch.fillOnly(e)
 	} else if patch.Notes != nil && addNotes(e.Notes, *patch.Notes) == e.Notes {
 		// Already there, perhaps with more after it: another edition's

@@ -937,18 +937,22 @@ registered in `cmd/bibliobud` (`newServices`).
   re-importing doesn't duplicate it; otherwise it stores a new one. A row
   without a title fails if its book isn't stored yet.
 - **Entries.** Each row is applied in one transaction (entry, fields,
-  shelves, tags, copy). Only values present in the file are written: an
+  shelves, tags, copy). This is the rule for the edition an entry shows; see
+  the next point for others. Only values present in the file are written: an
   empty field never clears anything, shelves and tags are only added, and
   notes, when present, replace the entry's notes, unless they are already in
   there as whole paragraphs (joined works have more after them). A new entry's
   `added_at` is the source's date added (at 12:00 UTC); an existing
   entry keeps its own. Owned rows add one copy (format from the binding)
   only if the user has no copy of that edition yet.
-- **Several rows for one work,** such as two editions. An import never groups
-  editions, so this only happens when they already are. The first row is
-  applied as above. The later ones only fill blanks and add their copy,
-  shelves, tags and notes (after the ones there, unless they are there
-  already). A value that differs is left out and reported for its row.
+- **Several editions of one work.** An import never groups editions, but they
+  may be grouped already. Only a row for the edition the entry shows is
+  applied as above, and only the first such row in a file (a new entry
+  shows the edition of its first row). Every other row for the work,
+  including a repeated one, only fills blanks and adds its copy, shelves,
+  tags and notes (after the ones there, unless they are there already). A
+  value that differs is left out and reported for its row. So importing a
+  file again after two works were joined doesn't undo the join.
 - **Idempotent.** Importing the same file again creates nothing new and
   reports every row as updated.
 - **Stopped part-way.** Rows are committed one at a time, so an import cut
