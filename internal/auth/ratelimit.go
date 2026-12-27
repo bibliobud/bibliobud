@@ -25,9 +25,9 @@ const (
 	// a wrong password. About 2,880 guesses a day against one account.
 	loginBurst  = 20
 	loginRefill = 30 * time.Second
-	// maxBuckets bounds each table. A full table stops tracking new keys
-	// (fails open) rather than sharing a bucket, so filling it can't lock
-	// everyone out; buckets that have refilled are swept away.
+	// maxBuckets bounds each table. Buckets that have refilled are swept
+	// away; if the table is still full, a new key replaces another
+	// (see replaceFullest).
 	maxBuckets = 10_000
 )
 
@@ -89,17 +89,18 @@ func (bs *buckets) untilToken(t float64) time.Duration {
 // reserve spends one of key's tokens and returns 0, or, if it has none,
 // spends nothing and returns how long until it will have one. Checking
 // and spending under one lock means concurrent requests can't all pass
-// on the last token. A key the full table can't track is never refused.
+// on the last token. A key not in the table is never refused.
 func (bs *buckets) reserve(key string, now time.Time) time.Duration {
 	bs.mu.Lock()
 	defer bs.mu.Unlock()
 	bs.sweep(now)
 	b := bs.m[key]
 	if b == nil {
+		tokens := bs.burst
 		if len(bs.m) >= maxBuckets {
-			return 0
+			tokens = bs.replaceFullest(now)
 		}
-		b = &bucket{tokens: bs.burst, last: now}
+		b = &bucket{tokens: tokens, last: now}
 		bs.m[key] = b
 	}
 	t := bs.tokensAt(b, now)
@@ -112,6 +113,29 @@ func (bs *buckets) reserve(key string, now time.Time) time.Duration {
 	}
 	b.tokens--
 	return 0
+}
+
+// replaceFullest makes room in a full table: it drops the bucket with the
+// most tokens and returns the tokens the new key starts with. bs.mu must
+// be held.
+//
+// The new key takes over the dropped bucket's tokens. With a fresh burst
+// instead, an attacker could push out the login they are guessing at by
+// trying other names, and get all its guesses back. This way a login
+// returns with no more tokens than it would have had by staying.
+//
+// The exception is that a new key always gets at least one token, so
+// filling the table can't lock anyone out.
+func (bs *buckets) replaceFullest(now time.Time) float64 {
+	var fullest string
+	most := -1.0
+	for k, b := range bs.m {
+		if t := bs.tokensAt(b, now); t > most {
+			fullest, most = k, t
+		}
+	}
+	delete(bs.m, fullest)
+	return max(1, most)
 }
 
 // wait reports how long until key has a token, spending nothing: 0 if it

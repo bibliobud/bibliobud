@@ -57,25 +57,138 @@ func TestBuckets(t *testing.T) {
 	}
 }
 
-// TestBucketsFull checks that a full table stops tracking new keys rather
-// than refusing them.
-func TestBucketsFull(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	bs := newBuckets(1, time.Hour)
+// fillTable returns a table of maxBuckets keys that have each spent
+// `spent` of 5 tokens at now.
+func fillTable(spent int, now time.Time) *buckets {
+	bs := newBuckets(5, time.Hour)
 	for i := range maxBuckets {
-		bs.reserve(strconv.Itoa(i), now)
-	}
-	if w := bs.reserve("0", now); w == 0 {
-		t.Fatal("tracked key isn't limited")
-	}
-	for range 3 {
-		if w := bs.reserve("new", now); w != 0 {
-			t.Fatalf("untracked key waits %v; a full table must fail open", w)
+		for range spent {
+			bs.reserve("filler"+strconv.Itoa(i), now)
 		}
 	}
-	if len(bs.m) != maxBuckets {
-		t.Fatalf("table has %d buckets, want %d", len(bs.m), maxBuckets)
+	return bs
+}
+
+// passes counts how many of n reserves of key are allowed.
+func passes(bs *buckets, key string, n int, now time.Time) int {
+	passed := 0
+	for range n {
+		if bs.reserve(key, now) == 0 {
+			passed++
+		}
 	}
+	return passed
+}
+
+// TestFullTableLimitsNewKey checks that a full table limits a new key,
+// and that the new key takes over the tokens of the one it replaces.
+func TestFullTableLimitsNewKey(t *testing.T) {
+	now := newClock().t
+	bs := fillTable(1, now)
+	if got := passes(bs, "new", 10, now); got != 4 {
+		t.Errorf("new key passed %d times, want 4", got)
+	}
+	if len(bs.m) != maxBuckets {
+		t.Errorf("table has %d buckets, want %d", len(bs.m), maxBuckets)
+	}
+}
+
+// TestFullTableKeepsSpentKey checks that a key that has used its burst
+// isn't pushed out by many new keys.
+func TestFullTableKeepsSpentKey(t *testing.T) {
+	now := newClock().t
+	bs := newBuckets(5, time.Hour)
+	passes(bs, "ada", 5, now)
+	for i := range maxBuckets + 200 {
+		bs.reserve("name"+strconv.Itoa(i), now)
+	}
+	if w := bs.reserve("ada", now); w != time.Hour {
+		t.Errorf("ada waits %v, want 1h", w)
+	}
+}
+
+// TestFullTableAlternatingKeys checks that alternating guesses at one key
+// with new keys gives it no extra guesses. Every other bucket has 2 of 5
+// tokens left, so ada would be the fullest if it got a fresh burst.
+func TestFullTableAlternatingKeys(t *testing.T) {
+	now := newClock().t
+	bs := fillTable(3, now)
+	passed := 0
+	for i := range 50 {
+		passed += passes(bs, "ada", 1, now)
+		bs.reserve("name"+strconv.Itoa(i), now)
+	}
+	if passed > 5 {
+		t.Errorf("ada passed %d times, want at most its burst of 5", passed)
+	}
+}
+
+// TestFullTableLocksNobodyOut checks that a new key gets an attempt even
+// when every bucket is empty, and gets it back if it doesn't count.
+func TestFullTableLocksNobodyOut(t *testing.T) {
+	now := newClock().t
+	bs := fillTable(5, now)
+	for i := range 20 {
+		key := "new" + strconv.Itoa(i)
+		if w := bs.reserve(key, now); w != 0 {
+			t.Fatalf("%s: first attempt waits %v", key, w)
+		}
+		bs.refund(key)
+		if w := bs.reserve(key, now); w != 0 {
+			t.Fatalf("%s: attempt after a refund waits %v", key, w)
+		}
+		if w := bs.reserve(key, now); w == 0 {
+			t.Fatalf("%s: second counted attempt was allowed", key)
+		}
+	}
+}
+
+// TestFullTableConcurrent checks that simultaneous new keys never take
+// the table past its limit.
+func TestFullTableConcurrent(t *testing.T) {
+	now := newClock().t
+	bs := newBuckets(5, time.Hour)
+	for i := range maxBuckets - 10 {
+		bs.reserve("filler"+strconv.Itoa(i), now)
+	}
+	var wg sync.WaitGroup
+	for i := range 100 {
+		wg.Go(func() {
+			key := "new" + strconv.Itoa(i)
+			if w := bs.reserve(key, now); w != 0 {
+				t.Errorf("%s waits %v", key, w)
+			}
+			bs.mu.Lock()
+			defer bs.mu.Unlock()
+			if len(bs.m) > maxBuckets {
+				t.Errorf("table has %d buckets, want at most %d", len(bs.m), maxBuckets)
+			}
+		})
+	}
+	wg.Wait()
+	if len(bs.m) != maxBuckets {
+		t.Errorf("table ended with %d buckets, want %d", len(bs.m), maxBuckets)
+	}
+}
+
+// TestLoginLimitFullTable checks logins while the table of logins is
+// full: the right password works and wrong ones are limited.
+func TestLoginLimitFullTable(t *testing.T) {
+	s := newService(t, dbtest.Open(t), SignupOpen)
+	c := newClock()
+	s.now = c.now
+	mustSignup(t, s, "ada", "")
+	for i := range maxBuckets {
+		s.throttle.login.reserve(loginKey("user"+strconv.Itoa(i)), c.t)
+	}
+	if _, err := s.Login(t.Context(), "ada", pw, ""); err != nil {
+		t.Fatalf("right password: %v", err)
+	}
+	for range loginBurst {
+		s.Login(t.Context(), "ada", "wrong", "")
+	}
+	_, err := s.Login(t.Context(), "ada", pw, "")
+	wantLimited(t, err)
 }
 
 func TestLoginKey(t *testing.T) {
