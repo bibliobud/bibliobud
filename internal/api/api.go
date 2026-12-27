@@ -61,12 +61,16 @@ func (a *API) routes() []route {
 		{"GET", "/books/isbn/{isbn}", a.lookupISBN},
 		{"GET", "/books/search", a.searchBooks},
 		{"POST", "/books", a.createBook},
+		{"GET", "/books/matches/{book_id}", a.listMatches},
+		{"PUT", "/books/{book_id}/work", a.setWork},
+		{"POST", "/books/{book_id}/join", a.requireOwner(a.joinWorks)},
 
 		// Library
 		{"GET", "/library", a.listLibrary},
 		{"GET", "/library/{book_id}", a.getEntry},
 		{"PUT", "/library/{book_id}", a.putEntry},
 		{"DELETE", "/library/{book_id}", a.deleteEntry},
+		{"PUT", "/library/{book_id}/edition", a.showEdition},
 
 		// Copies
 		{"POST", "/library/{book_id}/copies", a.addCopy},

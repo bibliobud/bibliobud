@@ -21,7 +21,7 @@ func TestImport(t *testing.T) {
 		Copy:    &CopyInput{Format: "paperback"},
 	}
 	created, err := s.Import(ctx, uid, book, in)
-	if err != nil || !created {
+	if err != nil || !created.Created {
 		t.Fatalf("first import: created %v, err %v", created, err)
 	}
 	// Again, with names in another case and a shelf the user made since:
@@ -32,7 +32,7 @@ func TestImport(t *testing.T) {
 	in.Shelves = []string{"FAVOURITES", "Sci-Fi", "later"}
 	in.AddedAt = time.Now()
 	created, err = s.Import(ctx, uid, book, in)
-	if err != nil || created {
+	if err != nil || created.Created {
 		t.Fatalf("second import: created %v, err %v", created, err)
 	}
 	d, err := s.Get(ctx, uid, book)

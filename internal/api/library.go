@@ -26,12 +26,14 @@ type entryJSON struct {
 	CopyCount  int       `json:"copy_count"`
 }
 
-// detailJSON is an entry with its copies, shelves and tags.
+// detailJSON is an entry with every edition of the book, and the user's
+// copies, shelves and tags.
 type detailJSON struct {
 	entryJSON
-	Copies  []copyJSON `json:"copies"`
-	Shelves []refJSON  `json:"shelves"`
-	Tags    []refJSON  `json:"tags"`
+	Editions []bookJSON `json:"editions"`
+	Copies   []copyJSON `json:"copies"`
+	Shelves  []refJSON  `json:"shelves"`
+	Tags     []refJSON  `json:"tags"`
 }
 
 type refJSON struct {
@@ -78,7 +80,7 @@ func newDetailJSON(d library.Detail) detailJSON {
 		copies = append(copies, newCopyJSON(c))
 	}
 	return detailJSON{
-		entryJSON: newEntryJSON(d.Entry), Copies: copies,
+		entryJSON: newEntryJSON(d.Entry), Editions: newBooksJSON(d.Editions), Copies: copies,
 		Shelves: newRefsJSON(d.Shelves), Tags: newRefsJSON(d.Tags),
 	}
 }
@@ -91,6 +93,9 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", verr.Field+" "+verr.Message)
 	case errors.Is(err, library.ErrBookNotFound):
 		a.writeError(w, http.StatusNotFound, "book_not_found", "no book has this id")
+	case errors.Is(err, library.ErrOwnerOnly):
+		a.writeError(w, http.StatusForbidden, "owner_only",
+			"only this server's owner can move an edition that is grouped with others or in someone else's library")
 	case errors.Is(err, library.ErrNotInLibrary):
 		a.writeError(w, http.StatusNotFound, "not_in_library", "this book is not in your library")
 	case errors.Is(err, library.ErrCopyNotFound):
@@ -172,12 +177,13 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 	a.writeJSON(w, http.StatusOK, newList(out, next))
 }
 
-// getEntry handles GET /library/{book_id}: the entry with copies, shelves
-// and tags.
+// getEntry handles GET /library/{book_id}: the entry with the book's
+// editions, and your copies, shelves and tags. book_id can be any edition,
+// here and in every route below; "book" is the one your entry shows.
 //
 //	200 OK
 //	{"book": {...}, "status": "read", "rating": 4, ..., "owned": true,
-//	 "copy_count": 1, "copies": [{...}], "shelves": [], "tags": []}
+//	 "copy_count": 1, "editions": [{...}], "copies": [{...}], "shelves": [], "tags": []}
 func (a *API) getEntry(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")
 	if !ok {
@@ -264,7 +270,8 @@ func deref[T any](p *T) T {
 }
 
 // deleteEntry handles DELETE /library/{book_id}: remove the book from
-// the library, with its copies, shelf entries and tags. 204 No Content.
+// the library, with its copies (of every edition), shelf entries and tags.
+// 204 No Content.
 func (a *API) deleteEntry(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")
 	if !ok {
@@ -322,7 +329,8 @@ func (a *API) addCopy(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateCopy handles PATCH /copies/{id}: change the fields present in the
-// body; "acquired_on": null clears the date.
+// body; "acquired_on": null clears the date. book_id can change to another
+// edition of the same work.
 //
 //	PATCH /api/v1/copies/7
 //	{"signed": false, "acquired_on": null}
@@ -341,6 +349,9 @@ func (a *API) updateCopy(w http.ResponseWriter, r *http.Request) {
 	for name, raw := range fields {
 		var err error
 		switch name {
+		case "book_id":
+			p.BookID = new(int64)
+			err = decodeField(raw, p.BookID)
 		case "format":
 			p.Format = new(string)
 			err = decodeField(raw, p.Format)

@@ -125,9 +125,10 @@ func TestImportAPIErrors(t *testing.T) {
 //
 //	GET /api/v1/export
 //	200 Content-Disposition: attachment; filename="bibliobud-export-2026-12-09.json"
-//	{"format":"bibliobud","version":1,"exported_at":"...","user":{...},
+//	{"format":"bibliobud","version":2,"exported_at":"...","user":{...},
 //	 "shelves":[{"id":1,"name":"Favourites","position":0,"book_count":1}, ...],
-//	 "tags":[...], "library":[{"book":{...},"status":"read",...,"copies":[...],"shelves":[...],"tags":[...]}]}
+//	 "tags":[...], "library":[{"book":{...},"status":"read",...,"editions":[...],
+//	 "copies":[...],"shelves":[...],"tags":[...]}]}
 func TestExportAPI(t *testing.T) {
 	srv := newServer(t)
 	upload(t, srv, "/import/hardcover", "file", readFile(t, "../importer/hardcover/testdata/hardcover.csv"))
@@ -143,14 +144,14 @@ func TestExportAPI(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&ex); err != nil {
 		t.Fatal(err)
 	}
-	if ex.Format != "bibliobud" || ex.Version != 1 || ex.User.Username == "" || ex.ExportedAt.IsZero() {
+	if ex.Format != "bibliobud" || ex.Version != 2 || ex.User.Username == "" || ex.ExportedAt.IsZero() {
 		t.Errorf("header fields = %+v", ex)
 	}
 	if len(ex.Library) != 8 || len(ex.Shelves) != 3 || len(ex.Tags) != 2 {
 		t.Fatalf("%d entries, %d shelves, %d tags; want 8, 3, 2", len(ex.Library), len(ex.Shelves), len(ex.Tags))
 	}
 	first := ex.Library[0] // oldest added: Shared Shelf Story, 2022-11-02
-	if first.Book.Title != "Shared Shelf Story" || len(first.Copies) != 1 || len(first.Shelves) != 2 || len(first.Tags) != 2 {
+	if first.Book.Title != "Shared Shelf Story" || len(first.Copies) != 1 || len(first.Editions) != 1 || len(first.Shelves) != 2 || len(first.Tags) != 2 {
 		t.Errorf("first = %+v", first)
 	}
 

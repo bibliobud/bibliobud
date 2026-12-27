@@ -3,9 +3,11 @@ package importer_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +150,134 @@ func TestImportBothSourcesTwice(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM books WHERE isbn13 IS NULL`); n != 4 {
 		t.Errorf("%d books without ISBN, want 4", n)
+	}
+}
+
+// Two rows of one file that are editions of the same work: the first is
+// applied as always, and the second only adds to it.
+func TestImportTwoEditions(t *testing.T) {
+	f := newFixture(t)
+	hard := importer.Record{Row: 2, ISBN13: "9780306406157", Title: "Two", Status: library.StatusReading, Rating: 4,
+		Notes: "one", Shelves: []string{"a"}, Owned: true, Format: "hardcover"}
+	paper := importer.Record{Row: 3, ISBN13: "9781861972712", Title: "Two", Status: library.StatusRead, Rating: 4,
+		FinishedOn: "2024-02-01", Notes: "two", Shelves: []string{"b"}, Owned: true, Format: "paperback"}
+	src := importer.Source{Name: "fake", BookSource: books.SourceGoodreads,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) {
+			return []importer.Record{hard, paper}, nil, nil
+		}}
+	run := func() importer.Result {
+		t.Helper()
+		res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	// Not grouped: two entries, as the import never groups.
+	if res := run(); res.Created != 2 || res.ErrorCount != 0 {
+		t.Fatalf("not grouped: %+v", res)
+	}
+	a, b := f.entry(t, hard.ISBN13), f.entry(t, paper.ISBN13)
+	if err := f.lib.Remove(t.Context(), f.uid, a.Book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lib.Remove(t.Context(), f.uid, b.Book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lib.JoinWorks(t.Context(), b.Book.ID, a.Book.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i, created := range []int{1, 0} {
+		res := run()
+		if res.Created != created || res.Updated != 2-created || res.Failed != 0 {
+			t.Errorf("run %d: %+v", i, res)
+		}
+		if len(res.Errors) != 1 || res.Errors[0].Row != 3 || !strings.HasSuffix(res.Errors[0].Message, ": status read (kept reading)") {
+			t.Errorf("run %d: errors = %+v", i, res.Errors)
+		}
+		d := f.entry(t, paper.ISBN13)
+		if d.Status != library.StatusReading || d.Rating != 4 || d.FinishedOn != "2024-02-01" || d.Notes != "one\n\ntwo" ||
+			len(d.Shelves) != 2 || len(d.Copies) != 2 || d.Copies[0].BookID != a.Book.ID || d.Copies[1].BookID != b.Book.ID {
+			t.Errorf("run %d: entry = %+v", i, d)
+		}
+	}
+}
+
+// Importing the same file again after its two editions were joined changes
+// nothing, whichever row comes first. A changed row for the edition the
+// entry shows still updates it, and one for the other edition doesn't.
+func TestImportAfterJoin(t *testing.T) {
+	for _, shownFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shown edition first %v", shownFirst), func(t *testing.T) {
+			f := newFixture(t)
+			other := importer.Record{ISBN13: "9780306406157", Title: "Two", Status: library.StatusWanted, Rating: 3,
+				StartedOn: "2024-01-01", Notes: "one", Shelves: []string{"a"}, Owned: true}
+			shown := importer.Record{ISBN13: "9781861972712", Title: "Two", Status: library.StatusRead, Rating: 5,
+				FinishedOn: "2024-02-01", Notes: "two", Shelves: []string{"b"}, Owned: true}
+			run := func() importer.Result {
+				t.Helper()
+				recs := []importer.Record{other, shown}
+				if shownFirst {
+					slices.Reverse(recs)
+				}
+				recs[0].Row, recs[1].Row = 2, 3
+				src := importer.Source{Name: "fake", BookSource: books.SourceHardcover,
+					Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+				res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
+				if err != nil || res.Failed != 0 {
+					t.Fatalf("import: %+v, %v", res, err)
+				}
+				return res
+			}
+			same := func(what string, want library.Detail) {
+				t.Helper()
+				if got := f.entry(t, other.ISBN13); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s:\n got %+v\nwant %+v", what, got, want)
+				}
+			}
+			run()
+			a, b := f.entry(t, other.ISBN13), f.entry(t, shown.ISBN13)
+			if err := f.lib.JoinWorks(t.Context(), b.Book.ID, a.Book.ID); err != nil {
+				t.Fatal(err)
+			}
+			joined := f.entry(t, other.ISBN13)
+			if joined.Book.ID != b.Book.ID || joined.Status != library.StatusRead || joined.Rating != 5 ||
+				!strings.Contains(joined.Notes, "Joined on") {
+				t.Fatalf("joined = %+v", joined)
+			}
+
+			res := run()
+			same("same file again", joined)
+			reason := "your library shows another edition of this book"
+			if shownFirst {
+				reason = "an earlier row is for the same book"
+			}
+			want := reason + ", so this was left out: status wanted (kept read), rating 3 (kept 5)"
+			if len(res.Errors) != 1 || res.Errors[0].Message != want {
+				t.Errorf("errors = %+v, want %q", res.Errors, want)
+			}
+
+			other.Rating = 1
+			run()
+			same("changed row for the other edition", joined)
+
+			shown.Rating = 4
+			run()
+			joined.Rating = 4
+			same("changed row for the shown edition", joined)
+
+			// Edited notes stay, in one piece.
+			edited := "two, but better"
+			if _, _, err := f.lib.Update(t.Context(), f.uid, b.Book.ID, library.Patch{Notes: &edited}); err != nil {
+				t.Fatal(err)
+			}
+			shown.Notes = ""
+			run()
+			joined.Notes = edited + "\n\none"
+			same("edited notes", joined)
+			run()
+			same("edited notes, again", joined)
+		})
 	}
 }
 

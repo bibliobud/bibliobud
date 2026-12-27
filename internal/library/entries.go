@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bibliobud/bibliobud/internal/books"
 )
@@ -98,6 +99,17 @@ func (p Patch) Validate() error {
 // reports whether it created the entry. It returns a *ValidationError for
 // a bad value and ErrBookNotFound if the book doesn't exist.
 func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (Entry, bool, error) {
+	// Joining works can leave notes over the limit. Forms send them along
+	// with a new rating or date, so unchanged ones are let through.
+	if p.Notes != nil && utf8.RuneCountInString(*p.Notes) > MaxNotes {
+		same, err := s.hasNotes(ctx, userID, bookID, *p.Notes)
+		if err != nil {
+			return Entry{}, false, err
+		}
+		if same {
+			p.Notes = nil
+		}
+	}
 	if err := p.Validate(); err != nil {
 		return Entry{}, false, err
 	}
@@ -118,6 +130,19 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 		return Entry{}, false, fmt.Errorf("library: commit update: %w", err)
 	}
 	return e, created, nil
+}
+
+// hasNotes reports whether the user's entry for a book has these notes.
+func (s *Service) hasNotes(ctx context.Context, userID, bookID int64, notes string) (bool, error) {
+	workID, err := workOf(ctx, s.db, bookID)
+	if err != nil {
+		return false, err
+	}
+	e, err := s.entry(ctx, s.db, userID, workID)
+	if errors.Is(err, ErrNotInLibrary) {
+		return false, nil
+	}
+	return err == nil && e.Notes == notes, err
 }
 
 // applyPatch writes the set fields of p, already validated, to an entry
@@ -143,19 +168,55 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, workID int
 	if p.Notes != nil {
 		e.Notes = *p.Notes
 	}
+	return e, saveEntry(ctx, tx, userID, workID, e)
+}
+
+// saveEntry writes every field of e to an entry that exists.
+func saveEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, e Entry) error {
 	// No status and no rating are stored as NULL.
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE user_books SET status = NULLIF($1, ''), rating = NULLIF($2, 0),
-		 started_on = $3, finished_on = $4, notes = $5
-		 WHERE user_id = $6 AND work_id = $7`,
-		e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, userID, workID); err != nil {
-		return Entry{}, fmt.Errorf("library: update entry: %w", err)
+		`UPDATE user_books SET book_id = $1, status = NULLIF($2, ''), rating = NULLIF($3, 0),
+		 started_on = $4, finished_on = $5, notes = $6, added_at = $7
+		 WHERE user_id = $8 AND work_id = $9`,
+		e.Book.ID, e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, e.AddedAt.UTC(),
+		userID, workID); err != nil {
+		return fmt.Errorf("library: save entry: %w", err)
+	}
+	return nil
+}
+
+// ShowEdition makes the user's entry show this edition: its title, cover
+// and year. The user need not own a copy of it. It returns ErrNotInLibrary
+// if the book isn't in the library.
+func (s *Service) ShowEdition(ctx context.Context, userID, bookID int64) (Entry, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Entry{}, fmt.Errorf("library: begin show edition: %w", err)
+	}
+	defer tx.Rollback()
+	workID, err := workOf(ctx, tx, bookID)
+	if errors.Is(err, ErrBookNotFound) {
+		return Entry{}, ErrNotInLibrary
+	}
+	if err != nil {
+		return Entry{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE user_books SET book_id = $1 WHERE user_id = $2 AND work_id = $3`, bookID, userID, workID); err != nil {
+		return Entry{}, fmt.Errorf("library: show edition: %w", err)
+	}
+	e, err := s.entry(ctx, tx, userID, workID)
+	if err != nil {
+		return Entry{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Entry{}, fmt.Errorf("library: commit show edition: %w", err)
 	}
 	return e, nil
 }
 
-// Get returns the user's entry for a book with its copies, shelves and
-// tags. It returns ErrNotInLibrary if the book isn't in the library
+// Get returns the user's entry for a book with its editions, copies,
+// shelves and tags. It returns ErrNotInLibrary if the book isn't in the library
 // (including when no such book exists).
 func (s *Service) Get(ctx context.Context, userID, bookID int64) (Detail, error) {
 	workID, err := workOf(ctx, s.db, bookID)
@@ -170,7 +231,10 @@ func (s *Service) Get(ctx context.Context, userID, bookID int64) (Detail, error)
 		return Detail{}, err
 	}
 	d := Detail{Entry: e}
-	if d.Copies, err = s.copies(ctx, userID, workID); err != nil {
+	if d.Editions, err = books.Editions(ctx, s.db, workID); err != nil {
+		return Detail{}, err
+	}
+	if d.Copies, err = copiesOf(ctx, s.db, userID, workID); err != nil {
 		return Detail{}, err
 	}
 	if d.Shelves, err = s.refs(ctx,
