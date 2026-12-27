@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -74,7 +75,7 @@ func (o *output) String() string {
 // startTimeout is generous: a machine running the race detector is slow.
 const startTimeout = 30 * time.Second
 
-var listening = regexp.MustCompile(`msg=listening addr=(\S+)`)
+var listening = regexp.MustCompile(`msg=listening addr=(\S+) `)
 
 // waitFor waits until o matches re, and returns the match and its groups.
 func (o *output) waitFor(t *testing.T, re *regexp.Regexp) []string {
@@ -110,7 +111,11 @@ func startRun(t *testing.T, cfg config) *runningServer {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	s := &runningServer{log: &output{}, stop: cancel, result: make(chan error, 1)}
-	go func() { s.result <- run(ctx, slog.New(slog.NewTextHandler(s.log, nil)), cfg) }()
+	go func() {
+		err := run(ctx, slog.New(slog.NewTextHandler(s.log, nil)), cfg)
+		fmt.Fprintln(s.log, "run returned:", err) // waitFor prints it on a failed start
+		s.result <- err
+	}()
 	s.addr = s.log.waitFor(t, listening)[1]
 	return s
 }
