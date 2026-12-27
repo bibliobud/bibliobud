@@ -62,8 +62,12 @@ func TestCopiesPages(t *testing.T) {
 	other := e.insertBook(t, "Emma")
 	wantHTML(t, post(t, e.mux, fmt.Sprintf("/books/%d/copies/%d", other, c.ID), url.Values{"notes": {"x"}}, e.cookie()), http.StatusNotFound)
 
-	// Delete: the book stays, no longer owned.
-	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path+"?notice=saved")
+	// Delete: the page names the copy, the saved form's answer too. The book
+	// stays, no longer owned.
+	wantContains(t, element(t, body, fmt.Sprintf("#copy-%d-delete", c.ID)), "this copy (hardcover, Chilton",
+		"its condition, date and notes, and whether it is signed", "The book stays in your library.")
+	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path+"?notice=copy-deleted")
+	wantContains(t, wantHTML(t, get(t, e.mux, path+"?notice=copy-deleted", e.cookie()), http.StatusOK), `role="status">Copy deleted.`)
 	d, err = lib.Get(t.Context(), e.user.ID, id)
 	if err != nil || d.Owned() {
 		t.Fatalf("after delete: %+v, %v", d, err)
@@ -107,5 +111,5 @@ func TestCopiesOfAnotherEdition(t *testing.T) {
 	if w := post(t, e.mux, path(other), url.Values{"format": {"other"}}, e.cookie()); w.Code != http.StatusNotFound {
 		t.Errorf("under another book: status %d, want 404", w.Code)
 	}
-	wantRedirect(t, post(t, e.mux, path(hard)+"/delete", nil, e.cookie()), fmt.Sprintf("/books/%d?notice=saved", hard))
+	wantRedirect(t, post(t, e.mux, path(hard)+"/delete", nil, e.cookie()), fmt.Sprintf("/books/%d?notice=copy-deleted", hard))
 }

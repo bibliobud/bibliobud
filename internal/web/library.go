@@ -29,6 +29,8 @@ type libraryData struct {
 	Tags    []library.Collection
 	// Older is the link to the next page, or "" on the last page.
 	Older string
+	// Removed says that a book was just removed.
+	Removed bool
 }
 
 // libraryFilter is the query of a library page link.
@@ -94,7 +96,7 @@ func (s *Web) libraryPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := libraryData{Items: items, Filter: f}
+	data := libraryData{Items: items, Filter: f, Removed: q.Get("notice") == "removed"}
 	if data.Shelves, err = s.lib.Collections(r.Context(), u.ID, library.Shelf); err != nil {
 		s.serverError(w, r, err)
 		return
