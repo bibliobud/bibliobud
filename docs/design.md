@@ -579,6 +579,9 @@ The code is `internal/auth`.
 Pages: library (filter by status, shelf or tag), book detail, scan, add
 book, search, shelves, tags, import, settings, add a user, login and signup.
 
+How pages look, behave and are worded is in [style-guide.md](style-guide.md).
+Read it before changing one.
+
 Book pages:
 
 - `/scan` scans a barcode or takes a typed ISBN. `/scan?isbn=…` looks the
