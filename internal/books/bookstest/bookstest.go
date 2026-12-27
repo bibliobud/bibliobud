@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +17,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/books"
 )
 
-// Edition is what the fake /api/books endpoint returns for an ISBN key.
+// Edition is what the fake Read API (/api/volumes) returns for an ISBN.
 type Edition struct {
 	Title       string
 	Authors     []string
@@ -26,7 +27,7 @@ type Edition struct {
 	CoverID     int64 // 0 for none
 
 	// Work is the work's key without "/works/", or "". WorkAuthors are the
-	// authors on the work, which a search for the ISBN answers with.
+	// authors on the work, if they differ from the edition's.
 	Work        string
 	WorkAuthors []string
 }
@@ -47,7 +48,7 @@ type OpenLibrary struct {
 	*httptest.Server
 
 	mu       sync.Mutex
-	editions map[string]Edition // keyed "ISBN:<isbn>"
+	editions map[string]Edition // by ISBN
 	docs     []SearchDoc
 	status   int    // when non-zero, every request answers this status
 	retry    string // Retry-After sent with status, if any
@@ -88,7 +89,7 @@ func NewService(t testing.TB, db *sql.DB) (*books.Service, *OpenLibrary) {
 func (o *OpenLibrary) AddEdition(isbn string, e Edition) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.editions["ISBN:"+isbn] = e
+	o.editions[isbn] = e
 }
 
 // SetSearch sets the works every search returns.
@@ -125,44 +126,15 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if isbn, ok := strings.CutPrefix(r.URL.Path, "/api/volumes/brief/isbn/"); ok {
+		o.serveEdition(w, strings.TrimSuffix(isbn, ".json"))
+		return
+	}
 	switch r.URL.Path {
-	case "/api/books":
-		out := map[string]any{}
-		for _, key := range strings.Split(r.URL.Query().Get("bibkeys"), ",") {
-			e, ok := o.editions[key]
-			if !ok {
-				continue
-			}
-			var authors []map[string]string
-			for _, a := range e.Authors {
-				authors = append(authors, map[string]string{"name": a})
-			}
-			ed := map[string]any{
-				"title": e.Title, "authors": authors,
-				"publish_date": e.PublishDate, "number_of_pages": e.Pages,
-			}
-			if e.Publisher != "" {
-				ed["publishers"] = []string{e.Publisher}
-			}
-			if e.CoverID != 0 {
-				ed["covers"] = []int64{e.CoverID}
-			}
-			if e.Work != "" {
-				ed["works"] = []map[string]string{{"key": "/works/" + e.Work}}
-			}
-			out[key] = map[string]any{"details": ed}
-		}
-		_ = json.NewEncoder(w).Encode(out)
 	case "/search.json":
 		docs := []map[string]any{}
 		o.LastSearch.Store(r.URL.Query().Get("q"))
-		if isbn, ok := strings.CutPrefix(r.URL.Query().Get("q"), "isbn:"); ok {
-			if e, ok := o.editions["ISBN:"+isbn]; ok {
-				docs = append(docs, map[string]any{"author_name": e.WorkAuthors})
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
-			return
-		}
+		fields := strings.Split(r.URL.Query().Get("fields"), ",")
 		for _, d := range o.docs {
 			ed := map[string]any{"title": d.Title, "isbn": d.ISBNs}
 			if d.Publisher != "" {
@@ -174,13 +146,58 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 			if d.CoverID != 0 {
 				ed["cover_i"] = d.CoverID
 			}
+			editions := []any{ed}
+			if !slices.Contains(fields, "key") {
+				editions = []any{} // as the real one does
+			}
 			docs = append(docs, map[string]any{
 				"title": d.Title, "author_name": d.Authors,
-				"editions": map[string]any{"docs": []any{ed}},
+				"editions": map[string]any{"docs": editions},
 			})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// serveEdition answers like the real one: it finds an edition filed under
+// the ISBN-10 too, and sends [] if there is none.
+func (o *OpenLibrary) serveEdition(w http.ResponseWriter, isbn string) {
+	e, ok := o.editions[isbn]
+	if isbn10, has10 := books.ISBN10(isbn); !ok && has10 {
+		e, ok = o.editions[isbn10]
+	}
+	if !ok {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+	names := func(authors []string) []map[string]string {
+		var out []map[string]string
+		for _, a := range authors {
+			out = append(out, map[string]string{"name": a})
+		}
+		return out
+	}
+	details := map[string]any{
+		"title": e.Title, "authors": names(e.Authors),
+		"publish_date": e.PublishDate, "number_of_pages": e.Pages,
+	}
+	if e.Publisher != "" {
+		details["publishers"] = []string{e.Publisher}
+	}
+	if e.CoverID != 0 {
+		details["covers"] = []int64{e.CoverID}
+	}
+	if e.Work != "" {
+		details["works"] = []map[string]string{{"key": "/works/" + e.Work}}
+	}
+	workAuthors := e.WorkAuthors
+	if workAuthors == nil {
+		workAuthors = e.Authors
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"records": map[string]any{"/books/OL1M": map[string]any{
+		"data":    map[string]any{"authors": names(workAuthors)},
+		"details": map[string]any{"details": details},
+	}}})
 }
