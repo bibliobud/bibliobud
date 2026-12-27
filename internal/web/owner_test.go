@@ -117,3 +117,17 @@ func TestOwnerPagesForOthers(t *testing.T) {
 		wantHTML(t, post(t, e.mux, p, nil, e.cookie()), http.StatusForbidden)
 	}
 }
+
+// Three copies of one book are three pairs, and each link says which one it
+// compares.
+func TestCompareLinksHaveNames(t *testing.T) {
+	e := newTestEnv(t)
+	for year := 2001; year <= 2003; year++ {
+		id := e.insertBook(t, "Dune")
+		if _, err := e.db.ExecContext(t.Context(), `UPDATE books SET publisher = 'Ace', published_year = $1, isbn13 = NULL WHERE id = $2`, year, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := wantHTML(t, get(t, e.mux, "/duplicates", e.cookie()), http.StatusOK)
+	wantContains(t, body, "Dune: Ace 2002 and Ace 2001<", "Dune: Ace 2003 and Ace 2001<", "Dune: Ace 2003 and Ace 2002<")
+}
