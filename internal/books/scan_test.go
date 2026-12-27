@@ -12,10 +12,10 @@ import (
 )
 
 func TestColumns(t *testing.T) {
-	if got, want := books.Columns(""), "id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at"; got != want {
+	if got, want := books.Columns(""), "id, work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at"; got != want {
 		t.Errorf("Columns(\"\") = %q, want %q", got, want)
 	}
-	if got, want := books.Columns("b"), "b.id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.created_at"; got != want {
+	if got, want := books.Columns("b"), "b.id, b.work_id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.created_at"; got != want {
 		t.Errorf("Columns(\"b\") = %q, want %q", got, want)
 	}
 }
@@ -62,8 +62,8 @@ func TestScanMalformedAuthors(t *testing.T) {
 	db := dbtest.Open(t)
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO books (title, authors, publisher, cover_url, source, created_at)
-		 VALUES ('Bad', 'not json', '', '', 'manual', $1)`, time.Now().UTC()); err != nil {
+		`INSERT INTO books (work_id, title, authors, publisher, cover_url, source, created_at)
+		 VALUES ($1, 'Bad', 'not json', '', '', 'manual', $2)`, dbtest.NewWork(t, db), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := books.Scan(db.QueryRowContext(ctx, `SELECT `+books.Columns("")+` FROM books`)); err == nil {

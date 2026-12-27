@@ -372,6 +372,13 @@ for `database ready … schema_version=N`. An older binary refuses to
 start on a database that a newer one migrated, so to roll back, restore
 the backup taken before the upgrade.
 
+If a migration fails, the server logs the error and stops, and the database
+stays as it was. The old version still opens it.
+
+**From v0.2.0 or older:** this upgrade rebuilds the library tables, so it needs
+free disk space of about twice the size of the database while it runs. All data
+is kept.
+
 ## Settings
 
 Every setting is a flag and a `BIBLIOBUD_*` environment variable (flag

@@ -318,7 +318,7 @@ func TestSimultaneousEdits(t *testing.T) {
 		if d.Status != status || d.Rating != rating || d.StartedOn != date || d.FinishedOn != date || d.Notes != notes {
 			t.Fatalf("round %d: an entry edit was lost: %+v", round, d.Entry)
 		}
-		if want := (Copy{ID: c.ID, BookID: bid, Format: format, Signed: signed, AcquiredOn: date, Notes: notes}); d.Copies[0] != want {
+		if want := (Copy{ID: c.ID, WorkID: c.WorkID, BookID: bid, Format: format, Signed: signed, AcquiredOn: date, Notes: notes}); d.Copies[0] != want {
 			t.Fatalf("round %d: a copy edit was lost: %+v, want %+v", round, d.Copies[0], want)
 		}
 		if got := must[[]Collection](t)(s.Collections(ctx, uid, Shelf))[0]; got.Name != name || got.Position != position {

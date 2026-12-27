@@ -65,7 +65,7 @@ func TestMigrateEmbedded(t *testing.T) {
 	if v != len(shippedMigrations) {
 		t.Fatalf("version = %d, want %d", v, len(shippedMigrations))
 	}
-	for _, table := range []string{"books", "users", "sessions", "user_books", "copies",
+	for _, table := range []string{"works", "books", "users", "sessions", "user_books", "copies",
 		"shelves", "shelf_books", "tags", "book_tags"} {
 		if !tableExists(t, conn, table) {
 			t.Errorf("table %s missing", table)
@@ -100,11 +100,7 @@ func TestMigrateEmbedded(t *testing.T) {
 // only the first migration: the oldest user becomes the owner, and
 // everything stored stays.
 func TestMigrateOwner(t *testing.T) {
-	first, err := fs.ReadFile(migrationFS, "migrations/0001_init.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := fstest.MapFS{"0001_init.sql": {Data: first}}
+	old := subset(t, "0001_init.sql")
 
 	t.Run("two users", func(t *testing.T) {
 		conn := openRaw(t)
@@ -198,11 +194,12 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 	if tableExists(t, conn, "half") {
 		t.Error("failed migration left table half behind")
 	}
-	if !tableExists(t, conn, "ok") {
-		t.Error("earlier migration was lost")
+	// All or nothing: the one before it isn't kept either.
+	if tableExists(t, conn, "ok") {
+		t.Error("the migration before the failed one was kept")
 	}
-	if got := appliedVersions(t, conn); len(got) != 1 || got[0] != 1 {
-		t.Errorf("applied = %v, want [1]", got)
+	if got := appliedVersions(t, conn); len(got) != 0 {
+		t.Errorf("applied = %v, want none", got)
 	}
 }
 
@@ -263,6 +260,7 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 var shippedMigrations = map[string]string{
 	"0001_init.sql":  "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
 	"0002_owner.sql": "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
+	"0003_works.sql": "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
 }
 
 func TestShippedMigrations(t *testing.T) {
@@ -293,4 +291,18 @@ func TestShippedMigrations(t *testing.T) {
 			t.Errorf("%s was deleted: shipped migrations are never removed", name)
 		}
 	}
+}
+
+// subset returns only the named migrations.
+func subset(t *testing.T, names ...string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	for _, name := range names {
+		b, err := fs.ReadFile(migrationFS, "migrations/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = &fstest.MapFile{Data: b}
+	}
+	return out
 }

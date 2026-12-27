@@ -243,8 +243,8 @@ func wantBody(t *testing.T, resp *http.Response, status int, want string) {
 func links(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(),
-		`SELECT 'shelf', shelf_id, book_id FROM shelf_books UNION ALL
-		 SELECT 'tag', tag_id, book_id FROM book_tags ORDER BY 1, 2, 3`)
+		`SELECT 'shelf', l.shelf_id, b.id FROM shelf_books l JOIN books b ON b.work_id = l.work_id UNION ALL
+		 SELECT 'tag', l.tag_id, b.id FROM book_tags l JOIN books b ON b.work_id = l.work_id ORDER BY 1, 2, 3`)
 	if err != nil {
 		t.Fatal(err)
 	}

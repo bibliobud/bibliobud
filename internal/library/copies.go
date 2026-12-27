@@ -7,12 +7,12 @@ import (
 	"fmt"
 )
 
-const copyColumns = `id, book_id, format, condition, signed, acquired_on, notes`
+const copyColumns = `id, work_id, book_id, format, condition, signed, acquired_on, notes`
 
 func scanCopy(row scanner) (Copy, error) {
 	var c Copy
 	var acquired sql.NullTime
-	if err := row.Scan(&c.ID, &c.BookID, &c.Format, &c.Condition, &c.Signed, &acquired, &c.Notes); err != nil {
+	if err := row.Scan(&c.ID, &c.WorkID, &c.BookID, &c.Format, &c.Condition, &c.Signed, &acquired, &c.Notes); err != nil {
 		return Copy{}, err
 	}
 	c.AcquiredOn = formatDate(acquired)
@@ -80,18 +80,29 @@ func (s *Service) AddCopy(ctx context.Context, userID, bookID int64, in CopyInpu
 		return Copy{}, fmt.Errorf("library: begin add copy: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
+	workID, _, err := s.ensureEntry(ctx, tx, userID, bookID)
+	if err != nil {
 		return Copy{}, err
 	}
-	c, err := scanCopy(tx.QueryRowContext(ctx,
-		`INSERT INTO copies (user_id, book_id, format, condition, signed, acquired_on, notes)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+copyColumns,
-		userID, bookID, in.Format, in.Condition, in.Signed, nullDate(in.AcquiredOn), in.Notes))
+	c, err := insertCopy(ctx, tx, userID, workID, bookID, in)
 	if err != nil {
-		return Copy{}, fmt.Errorf("library: add copy: %w", err)
+		return Copy{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Copy{}, fmt.Errorf("library: commit add copy: %w", err)
+	}
+	return c, nil
+}
+
+// insertCopy stores a copy, already validated, of the edition bookID. The
+// caller has already ensured the entry for workID, that edition's work.
+func insertCopy(ctx context.Context, q queryer, userID, workID, bookID int64, in CopyInput) (Copy, error) {
+	c, err := scanCopy(q.QueryRowContext(ctx,
+		`INSERT INTO copies (user_id, work_id, book_id, format, condition, signed, acquired_on, notes)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+copyColumns,
+		userID, workID, bookID, in.Format, in.Condition, in.Signed, nullDate(in.AcquiredOn), in.Notes))
+	if err != nil {
+		return Copy{}, fmt.Errorf("library: add copy: %w", err)
 	}
 	return c, nil
 }
@@ -115,11 +126,11 @@ func (s *Service) getCopy(ctx context.Context, q queryer, userID, copyID int64) 
 	return c, nil
 }
 
-// Copies returns the user's copies of a book, oldest first. It is empty,
-// not nil, when there are none.
-func (s *Service) Copies(ctx context.Context, userID, bookID int64) ([]Copy, error) {
+// copies returns the user's copies of a work, in any edition, oldest
+// first. It is empty, not nil, when there are none.
+func (s *Service) copies(ctx context.Context, userID, workID int64) ([]Copy, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+copyColumns+` FROM copies WHERE user_id = $1 AND book_id = $2 ORDER BY id`, userID, bookID)
+		`SELECT `+copyColumns+` FROM copies WHERE user_id = $1 AND work_id = $2 ORDER BY id`, userID, workID)
 	if err != nil {
 		return nil, fmt.Errorf("library: list copies: %w", err)
 	}

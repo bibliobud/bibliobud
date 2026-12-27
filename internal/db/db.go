@@ -31,11 +31,12 @@ const maxOpenConns = 8
 // Open opens the SQLite database at path, creating the file and its parent
 // directory if they are missing. It does not run migrations; call Migrate.
 //
-// Every connection has foreign keys on, WAL journaling, a busy timeout,
-// and stores times in UTC. Transactions begin IMMEDIATE, so a transaction
-// takes the write lock when it starts and waits for it, rather than
-// failing with SQLITE_BUSY when a read turns into a write. Run read-only
-// queries outside a transaction so they don't take that lock.
+// Every connection has foreign keys on, WAL journaling, a busy timeout and
+// temporary data in memory, and stores times in UTC. Transactions begin
+// IMMEDIATE, so a transaction takes the write lock when it starts and waits
+// for it, rather than failing with SQLITE_BUSY when a read turns into a
+// write. Run read-only queries outside a transaction so they don't take
+// that lock.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if path == "" {
 		return nil, fmt.Errorf("db: empty database path")
@@ -74,6 +75,10 @@ func dsn(path string) string {
 	q.Set("_synchronous", "NORMAL")
 	q.Set("_foreign_keys", "1")
 	q.Set("_txlock", "immediate")
+	// Keep temporary data in memory: large statements, such as a migration
+	// that rebuilds a table, otherwise need a writable temp directory, and
+	// a container run with --read-only has none.
+	q.Set("_pragma", "temp_store(MEMORY)")
 	// Write time.Time values as "2006-01-02 15:04:05.999999999-07:00" in
 	// UTC, so every stored timestamp has one offset and sorts as text in
 	// time order. Columns declared DATE or TIMESTAMP scan back as
@@ -98,6 +103,13 @@ func check(ctx context.Context, db *sql.DB) error {
 	}
 	if fk != 1 {
 		return fmt.Errorf("foreign_keys is off")
+	}
+	var temp int
+	if err := db.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&temp); err != nil {
+		return err
+	}
+	if temp != 2 {
+		return fmt.Errorf("temp_store is %d, want 2 (memory)", temp)
 	}
 	return nil
 }

@@ -64,14 +64,24 @@ func (f *fixture) user(name string) int64 {
 		name, name+"@example.com", now)
 }
 
-func (f *fixture) book(isbn any) int64 {
+// edition is a stored book and its work.
+type edition struct{ book, work int64 }
+
+// book stores a book that is the only edition of a new work.
+func (f *fixture) book(isbn any) edition {
 	f.t.Helper()
-	return f.id(`INSERT INTO books (isbn13, title, source, created_at) VALUES ($1, 'Dune', 'manual', $2)`, isbn, now)
+	return f.editionOf(dbtest.NewWork(f.t, f.db), isbn)
 }
 
-func (f *fixture) addToLibrary(user, book int64) {
+func (f *fixture) editionOf(work int64, isbn any) edition {
 	f.t.Helper()
-	f.exec(`INSERT INTO user_books (user_id, book_id, added_at) VALUES ($1, $2, $3)`, user, book, now)
+	return edition{work: work, book: f.id(
+		`INSERT INTO books (work_id, isbn13, title, source, created_at) VALUES ($1, $2, 'Dune', 'manual', $3)`, work, isbn, now)}
+}
+
+func (f *fixture) addToLibrary(user int64, e edition) {
+	f.t.Helper()
+	f.exec(insertEntry, user, e.work, e.book, now)
 }
 
 func (f *fixture) shelf(user int64, name string) int64 {
@@ -85,17 +95,19 @@ func (f *fixture) tag(user int64, name string) int64 {
 }
 
 const (
-	insertCopy      = `INSERT INTO copies (user_id, book_id) VALUES ($1, $2)`
-	insertShelfBook = `INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, $4)`
-	insertBookTag   = `INSERT INTO book_tags (user_id, book_id, tag_id) VALUES ($1, $2, $3)`
+	insertEntry     = `INSERT INTO user_books (user_id, work_id, book_id, added_at) VALUES ($1, $2, $3, $4)`
+	insertCopy      = `INSERT INTO copies (user_id, work_id, book_id) VALUES ($1, $2, $3)`
+	insertShelfBook = `INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at) VALUES ($1, $2, $3, $4)`
+	insertBookTag   = `INSERT INTO book_tags (user_id, work_id, tag_id) VALUES ($1, $2, $3)`
 )
 
 func TestBooksISBN(t *testing.T) {
 	f := newFixture(t)
+	w := dbtest.NewWork(t, f.db)
 	f.book("9780441013593")
-	f.fails(`INSERT INTO books (isbn13, title, source, created_at) VALUES ($1, 'Dup', 'manual', $2)`, "9780441013593", now)
-	f.fails(`INSERT INTO books (isbn13, title, source, created_at) VALUES ($1, 'Short', 'manual', $2)`, "044101359", now)
-	f.fails(`INSERT INTO books (isbn13, title, source, created_at) VALUES ($1, 'Empty', 'manual', $2)`, "", now)
+	f.fails(`INSERT INTO books (work_id, isbn13, title, source, created_at) VALUES ($1, $2, 'Dup', 'manual', $3)`, w, "9780441013593", now)
+	f.fails(`INSERT INTO books (work_id, isbn13, title, source, created_at) VALUES ($1, $2, 'Short', 'manual', $3)`, w, "044101359", now)
+	f.fails(`INSERT INTO books (work_id, isbn13, title, source, created_at) VALUES ($1, $2, 'Empty', 'manual', $3)`, w, "", now)
 
 	// Any number of books can have no ISBN.
 	f.book(nil)
@@ -107,12 +119,13 @@ func TestBooksISBN(t *testing.T) {
 
 func TestBooksChecks(t *testing.T) {
 	f := newFixture(t)
-	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('', 'manual', $1)`, now)
-	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('T', '', $1)`, now)
-	f.fails(`INSERT INTO books (title, source, created_at) VALUES ('T', 'manual', $1)`, nil)
-	f.fails(`INSERT INTO books (title, source, created_at, page_count) VALUES ('T', 'manual', $1, 0)`, now)
+	w := dbtest.NewWork(t, f.db)
+	f.fails(`INSERT INTO books (work_id, title, source, created_at) VALUES ($1, '', 'manual', $2)`, w, now)
+	f.fails(`INSERT INTO books (work_id, title, source, created_at) VALUES ($1, 'T', '', $2)`, w, now)
+	f.fails(`INSERT INTO books (work_id, title, source, created_at) VALUES ($1, 'T', 'manual', $2)`, w, nil)
+	f.fails(`INSERT INTO books (work_id, title, source, created_at, page_count) VALUES ($1, 'T', 'manual', $2, 0)`, w, now)
 	for _, src := range []string{"openlibrary", "manual", "goodreads", "hardcover"} {
-		f.exec(`INSERT INTO books (title, source, created_at) VALUES ('T', $1, $2)`, src, now)
+		f.exec(`INSERT INTO books (work_id, title, source, created_at) VALUES ($1, 'T', $2, $3)`, w, src, now)
 	}
 
 	var authors, publisher string
@@ -143,7 +156,7 @@ func TestUserBooksChecks(t *testing.T) {
 	f := newFixture(t)
 	u, b := f.user("alice"), f.book(nil)
 	f.addToLibrary(u, b)
-	f.fails(`INSERT INTO user_books (user_id, book_id, added_at) VALUES ($1, $2, $3)`, u, b, now)
+	f.fails(insertEntry, u, b.work, b.book, now)
 
 	for _, s := range []any{"wanted", "reading", "read", "dnf", nil} {
 		f.exec(`UPDATE user_books SET status = $1`, s)
@@ -166,8 +179,8 @@ func TestUserBooksChecks(t *testing.T) {
 	}
 
 	// Unknown user or book.
-	f.fails(`INSERT INTO user_books (user_id, book_id, added_at) VALUES ($1, 999, $2)`, u, now)
-	f.fails(`INSERT INTO user_books (user_id, book_id, added_at) VALUES (999, $1, $2)`, b, now)
+	f.fails(insertEntry, u, 999, b.book, now)
+	f.fails(insertEntry, 999, b.work, b.book, now)
 }
 
 func TestNamesUniquePerUserIgnoringCase(t *testing.T) {
@@ -212,24 +225,24 @@ func TestLibraryAnchor(t *testing.T) {
 	bobShelf, bobTag := f.shelf(bob, "s"), f.tag(bob, "t")
 
 	// Not in alice's library yet.
-	f.fails(insertCopy, alice, b)
-	f.fails(insertShelfBook, aliceShelf, alice, b, now)
-	f.fails(insertBookTag, alice, b, aliceTag)
+	f.fails(insertCopy, alice, b.work, b.book)
+	f.fails(insertShelfBook, aliceShelf, alice, b.work, now)
+	f.fails(insertBookTag, alice, b.work, aliceTag)
 
 	f.addToLibrary(alice, b)
-	f.exec(insertCopy, alice, b)
-	f.exec(insertShelfBook, aliceShelf, alice, b, now)
-	f.exec(insertBookTag, alice, b, aliceTag)
+	f.exec(insertCopy, alice, b.work, b.book)
+	f.exec(insertShelfBook, aliceShelf, alice, b.work, now)
+	f.exec(insertBookTag, alice, b.work, aliceTag)
 
 	// Bob's shelf and tag can't hold alice's entry.
-	f.fails(insertShelfBook, bobShelf, alice, b, now)
-	f.fails(insertShelfBook, bobShelf, bob, b, now)
-	f.fails(insertBookTag, alice, b, bobTag)
-	f.fails(insertBookTag, bob, b, bobTag)
+	f.fails(insertShelfBook, bobShelf, alice, b.work, now)
+	f.fails(insertShelfBook, bobShelf, bob, b.work, now)
+	f.fails(insertBookTag, alice, b.work, bobTag)
+	f.fails(insertBookTag, bob, b.work, bobTag)
 
 	// Duplicates.
-	f.fails(insertShelfBook, aliceShelf, alice, b, now)
-	f.fails(insertBookTag, alice, b, aliceTag)
+	f.fails(insertShelfBook, aliceShelf, alice, b.work, now)
+	f.fails(insertBookTag, alice, b.work, aliceTag)
 }
 
 func TestRemoveFromLibraryCascades(t *testing.T) {
@@ -238,18 +251,18 @@ func TestRemoveFromLibraryCascades(t *testing.T) {
 	b := f.book(nil)
 	shelf, tag := f.shelf(alice, "s"), f.tag(alice, "t")
 	f.addToLibrary(alice, b)
-	f.exec(insertCopy, alice, b)
-	f.exec(insertCopy, alice, b)
-	f.exec(insertShelfBook, shelf, alice, b, now)
-	f.exec(insertBookTag, alice, b, tag)
+	f.exec(insertCopy, alice, b.work, b.book)
+	f.exec(insertCopy, alice, b.work, b.book)
+	f.exec(insertShelfBook, shelf, alice, b.work, now)
+	f.exec(insertBookTag, alice, b.work, tag)
 
 	// Bob has the same book; his entry must survive.
 	bobShelf := f.shelf(bob, "s")
 	f.addToLibrary(bob, b)
-	f.exec(insertCopy, bob, b)
-	f.exec(insertShelfBook, bobShelf, bob, b, now)
+	f.exec(insertCopy, bob, b.work, b.book)
+	f.exec(insertShelfBook, bobShelf, bob, b.work, now)
 
-	f.exec(`DELETE FROM user_books WHERE user_id = $1 AND book_id = $2`, alice, b)
+	f.exec(`DELETE FROM user_books WHERE user_id = $1 AND work_id = $2`, alice, b.work)
 
 	for table, want := range map[string]int{
 		"user_books":  1, // bob's
@@ -271,8 +284,8 @@ func TestDeleteShelfAndTagRemoveOnlyLinks(t *testing.T) {
 	u, b := f.user("alice"), f.book(nil)
 	shelf, tag := f.shelf(u, "s"), f.tag(u, "t")
 	f.addToLibrary(u, b)
-	f.exec(insertShelfBook, shelf, u, b, now)
-	f.exec(insertBookTag, u, b, tag)
+	f.exec(insertShelfBook, shelf, u, b.work, now)
+	f.exec(insertBookTag, u, b.work, tag)
 
 	f.exec(`DELETE FROM shelves WHERE id = $1`, shelf)
 	f.exec(`DELETE FROM tags WHERE id = $1`, tag)
@@ -288,10 +301,49 @@ func TestSharedBookCannotBeDeletedWhileUsed(t *testing.T) {
 	f := newFixture(t)
 	u, b := f.user("alice"), f.book(nil)
 	f.addToLibrary(u, b)
-	f.fails(`DELETE FROM books WHERE id = $1`, b)
+	f.fails(`DELETE FROM books WHERE id = $1`, b.book)
 
-	f.exec(`DELETE FROM user_books WHERE book_id = $1`, b)
-	f.exec(`DELETE FROM books WHERE id = $1`, b)
+	f.exec(`DELETE FROM user_books WHERE book_id = $1`, b.book)
+	f.exec(`DELETE FROM books WHERE id = $1`, b.book)
+}
+
+// TestEditionMustBelongToWork checks that an entry and a copy can only
+// name an edition of their own work. That is checked at commit, so one
+// transaction can move an edition with everything that uses it.
+func TestEditionMustBelongToWork(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("alice")
+	hardback, other := f.book(nil), f.book(nil)
+	paperback := f.editionOf(hardback.work, nil)
+	f.addToLibrary(u, hardback)
+	f.exec(insertCopy, u, hardback.work, paperback.book)
+
+	f.fails(insertCopy, u, hardback.work, other.book)
+	f.fails(insertEntry, u, other.work, hardback.book, now)
+	f.fails(`UPDATE user_books SET book_id = $1`, other.book)
+	f.fails(`UPDATE books SET work_id = $1 WHERE id = $2`, other.work, paperback.book)
+	f.fails(`DELETE FROM works WHERE id = $1`, hardback.work)
+
+	tx, err := f.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, step := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE books SET work_id = $1 WHERE id = $2`, []any{other.work, paperback.book}},
+		{insertEntry, []any{u, other.work, paperback.book, now}},
+		{`UPDATE copies SET work_id = $1 WHERE book_id = $2`, []any{other.work, paperback.book}},
+	} {
+		if _, err := tx.ExecContext(t.Context(), step.query, step.args...); err != nil {
+			t.Fatalf("%s: %v", step.query, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("moving an edition with its copy: %v", err)
+	}
 }
 
 func TestDeleteUserCascades(t *testing.T) {
@@ -301,9 +353,9 @@ func TestDeleteUserCascades(t *testing.T) {
 	for _, u := range []int64{alice, bob} {
 		shelf, tag := f.shelf(u, "s"), f.tag(u, "t")
 		f.addToLibrary(u, b)
-		f.exec(insertCopy, u, b)
-		f.exec(insertShelfBook, shelf, u, b, now)
-		f.exec(insertBookTag, u, b, tag)
+		f.exec(insertCopy, u, b.work, b.book)
+		f.exec(insertShelfBook, shelf, u, b.work, now)
+		f.exec(insertBookTag, u, b.work, tag)
 		f.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $3)`,
 			strings.Repeat(string(rune('a'+u)), 64), u, now)
 	}
@@ -324,7 +376,7 @@ func TestCopyDefaults(t *testing.T) {
 	f := newFixture(t)
 	u, b := f.user("alice"), f.book(nil)
 	f.addToLibrary(u, b)
-	id := f.id(insertCopy, u, b)
+	id := f.id(insertCopy, u, b.work, b.book)
 
 	var signed bool
 	var format string

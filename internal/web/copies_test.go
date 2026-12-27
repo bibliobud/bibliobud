@@ -21,11 +21,11 @@ func TestCopiesPages(t *testing.T) {
 	wantRedirect(t, post(t, e.mux, path+"/copies", url.Values{
 		"format": {"paperback"}, "condition": {"very_good"}, "signed": {"1"}, "acquired_on": {"2020-05-01"}, "notes": {"gift"},
 	}, e.cookie()), path+"?notice=saved")
-	copies, err := lib.Copies(t.Context(), e.user.ID, id)
-	if err != nil || len(copies) != 1 {
-		t.Fatalf("copies = %v, %v", copies, err)
+	d, err := lib.Get(t.Context(), e.user.ID, id)
+	if err != nil || len(d.Copies) != 1 {
+		t.Fatalf("copies = %v, %v", d.Copies, err)
 	}
-	c := copies[0]
+	c := d.Copies[0]
 	if c.Format != "paperback" || c.Condition != "very_good" || !c.Signed || c.AcquiredOn != "2020-05-01" || c.Notes != "gift" {
 		t.Fatalf("copy = %+v", c)
 	}
@@ -64,7 +64,7 @@ func TestCopiesPages(t *testing.T) {
 
 	// Delete: the book stays, no longer owned.
 	wantRedirect(t, post(t, e.mux, copyPath+"/delete", nil, e.cookie()), path+"?notice=saved")
-	d, err := lib.Get(t.Context(), e.user.ID, id)
+	d, err = lib.Get(t.Context(), e.user.ID, id)
 	if err != nil || d.Owned() {
 		t.Fatalf("after delete: %+v, %v", d, err)
 	}

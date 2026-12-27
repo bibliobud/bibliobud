@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/db/dbtest"
 )
 
 // isbnSeq makes each test book's ISBN unique.
@@ -22,9 +23,9 @@ func insertBook(t *testing.T, db *sql.DB, title string) int64 {
 	t.Helper()
 	var id int64
 	err := db.QueryRowContext(t.Context(),
-		`INSERT INTO books (isbn13, title, authors, publisher, published_year, source, created_at)
-		 VALUES ($1, $2, '["Frank Herbert"]', 'Chilton', 1965, 'manual', $3) RETURNING id`,
-		fmt.Sprintf("978%010d", isbnSeq.Add(1)), title, time.Now().UTC()).Scan(&id)
+		`INSERT INTO books (work_id, isbn13, title, authors, publisher, published_year, source, created_at)
+		 VALUES ($1, $2, $3, '["Frank Herbert"]', 'Chilton', 1965, 'manual', $4) RETURNING id`,
+		dbtest.NewWork(t, db), fmt.Sprintf("978%010d", isbnSeq.Add(1)), title, time.Now().UTC()).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}

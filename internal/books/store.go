@@ -19,11 +19,11 @@ const (
 )
 
 // columnNames are the books columns in the order Scan reads them.
-var columnNames = []string{"id", "isbn13", "title", "authors", "publisher",
+var columnNames = []string{"id", "work_id", "isbn13", "title", "authors", "publisher",
 	"published_year", "page_count", "cover_url", "source", "created_at"}
 
 // Columns returns the books columns Scan reads, comma-separated, each
-// qualified with alias ("b" gives "b.id, b.isbn13, ..."). An empty alias
+// qualified with alias ("b" gives "b.id, b.work_id, ..."). An empty alias
 // leaves them unqualified. alias goes into the SQL as it is, so it must be
 // a constant identifier, never user input.
 func Columns(alias string) string {
@@ -48,7 +48,7 @@ func Scan(row interface{ Scan(dest ...any) error }, extra ...any) (Book, error) 
 		year    sql.NullInt64
 		pages   sql.NullInt64
 	)
-	dest := append([]any{&b.ID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
+	dest := append([]any{&b.ID, &b.WorkID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return Book{}, err
 	}
@@ -94,32 +94,18 @@ func (s *Service) ByISBN(ctx context.Context, isbn string) (Book, error) {
 	return b, nil
 }
 
-// Add validates nb and stores it as a new book. Text fields are trimmed
-// and empty authors dropped. A book with the same ISBN is never changed:
-// Add returns an *ExistsError naming it instead. Bad input gives a
-// *ValidationError.
+// Add validates nb and stores it as a new book, the only edition of a new
+// work. Text fields are trimmed and empty authors dropped. A book with the
+// same ISBN is never changed: Add returns an *ExistsError naming it
+// instead. Bad input gives a *ValidationError.
 func (s *Service) Add(ctx context.Context, nb NewBook) (Book, error) {
 	b, err := s.validate(nb)
 	if err != nil {
 		return Book{}, err
 	}
-	authors, err := encodeAuthors(b.Authors)
-	if err != nil {
-		return Book{}, err
-	}
 	b.CreatedAt = s.now().UTC()
-
-	// ON CONFLICT DO NOTHING returns no row when the ISBN is taken, which
-	// also covers two lookups of the same new ISBN racing each other.
-	err = s.db.QueryRowContext(ctx, `
-		INSERT INTO books (isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (isbn13) DO NOTHING
-		RETURNING id`,
-		nullString(b.ISBN13), b.Title, authors, b.Publisher, nullInt(b.PublishedYear), nullInt(b.PageCount),
-		b.CoverURL, b.Source, b.CreatedAt,
-	).Scan(&b.ID)
-	if errors.Is(err, sql.ErrNoRows) {
+	err = s.insert(ctx, &b)
+	if errors.Is(err, errISBNTaken) {
 		existing, gerr := s.ByISBN(ctx, b.ISBN13)
 		if gerr != nil {
 			return Book{}, fmt.Errorf("books: isbn %s conflicts but can't be read: %w", b.ISBN13, gerr)
@@ -130,6 +116,44 @@ func (s *Service) Add(ctx context.Context, nb NewBook) (Book, error) {
 		return Book{}, fmt.Errorf("books: insert: %w", err)
 	}
 	return b, nil
+}
+
+// errISBNTaken means insert found a stored book with the same ISBN.
+var errISBNTaken = errors.New("isbn is taken")
+
+// insert stores b, already validated, with a new work for it, and sets
+// b.ID and b.WorkID. It stores neither if the ISBN is taken.
+func (s *Service) insert(ctx context.Context, b *Book) error {
+	authors, err := encodeAuthors(b.Authors)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx,
+		`INSERT INTO works (created_at) VALUES ($1) RETURNING id`, b.CreatedAt).Scan(&b.WorkID); err != nil {
+		return err
+	}
+	// ON CONFLICT DO NOTHING returns no row when the ISBN is taken, which
+	// also covers two lookups of the same new ISBN racing each other.
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO books (work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (isbn13) DO NOTHING
+		RETURNING id`,
+		b.WorkID, nullString(b.ISBN13), b.Title, authors, b.Publisher, nullInt(b.PublishedYear), nullInt(b.PageCount),
+		b.CoverURL, b.Source, b.CreatedAt,
+	).Scan(&b.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errISBNTaken
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // validate checks nb and returns it as a Book, trimmed and normalized.

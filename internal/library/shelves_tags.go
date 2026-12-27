@@ -71,7 +71,7 @@ const (
 // share. The strings go into the SQL, so they are never user input.
 var kinds = map[CollectionKind]struct {
 	table    string
-	links    string // the table linking books to the shelf or tag
+	links    string // the table linking works to the shelf or tag
 	idColumn string // the shelf's or tag's id in links
 	position string // the position to select
 	notFound error
@@ -307,10 +307,11 @@ func (s *Service) AddToCollection(ctx context.Context, userID int64, c Collectio
 	if err := checkOwned(ctx, tx, userID, c); err != nil {
 		return err
 	}
-	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
+	workID, _, err := s.ensureEntry(ctx, tx, userID, bookID)
+	if err != nil {
 		return err
 	}
-	if err := s.insertLink(ctx, tx, userID, c, bookID); err != nil {
+	if err := s.insertLink(ctx, tx, userID, c, workID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -336,10 +337,11 @@ func (s *Service) AddToNamedCollection(ctx context.Context, userID int64, kind C
 	}
 	defer tx.Rollback()
 	// Anchor first, so an unknown book creates no shelf or tag.
-	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
+	workID, _, err := s.ensureEntry(ctx, tx, userID, bookID)
+	if err != nil {
 		return Collection{}, err
 	}
-	c, err := s.linkNamed(ctx, tx, userID, kind, name, bookID)
+	c, err := s.linkNamed(ctx, tx, userID, kind, name, workID)
 	if err != nil {
 		return Collection{}, err
 	}
@@ -349,10 +351,10 @@ func (s *Service) AddToNamedCollection(ctx context.Context, userID int64, kind C
 	return s.collection(ctx, userID, c)
 }
 
-// linkNamed links a book to the user's shelf or tag with this name
+// linkNamed links a work to the user's shelf or tag with this name
 // (already normalized), ignoring case, creating it if needed. The caller
 // has already ensured the library entry.
-func (s *Service) linkNamed(ctx context.Context, tx *sql.Tx, userID int64, kind CollectionKind, name string, bookID int64) (CollectionID, error) {
+func (s *Service) linkNamed(ctx context.Context, tx *sql.Tx, userID int64, kind CollectionKind, name string, workID int64) (CollectionID, error) {
 	c := CollectionID{Kind: kind}
 	err := tx.QueryRowContext(ctx,
 		`SELECT id FROM `+kinds[kind].table+` WHERE user_id = $1 AND lower(name) = lower($2)`, userID, name).Scan(&c.ID)
@@ -362,21 +364,21 @@ func (s *Service) linkNamed(ctx context.Context, tx *sql.Tx, userID int64, kind 
 	if err != nil {
 		return CollectionID{}, fmt.Errorf("library: find or create %s: %w", kinds[kind].table, err)
 	}
-	return c, s.insertLink(ctx, tx, userID, c, bookID)
+	return c, s.insertLink(ctx, tx, userID, c, workID)
 }
 
-// insertLink links a book to a shelf or tag inside tx. The caller has
+// insertLink links a work to a shelf or tag inside tx. The caller has
 // already ensured the library entry. Linking twice changes nothing.
-func (s *Service) insertLink(ctx context.Context, tx *sql.Tx, userID int64, c CollectionID, bookID int64) error {
+func (s *Service) insertLink(ctx context.Context, tx *sql.Tx, userID int64, c CollectionID, workID int64) error {
 	var err error
 	if c.Kind == Shelf {
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-			c.ID, userID, bookID, s.now().UTC())
+			`INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+			c.ID, userID, workID, s.now().UTC())
 	} else {
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO book_tags (tag_id, user_id, book_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-			c.ID, userID, bookID)
+			`INSERT INTO book_tags (tag_id, user_id, work_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+			c.ID, userID, workID)
 	}
 	if err != nil {
 		return fmt.Errorf("library: add to %s: %w", kinds[c.Kind].table, err)
@@ -394,7 +396,8 @@ func (s *Service) RemoveFromCollection(ctx context.Context, userID int64, c Coll
 	}
 	k := kinds[c.Kind]
 	if _, err := s.db.ExecContext(ctx,
-		`DELETE FROM `+k.links+` WHERE `+k.idColumn+` = $1 AND user_id = $2 AND book_id = $3`,
+		`DELETE FROM `+k.links+` WHERE `+k.idColumn+` = $1 AND user_id = $2
+		 AND work_id = (SELECT work_id FROM books WHERE id = $3)`,
 		c.ID, userID, bookID); err != nil {
 		return fmt.Errorf("library: remove from %s: %w", k.table, err)
 	}

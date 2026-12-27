@@ -24,9 +24,11 @@ type migration struct {
 }
 
 // Migrate applies every embedded migration the database doesn't have yet,
-// in version order, each in its own transaction. Running it again is a
-// no-op. It refuses a database whose schema is newer than this binary.
-// It returns the schema version the database is at afterwards.
+// in version order, all in one transaction. If one fails, the database
+// stays as it was, so the version that last ran on it still opens it.
+// Running Migrate again is a no-op. It refuses a database whose schema is
+// newer than this binary. It returns the schema version the database is at
+// afterwards.
 func Migrate(ctx context.Context, db *sql.DB) (int, error) {
 	sub, err := fs.Sub(migrationFS, "migrations")
 	if err != nil {
@@ -57,24 +59,26 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) (int, error) {
 		return 0, err
 	}
 
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("db: begin migrations: %w", err)
+	}
+	defer tx.Rollback()
 	for _, m := range migs {
-		if err := apply(ctx, db, m); err != nil {
+		if err := apply(ctx, tx, m); err != nil {
 			return 0, err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("db: commit migrations: %w", err)
 	}
 	return schemaVersion(ctx, db)
 }
 
-// apply runs one migration in a transaction, unless it is already
-// recorded. The check happens inside the transaction, which holds the
-// write lock, so two processes starting at once can't both apply it.
-func apply(ctx context.Context, db *sql.DB, m migration) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("db: migration %04d_%s: %w", m.version, m.name, err)
-	}
-	defer tx.Rollback()
-
+// apply runs one migration, unless it is already recorded. The check
+// happens inside the transaction, which holds the write lock, so two
+// processes starting at once can't both apply it.
+func apply(ctx context.Context, tx *sql.Tx, m migration) error {
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = $1`, m.version).Scan(&n); err != nil {
 		return fmt.Errorf("db: migration %04d_%s: %w", m.version, m.name, err)
@@ -89,9 +93,6 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 		`INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)`,
 		m.version, m.name, time.Now()); err != nil {
 		return fmt.Errorf("db: migration %04d_%s: record: %w", m.version, m.name, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("db: migration %04d_%s: commit: %w", m.version, m.name, err)
 	}
 	return nil
 }

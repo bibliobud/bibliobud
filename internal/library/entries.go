@@ -13,8 +13,9 @@ import (
 
 var entryColumns = books.Columns("b") + `,
 	ub.status, ub.rating, ub.started_on, ub.finished_on, ub.notes, ub.added_at,
-	(SELECT count(*) FROM copies c WHERE c.user_id = ub.user_id AND c.book_id = ub.book_id)`
+	(SELECT count(*) FROM copies c WHERE c.user_id = ub.user_id AND c.work_id = ub.work_id)`
 
+// entryFrom joins each entry to the edition it shows.
 const entryFrom = ` FROM user_books ub JOIN books b ON b.id = ub.book_id`
 
 func scanEntry(row scanner) (Entry, error) {
@@ -35,9 +36,9 @@ func scanEntry(row scanner) (Entry, error) {
 }
 
 // entry reads one entry. It returns ErrNotInLibrary if there is none.
-func (s *Service) entry(ctx context.Context, q queryer, userID, bookID int64) (Entry, error) {
+func (s *Service) entry(ctx context.Context, q queryer, userID, workID int64) (Entry, error) {
 	e, err := scanEntry(q.QueryRowContext(ctx,
-		`SELECT `+entryColumns+entryFrom+` WHERE ub.user_id = $1 AND ub.book_id = $2`, userID, bookID))
+		`SELECT `+entryColumns+entryFrom+` WHERE ub.user_id = $1 AND ub.work_id = $2`, userID, workID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Entry{}, ErrNotInLibrary
 	}
@@ -105,11 +106,11 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 		return Entry{}, false, fmt.Errorf("library: begin update: %w", err)
 	}
 	defer tx.Rollback()
-	created, err := s.ensureEntry(ctx, tx, userID, bookID)
+	workID, created, err := s.ensureEntry(ctx, tx, userID, bookID)
 	if err != nil {
 		return Entry{}, false, err
 	}
-	e, err := s.applyPatch(ctx, tx, userID, bookID, p)
+	e, err := s.applyPatch(ctx, tx, userID, workID, p)
 	if err != nil {
 		return Entry{}, false, err
 	}
@@ -122,8 +123,8 @@ func (s *Service) Update(ctx context.Context, userID, bookID int64, p Patch) (En
 // applyPatch writes the set fields of p, already validated, to an entry
 // that exists, and returns the result. It reads the entry inside tx, which
 // holds the write lock, so another request can't change it in between.
-func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int64, p Patch) (Entry, error) {
-	e, err := s.entry(ctx, tx, userID, bookID)
+func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, workID int64, p Patch) (Entry, error) {
+	e, err := s.entry(ctx, tx, userID, workID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -146,8 +147,8 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE user_books SET status = NULLIF($1, ''), rating = NULLIF($2, 0),
 		 started_on = $3, finished_on = $4, notes = $5
-		 WHERE user_id = $6 AND book_id = $7`,
-		e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, userID, bookID); err != nil {
+		 WHERE user_id = $6 AND work_id = $7`,
+		e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, userID, workID); err != nil {
 		return Entry{}, fmt.Errorf("library: update entry: %w", err)
 	}
 	return e, nil
@@ -157,24 +158,31 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, bookID int
 // tags. It returns ErrNotInLibrary if the book isn't in the library
 // (including when no such book exists).
 func (s *Service) Get(ctx context.Context, userID, bookID int64) (Detail, error) {
-	e, err := s.entry(ctx, s.db, userID, bookID)
+	workID, err := workOf(ctx, s.db, bookID)
+	if errors.Is(err, ErrBookNotFound) {
+		return Detail{}, ErrNotInLibrary
+	}
+	if err != nil {
+		return Detail{}, err
+	}
+	e, err := s.entry(ctx, s.db, userID, workID)
 	if err != nil {
 		return Detail{}, err
 	}
 	d := Detail{Entry: e}
-	if d.Copies, err = s.Copies(ctx, userID, bookID); err != nil {
+	if d.Copies, err = s.copies(ctx, userID, workID); err != nil {
 		return Detail{}, err
 	}
 	if d.Shelves, err = s.refs(ctx,
 		`SELECT s.id, s.name FROM shelf_books sb JOIN shelves s ON s.id = sb.shelf_id
-		 WHERE sb.user_id = $1 AND sb.book_id = $2 ORDER BY s.position, lower(s.name), s.id`,
-		userID, bookID); err != nil {
+		 WHERE sb.user_id = $1 AND sb.work_id = $2 ORDER BY s.position, lower(s.name), s.id`,
+		userID, workID); err != nil {
 		return Detail{}, fmt.Errorf("library: list shelves: %w", err)
 	}
 	if d.Tags, err = s.refs(ctx,
 		`SELECT t.id, t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
-		 WHERE bt.user_id = $1 AND bt.book_id = $2 ORDER BY lower(t.name), t.id`,
-		userID, bookID); err != nil {
+		 WHERE bt.user_id = $1 AND bt.work_id = $2 ORDER BY lower(t.name), t.id`,
+		userID, workID); err != nil {
 		return Detail{}, fmt.Errorf("library: list tags: %w", err)
 	}
 	return d, nil
@@ -201,7 +209,9 @@ func (s *Service) refs(ctx context.Context, query string, args ...any) ([]Ref, e
 // entry's copies, shelf entries and tags go with it (the foreign keys
 // cascade). It returns ErrNotInLibrary if the book isn't there.
 func (s *Service) Remove(ctx context.Context, userID, bookID int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM user_books WHERE user_id = $1 AND book_id = $2`, userID, bookID)
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM user_books WHERE user_id = $1 AND work_id = (SELECT work_id FROM books WHERE id = $2)`,
+		userID, bookID)
 	if err != nil {
 		return fmt.Errorf("library: remove entry: %w", err)
 	}
@@ -280,19 +290,19 @@ func (s *Service) List(ctx context.Context, userID int64, opts ListOptions) ([]E
 		}
 		k := kinds[c.Kind]
 		where = append(where, "EXISTS (SELECT 1 FROM "+k.links+" l WHERE l."+k.idColumn+" = "+arg(c.ID)+
-			" AND l.user_id = ub.user_id AND l.book_id = ub.book_id)")
+			" AND l.user_id = ub.user_id AND l.work_id = ub.work_id)")
 	}
 	if opts.Cursor != "" {
 		c, err := decodeCursor(opts.Cursor)
 		if err != nil {
 			return nil, "", err
 		}
-		where = append(where, "(ub.added_at, ub.book_id) < ("+arg(c.addedAt)+", "+arg(c.bookID)+")")
+		where = append(where, "(ub.added_at, ub.work_id) < ("+arg(c.addedAt)+", "+arg(c.workID)+")")
 	}
 
 	query := `SELECT ` + entryColumns + entryFrom +
 		` WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ub.added_at DESC, ub.book_id DESC LIMIT ` + arg(limit+1)
+		` ORDER BY ub.added_at DESC, ub.work_id DESC LIMIT ` + arg(limit+1)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, "", fmt.Errorf("library: list: %w", err)
@@ -313,7 +323,7 @@ func (s *Service) List(ctx context.Context, userID int64, opts ListOptions) ([]E
 	if len(items) > limit {
 		items = items[:limit]
 		last := items[limit-1]
-		next = cursor{addedAt: last.AddedAt, bookID: last.Book.ID}.encode()
+		next = cursor{addedAt: last.AddedAt, workID: last.Book.WorkID}.encode()
 	}
 	return items, next, nil
 }
