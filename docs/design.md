@@ -49,9 +49,9 @@ Third-party Go dependencies are limited to the SQLite driver and
 ## Layout
 
 ```
-cmd/bibliobud/       main: config from flags and env, open DB, wire handlers, serve
+cmd/bibliobud/       main: config from flags and env, open DB, wire handlers, serve; backup command
 internal/
-  db/                open SQLite, run migrations; migrations/*.sql
+  db/                open SQLite, run migrations, back up; migrations/*.sql
   auth/              users, password hashing, sessions, middleware
   books/             Book type, ISBN normalization, Open Library client
   library/           user_books, copies, shelves, tags
@@ -149,7 +149,7 @@ Rules:
   a book can sit on any number of them.
 - **Tags label the (user, work) pair,** across shelves and status.
 - **Deletes are hard deletes.** Removing a book from your library removes
-  its shelf entries, tags and copies. The JSON export is the backup.
+  its shelf entries, tags and copies. Only a [backup](#backups) has them then.
 
 ## Schema notes
 
@@ -1213,6 +1213,33 @@ this already, and built-in TLS covers installs without a proxy. Adding
 it would mean a second listener, a certificate cache in `/data`, and
 port 80 inside containers.
 
+## Backups
+
+`bibliobud backup <file>` writes a copy of the database to a new file, and
+`bibliobud backup -` to standard output, for a container without a shell. The
+code is `internal/db/backup.go` (copy and check) and `cmd/bibliobud/backup.go`
+(files, exit codes). The steps for people are in
+[self-hosting.md](self-hosting.md#backups).
+
+- **Any time.** `VACUUM INTO` reads in one transaction, so the copy is the
+  database at one moment, and WAL lets others keep writing. The result is one
+  file without a `-wal`. SQLite's backup API could do the same, but needs the
+  driver's own types.
+- **Never changes the database.** The connection is read-only and runs no
+  migrations, so a new version can back up an old database before upgrading it.
+- **Checked before it counts.** The copy must pass `integrity_check` and
+  `foreign_key_check` and have a schema version. A damaged database therefore
+  fails its backup, instead of quietly replacing good ones.
+- **Never half a file.** The copy is a temporary file, readable only by its
+  owner, in the directory of the new file. It is flushed to disk and then
+  renamed. An existing file is never replaced. For standard output it is next to
+  the database, because a container may have no other writable place.
+- **Exit codes:** 0 done, 1 failed, 2 wrong command line or setting. The file
+  comes right after `backup`, and any settings after it are read as for the
+  server. Only `--db` matters, but a bad value in another one also stops it.
+- **Restoring is done by hand,** with the server stopped: a command couldn't
+  reliably tell that a server still uses the files (maintainer, 2026-12-27).
+
 ## Container image
 
 `Dockerfile`, with `.dockerignore` keeping everything but the Go sources
@@ -1294,6 +1321,8 @@ CLI and HTTP. It checks the image's user and volume, signs up, adds a book,
 imports the Goodreads fixture twice (the second time must change nothing),
 then stops the container and starts a new one on the same volume. The
 session and password must still work and the export must be identical. It
+then backs up the running server, restores the copy on a new volume with the
+command from `self-hosting.md`, and compares the export again. It
 also checks that the process runs as non-root, stops with status 0 and logs
 no errors, panics or 5xx answers. `go test ./...` skips it unless `SMOKE_IMAGE` names
 an image; the package comment lists its other settings.

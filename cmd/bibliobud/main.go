@@ -1,4 +1,4 @@
-// Command bibliobud runs the BiblioBud server.
+// Command bibliobud runs the BiblioBud server, or backs up its database.
 package main
 
 import (
@@ -45,7 +45,11 @@ const (
 const statsInterval = 15 * time.Minute
 
 func main() {
-	cfg, err := loadConfig(os.Args[1:], os.Environ())
+	backupTo, args, err := cutBackup(os.Args[1:])
+	var cfg config
+	if err == nil {
+		cfg, err = loadConfig(args, os.Environ())
+	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		writeUsage(os.Stdout)
@@ -57,11 +61,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "bibliobud: invalid configuration:\n%v\n", err)
 		os.Exit(2)
 	}
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// After the first signal, restore default handling, so that a second
 	// Ctrl+C kills the process.
 	context.AfterFunc(ctx, stop)
+	if backupTo != "" {
+		os.Exit(runBackup(ctx, cfg.DB, backupTo))
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(ctx, logger, cfg); err != nil {
 		logger.Error("fatal", "err", err)
 		os.Exit(1)

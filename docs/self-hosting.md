@@ -74,8 +74,7 @@ startup log). It defaults to `dev`.
 ### Data and logs
 
 **Bind mounts.** To keep the data in a host directory instead of a named
-volume, which makes backups plain file copies, give the directory to user
-65532 first:
+volume, give the directory to user 65532 first:
 
 ```sh
 mkdir -p /srv/bibliobud && sudo chown 65532:65532 /srv/bibliobud
@@ -290,59 +289,112 @@ again with the right name. Then start the server.
 
 ## Backups
 
-Back up the SQLite database. The JSON export is a useful extra, not a
-replacement.
+Back up the database: it holds everything, for every user. Keep copies on
+another machine, and private: they contain everyone's notes and password hashes.
 
-### The database file
+### Make a backup
 
-The database runs in WAL mode. While the server runs, recent writes may
-sit in `bibliobud.db-wal`, so **never copy `bibliobud.db` alone from a
-running server**. Two safe ways:
-
-**Stop, copy, start.** A clean stop folds the WAL back into the main
-file. The server takes up to 10 s to finish in-flight requests, and
-`docker stop` kills it after 10 s by default, so give it longer.
+`bibliobud backup` copies the database while the server runs. Nobody has to stop
+using it. The copy is one file, as the database was at one moment, and the
+command checks it before it says that it worked. With the
+[Docker](#docker) setup above:
 
 ```sh
-docker stop -t 30 bibliobud
-docker cp bibliobud:/data/. ./bibliobud-backup-$(date +%F)/   # works on a stopped container
-docker start bibliobud
+docker exec bibliobud /bibliobud backup - > bibliobud.db.part &&
+  mv bibliobud.db.part "bibliobud-$(date +%F).db"
 ```
 
-With a bind mount, copy the directory (`/srv/bibliobud`) instead. Copy any
-`-wal` and `-shm` files with it.
+With compose, use `docker compose exec -T bibliobud` instead of `docker exec
+bibliobud`.
 
-**Live, with SQLite's backup API.** This copies a consistent snapshot
-without stopping the server. It needs the `sqlite3` command on the host
-and the database on a bind mount (or the volume's directory, from
-`docker volume inspect -f '{{.Mountpoint}}' bibliobud-data`, as root):
+- `-` writes to standard output, so the copy lands on the host. The image has no
+  shell, so you couldn't delete a copy inside the container again.
+- The file gets its final name only if the backup worked. Don't keep a `.part`
+  file.
+
+Without Docker, give a new file name and the database:
 
 ```sh
-sudo sqlite3 /srv/bibliobud/bibliobud.db ".backup '/backups/bibliobud-$(date +%F).db'"
+bibliobud backup "/backups/bibliobud-$(date +%F).db" --db /srv/bibliobud/bibliobud.db
 ```
 
-The result is a single self-contained file. Check it with `sqlite3
-<file> "PRAGMA integrity_check"`.
+The exit code is for scripts:
 
-**Restore.** Stop the server. Replace `bibliobud.db` with the backup,
-delete any `bibliobud.db-wal` and `bibliobud.db-shm` next to it, make the
-files owned by 65532, then start the server. If you miss the owner step, the
-server still starts, but every login fails and the log says `attempt to write
-a readonly database`. Restoring is easiest with a
-bind mount. For a named volume, copy the backup into a fresh bind-mounted
-directory and run from that.
+| Code | Meaning |
+|---|---|
+| 0 | The copy is written and checked |
+| 1 | It failed, and the reason is printed: no space, a file that already exists, a damaged database. There is no file under the name you gave |
+| 2 | Wrong command line or setting |
+
+While it works, the command needs free space for one more copy of the database,
+next to the new file, or next to the database for `-`. If it is killed there, it
+leaves a file named `.bibliobud-backup-…`, which you can delete.
+
+**v0.2.0 and older don't have this command.** A newer image can back up their
+database, and doesn't change it, also while the old server runs:
+
+```sh
+docker run --rm -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest \
+  backup - > bibliobud.db.part && mv bibliobud.db.part "bibliobud-$(date +%F).db"
+```
+
+**Don't copy `bibliobud.db` from a running server.** Recent changes can still be
+in `bibliobud.db-wal`. To do without the command, stop the server first, which
+writes them into the main file: `docker stop -t 30 bibliobud`, then
+`docker cp bibliobud:/data/bibliobud.db .`, then `docker start bibliobud`.
+
+### Restore a backup
+
+This replaces everything on the server with the backup, for every user. It also
+works on a new machine: make a new container there first, and stop it.
+
+1. Stop the server: `docker stop -t 30 bibliobud`.
+2. Put the backup in place, with its name in the last line. This also works in a
+   bind mount: use its directory, such as `/srv/bibliobud`, instead of
+   `bibliobud-data`. It needs a Unix-style shell (see
+   [Change the owner](#change-the-owner)).
+
+   ```sh
+   docker run --rm -i -v bibliobud-data:/data alpine:3 sh -ec '
+     cat > /data/restored.db
+     old=/data/before-restore-$(date +%F-%H%M%S)
+     mkdir "$old"
+     for f in /data/bibliobud.db*; do [ ! -e "$f" ] || mv "$f" "$old"; done
+     mv /data/restored.db /data/bibliobud.db
+     chown 65532:65532 /data /data/bibliobud.db
+   ' < bibliobud-2026-12-27.db
+   ```
+
+   It moves the old `bibliobud.db` away together with its `-wal` and `-shm`
+   files. If those stayed, they could damage the restored database. It gives the
+   new file to the server's user, who otherwise couldn't write to it.
+3. Start the server: `docker start bibliobud`. `docker logs bibliobud` should end
+   with `listening`. Log in with a password from the time of the backup.
+4. When all is well, delete the old files:
+
+   ```sh
+   docker run --rm -v bibliobud-data:/data alpine:3 sh -c 'rm -r /data/before-restore-*'
+   ```
+
+Without Docker: stop the server, move `bibliobud.db` and any `bibliobud.db-wal`
+and `bibliobud.db-shm` to another directory, copy the backup to `bibliobud.db`
+as the user that runs the server, and start it.
+
+A backup from an older version is upgraded when the server starts. One from a
+newer version is refused.
 
 ### JSON export
 
 Each user can download their whole library from **Settings → Export everything**,
 or from `GET /api/v1/export` with a token. It holds that user's library,
-copies, shelves and tags. It doesn't hold their password or other users,
-and there is no JSON import yet. Keep it as a readable, portable copy
-alongside the database backup.
+copies, shelves and tags. It doesn't hold their password or other users.
+**BiblioBud can't read it back yet**
+([#51](https://github.com/bibliobud/bibliobud/issues/51)), so it is a readable
+extra, not a replacement for backing up the database.
 
 ## Upgrades
 
-1. Back up the database (above).
+1. [Back up the database](#make-a-backup).
 2. Get the new image and recreate the container on the same volume. The data
    is on the volume, so removing the container doesn't touch it. If you use one
    version, or an image you built, put the new image name in both the `pull` and
@@ -375,8 +427,8 @@ books gets one entry, and separating them later doesn't split it again.
 
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to
-start on a database that a newer one migrated, so to roll back, restore
-the backup taken before the upgrade.
+start on a database that a newer one migrated, so to roll back,
+[restore](#restore-a-backup) the backup taken before the upgrade.
 
 If a migration fails, the server logs the error and stops, and the database
 stays as it was. The old version still opens it.
