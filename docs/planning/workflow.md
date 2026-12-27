@@ -1,7 +1,7 @@
 # Agent workflow
 
 How BiblioBud work is run with Claude Code: an overview session, task
-sub-sessions, and a continuous reviewer. This file is the portable copy of that
+sub-sessions, a continuous reviewer and a design reviewer. This file is the portable copy of that
 process. Claude Code sessions, local memory and plan files stay on the machine
 that made them; everything needed to resume is here and in the other
 `docs/planning/` files. Tasks are GitHub issues
@@ -15,6 +15,7 @@ that made them; everything needed to resume is here and in the other
 | Overview session | Keeps the issues and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
 | Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
 | Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
+| Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues | Merges; fixes the pages itself |
 
 ## Task lifecycle
 
@@ -46,8 +47,14 @@ that made them; everything needed to resume is here and in the other
    adds the `reviewed` label. The label covers the commit that was reviewed:
    whoever pushes to the PR afterwards removes it and asks for another look.
    Only the reviewer adds it (maintainer, 2026-12-26).
+
+   A PR that changes what people see or use also needs the design reviewer, who
+   comments on the PR and adds `design-reviewed`. The same rules apply to that
+   label. The PR's session answers and fixes the comments there. If a later push
+   doesn't touch the UI, `design-reviewed` can stay.
 8. **Merge.** The maintainer merges (merge queue) once the PR has the
-   `reviewed` label and its checks pass. After the merge the
+   `reviewed` label, `design-reviewed` too if it changes the UI, and its checks
+   pass. After the merge the
    overview pings the reviewer, updates `docs/planning/`, and starts any
    unblocked tasks.
 9. **Clean up.** Archive the finished session; remove its worktree and branch
@@ -116,6 +123,11 @@ pieces is not simpler by itself.
   Defender's ML heuristic flagged a fresh Go binary built in `%TEMP%`. Never
   weaken antivirus settings; stop and tell the maintainer instead.
 
+- **Stay in the sandbox.** Commands run in Claude Code's sandbox. The maintainer's
+  settings let only `gh`, `git fetch`, `git push` and `git commit` run outside
+  it, each as a command of its own. If something else is blocked, say what and
+  why; don't look for a way around it (maintainer, 2026-12-26).
+
 ## Repo and GitHub facts
 
 - `main` is protected: `CI / test` and `CI / docker` (image build and the smoke
@@ -164,6 +176,11 @@ pieces is not simpler by itself.
 4. Start a reviewer session on `main` when work resumes. Suggested brief:
    "Continuous reviewer per `docs/planning/workflow.md`. Baseline: review
    `main` at its current commit; then review each merge."
+
+5. Start a design reviewer session the same way. Suggested brief: "Design
+   reviewer per `docs/planning/workflow.md`. Read `docs/style-guide.md` and the
+   open issues about the UI; then review each PR the overview sends you against
+   the guide."
 
 Local-only history (old session transcripts, the original plan file and
 handover notes) stays on the first machine. It is archive only; nothing in it
