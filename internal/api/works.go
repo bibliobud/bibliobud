@@ -126,7 +126,7 @@ func (a *API) joinWorks(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "into must be a book's id")
 		return
 	}
-	if err := a.lib.JoinWorks(r.Context(), bookID, req.Into); err != nil {
+	if err := a.lib.JoinWorks(r.Context(), bookID, req.Into, nil); err != nil {
 		a.libraryError(w, r, err)
 		return
 	}

@@ -196,7 +196,8 @@ func (s *Web) loadEditions(r *http.Request, data *bookData) error {
 		}
 	}
 	var err error
-	if data.MayLink, err = s.lib.CanLink(r.Context(), u.ID, data.Book.ID); err != nil {
+	data.Separate = u.IsOwner && len(data.Editions) > 1
+	if data.MayLink, data.Confirm, err = s.mayLink(r, data.Book.ID); err != nil {
 		return err
 	}
 	var matches []library.Match
@@ -208,6 +209,15 @@ func (s *Web) loadEditions(r *http.Request, data *bookData) error {
 	data.Answer = newAnswer(data.Book, data.InLibrary, data.Entry, data.Editions, matches)
 	data.Matches = matchViews(matches, data.InLibrary)
 	return nil
+}
+
+// mayLink reports whether to show "Same book" for a book, and whether it
+// first opens the page that says who is affected: only the server's owner
+// may link an edition that others have, or that has editions of its own.
+func (s *Web) mayLink(r *http.Request, bookID int64) (may, confirm bool, err error) {
+	u, _ := auth.UserFrom(r.Context())
+	free, err := s.lib.CanLink(r.Context(), u.ID, bookID)
+	return free || u.IsOwner, !free, err
 }
 
 func matchViews(matches []library.Match, inLibrary bool) []matchView {
@@ -286,8 +296,8 @@ func (s *Web) showEdition(w http.ResponseWriter, r *http.Request) {
 
 // linkBook serves POST /books/{id}/work, "Same book": it makes this book an
 // edition of the same work as the book same_as. The owner gets no more
-// rights here than anyone else, because a link that changes other people's
-// libraries needs a page that says so first.
+// rights here than anyone else: a link that changes other people's libraries
+// goes through joinPage, which says so first.
 func (s *Web) linkBook(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.readBookForm(w, r)
 	if !ok {
@@ -301,6 +311,12 @@ func (s *Web) linkBook(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	err := s.lib.MoveEdition(r.Context(), u.ID, false, id, sameAs)
 	switch {
+	case errors.Is(err, library.ErrOwnerOnly) && u.IsOwner: // someone else just added the book
+		to := fmt.Sprintf("/books/%d/join?same_as=%d", id, sameAs)
+		if fromScan(r) {
+			to += "&from=scan"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.Is(err, library.ErrOwnerOnly):
 		s.showMatchPage(w, r, id, "", http.StatusConflict, "Not linked: this edition can't be linked now.")
 	case err != nil:
@@ -313,7 +329,8 @@ func (s *Web) linkBook(w http.ResponseWriter, r *http.Request) {
 type matchData struct {
 	Book    books.Book
 	Q       string
-	MayLink bool
+	MayLink bool // as in bookData
+	Confirm bool
 	Error   string
 	Rows    []matchView
 	More    bool // Rows was cut off at books.MaxSearchLimit
@@ -343,7 +360,7 @@ func (s *Web) showMatchPage(w http.ResponseWriter, r *http.Request, id int64, q 
 		fail(err)
 		return
 	}
-	if data.MayLink, err = s.lib.CanLink(r.Context(), u.ID, id); err != nil {
+	if data.MayLink, data.Confirm, err = s.mayLink(r, id); err != nil {
 		fail(err)
 		return
 	}

@@ -20,8 +20,12 @@
   </form>
 
   {{if .User.IsOwner}}
-  <h2>Users</h2>
-  <p>You own this server, so you can <a href="/users">add a user</a>.</p>
+  <h2>This server</h2>
+  <p>You own this server, so you can:</p>
+  <ul class="data-links">
+    <li><a href="/users">Add a user</a>.</li>
+    <li>Look through <a href="/duplicates">possible duplicates</a>: books that are here twice, as separate editions.</li>
+  </ul>
   {{end}}
 
   <h2>Your data</h2>

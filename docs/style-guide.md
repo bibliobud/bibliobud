@@ -315,6 +315,7 @@ do next, in that order. Leave out a part that doesn't apply.
 | Say | For | Not |
 |---|---|---|
 | Add | It ends up in your library, or on your shelf | Create, save. Never for a book that is only stored on the server |
+| Join, separate | Make two books one, or give an edition a book of its own. Only the owner does this, for everyone. The button that starts a join is "Same book" | Merge, split, group |
 | Remove | Take out of your library or off a shelf | Delete |
 | Delete | It is gone: a copy, a shelf, a tag | Remove |
 | Own, owned | You have at least one copy, of any edition | Have, in library |
@@ -356,8 +357,6 @@ The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it l
   changing several books at once ([#101](https://github.com/bibliobud/bibliobud/issues/101))
   are features of their own.
 - One-line copies, star buttons and letter tiles.
-- The page that "Same book" opens when linking changes other people's libraries. Until
-  then the button is left out in that case, for the owner too.
 - Search results that say which books you own, in the same row as the library's.
 - Book facts on one line, "No author listed", and the texts for empty pages.
 - Sizes: covers and page widths.

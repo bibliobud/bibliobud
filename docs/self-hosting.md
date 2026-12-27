@@ -367,6 +367,12 @@ To keep building the image yourself, [build it](#build-the-image-yourself) from
 the newer code instead of pulling: `git pull` on `main`, or `git fetch --tags`
 and `git switch --detach vX.Y.Z` for a release.
 
+**After upgrading from v0.2.0 or earlier:** several editions of a book can now
+share one library entry. Your books stay as they were, each on its own. To find
+the ones that are here twice, the server's owner opens **Settings → possible
+duplicates**. Back up the database before joining many: a person with both
+books gets one entry, and separating them later doesn't split it again.
+
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to
 start on a database that a newer one migrated, so to roll back, restore

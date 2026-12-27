@@ -75,32 +75,41 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 // people's libraries is described at regroup. It returns ErrBookNotFound if
 // either book doesn't exist. Only the server's owner may do this; the
 // caller checks that.
-func (s *Service) JoinWorks(ctx context.Context, bookID, into int64) error {
+//
+// It returns ErrChanged if the works have other editions than shown says, or
+// if more people have both: their entries become one, which can't be undone.
+// A nil shown skips this check.
+func (s *Service) JoinWorks(ctx context.Context, bookID, into int64, shown *JoinShown) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: begin join: %w", err)
 	}
 	defer tx.Rollback()
-	from, err := workOf(ctx, tx, bookID)
+	from, err := workWithEditions(ctx, tx, bookID)
 	if err != nil {
 		return err
 	}
-	to, err := workOf(ctx, tx, into)
+	to, err := workWithEditions(ctx, tx, into)
 	if err != nil {
 		return err
 	}
-	if from == to {
+	if from.ID == to.ID {
 		return nil
 	}
-	editions, err := books.Editions(ctx, tx, from)
-	if err != nil {
-		return err
+	if shown != nil {
+		both, err := haveBoth(ctx, tx, from.ID, to.ID)
+		if err != nil {
+			return err
+		}
+		if both > shown.Both || !sameEditions(slices.Concat(from.Editions, to.Editions), shown.Editions) {
+			return ErrChanged
+		}
 	}
 	var bookIDs []int64
-	for _, b := range editions {
+	for _, b := range from.Editions {
 		bookIDs = append(bookIDs, b.ID)
 	}
-	if err := s.regroup(ctx, tx, bookIDs, from, to); err != nil {
+	if err := s.regroup(ctx, tx, bookIDs, from.ID, to.ID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

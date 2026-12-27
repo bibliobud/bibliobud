@@ -91,6 +91,9 @@ func (s *Web) funcs() template.FuncMap {
 		// Editions: "Ace 1965", and the same with the ISBN.
 		"editionName":  editionName,
 		"editionLabel": editionLabel,
+		// The owner's pages: "3 people have", and the "same-book" button.
+		"peopleHave": peopleHave,
+		"sameBook":   newSameBook,
 		// toggleSet builds the data for the "collection-toggles" template.
 		"toggleSet": newToggleSet,
 	}

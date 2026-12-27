@@ -1,0 +1,39 @@
+{{/* Data is joinData (internal/web/owner.go). Only the server's owner gets this page. */}}
+{{define "title"}}Join two books{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}
+<section>
+  <h1>Join these two books?</h1>
+  {{- with $d.Error}}<p class="notice" role="alert">{{.}}</p>{{end}}
+  <p>They become one book with all of these editions, for everyone on this server.</p>
+
+  <h2 class="work-title">{{$d.Book.Title}}</h2>
+  <p>{{peopleHave $d.HaveFrom}} this in their library.</p>
+  {{- template "work-editions" $d.From}}
+
+  <h2 class="work-title">{{$d.SameAs.Title}}</h2>
+  <p>{{peopleHave $d.HaveInto}} this in their library.</p>
+  {{- template "work-editions" $d.Into}}
+
+  <h2>What changes</h2>
+  <ul class="effects">
+    {{- if $d.Both}}
+    <li>{{peopleHave $d.Both}} both, so their two entries become one. The one whose status is further along stays. If the other one has a different status, rating or date, that goes into their notes. Copies, shelves, tags and notes are all kept.</li>
+    <li>You can separate an edition later, but entries that became one stay one. To be able to undo everything, back up the database first.</li>
+    {{- else}}
+    <li>Nobody has both, so nobody's entry changes. They see more editions listed.</li>
+    <li>You can separate an edition again later.</li>
+    {{- end}}
+  </ul>
+  <form method="post" action="/books/{{$d.Book.ID}}/join" class="form-actions">
+    <input type="hidden" name="same_as" value="{{$d.SameAs.ID}}">
+    <input type="hidden" name="both" value="{{$d.Both}}">
+    <input type="hidden" name="from" value="{{$d.Origin}}">
+    {{- range $d.From.Editions}}<input type="hidden" name="edition" value="{{.ID}}">{{end}}
+    {{- range $d.Into.Editions}}<input type="hidden" name="edition" value="{{.ID}}">{{end}}
+    <button type="submit">Join books</button>
+    <a class="lone-link" href="{{$d.Back}}">Go back without joining</a>
+  </form>
+</section>
+{{end}}

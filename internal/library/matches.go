@@ -168,34 +168,11 @@ func (s *Service) LikelyMatches(ctx context.Context, userID int64, bookIDs []int
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+books.Columns("b")+` FROM user_books ub JOIN books b ON b.work_id = ub.work_id
 		 WHERE ub.user_id = $1 ORDER BY b.id`, userID)
+	all, err := scanBooks(rows, err)
 	if err != nil {
-		return nil, fmt.Errorf("library: list editions: %w", err)
+		return nil, err
 	}
-	var all []books.Book
-	if err := eachRow(rows, func() error {
-		b, err := books.Scan(rows)
-		all = append(all, b)
-		return err
-	}); err != nil {
-		return nil, fmt.Errorf("library: list editions: %w", err)
-	}
-	// Books that LooksLike could match are under the same title or the same
-	// Open Library work, so only those are compared.
-	groups := map[string][]books.Book{}
-	keys := func(b books.Book) (out []string) {
-		if k := books.TitleKey(b.Title); k != "" {
-			out = append(out, "title "+k)
-		}
-		if b.OpenLibraryWork != "" {
-			out = append(out, "work "+b.OpenLibraryWork)
-		}
-		return out
-	}
-	for _, b := range all {
-		for _, k := range keys(b) {
-			groups[k] = append(groups[k], b)
-		}
-	}
+	index := newTwinIndex(all)
 	wanted := map[int64]bool{}
 	for _, id := range bookIDs {
 		wanted[id] = true
@@ -207,26 +184,24 @@ func (s *Service) LikelyMatches(ctx context.Context, userID int64, bookIDs []int
 		if !wanted[b.ID] {
 			continue
 		}
-		for _, k := range keys(b) {
-			for _, other := range groups[k] {
-				p := pair{min(b.WorkID, other.WorkID), max(b.WorkID, other.WorkID)}
-				if p.a == p.b || seen[p] || !books.LooksLike(b, other) {
-					continue
-				}
-				seen[p] = true
-				m := LikelyMatch{Book: b, Other: other}
-				ok, err := s.CanLink(ctx, userID, b.ID)
-				if err == nil && !ok {
-					m = LikelyMatch{Book: other, Other: b}
-					ok, err = s.CanLink(ctx, userID, other.ID)
-				}
-				if err != nil {
-					return nil, err
-				}
-				if ok {
-					if out = append(out, m); len(out) == limit {
-						return out, nil
-					}
+		for _, other := range index.twins(b) {
+			p := pair{min(b.WorkID, other.WorkID), max(b.WorkID, other.WorkID)}
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			m := LikelyMatch{Book: b, Other: other}
+			ok, err := s.CanLink(ctx, userID, b.ID)
+			if err == nil && !ok {
+				m = LikelyMatch{Book: other, Other: b}
+				ok, err = s.CanLink(ctx, userID, other.ID)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				if out = append(out, m); len(out) == limit {
+					return out, nil
 				}
 			}
 		}

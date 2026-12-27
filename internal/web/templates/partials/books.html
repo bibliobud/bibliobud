@@ -18,3 +18,23 @@
   {{- with .PublishedYear}}<span>{{.}}</span>{{end -}}
 </p>
 {{- end}}
+
+{{/* The editions of a books.Work, for the owner's pages. */}}
+{{define "work-editions"}}
+<ul class="match-list">
+  {{- range .Editions}}
+  <li><span><a href="{{bookURL .ID}}">{{editionLabel .}}</a>{{with .Authors}}, by {{authors .}}{{end}}</span></li>
+  {{- end}}
+</ul>
+{{- end}}
+
+{{/*
+  The "Same book" button. Its data is a sameBook (internal/web/owner.go). The
+  page has a hint with the id "link-hint" that says what the button does.
+*/}}
+{{define "same-book"}}
+<form method="{{if .Confirm}}get{{else}}post{{end}}" action="/books/{{.Page}}/{{if .Confirm}}join{{else}}work{{with .From}}?from={{.}}{{end}}{{end}}">
+  {{- if and .Confirm .From}}<input type="hidden" name="from" value="{{.From}}">{{end}}
+  <button id="same-book-{{.Match.ID}}" type="submit" name="same_as" value="{{.Match.ID}}" aria-describedby="link-hint"{{if .Secondary}} class="button-secondary"{{end}}>Same book<span class="visually-hidden">: {{.Name}}</span></button>
+</form>
+{{- end}}

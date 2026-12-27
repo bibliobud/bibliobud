@@ -91,6 +91,7 @@ func (s *Web) routes() []route {
 		{"GET", "/settings", s.settingsPage, signedIn},
 		{"GET", "/users", s.usersPage, ownerOnly},
 		{"POST", "/users", s.createUser, ownerOnly},
+		{"GET", "/duplicates", s.duplicatesPage, ownerOnly},
 		{"GET", "/import", s.importPage, signedIn},
 		{"POST", "/import/{source}", s.importUpload, signedIn},
 		// The result page's address: Back to it sends a GET, which gets the form.
@@ -104,6 +105,10 @@ func (s *Web) routes() []route {
 		{"POST", "/books/{id}/edition", s.showEdition, signedIn},
 		{"POST", "/books/{id}/work", s.linkBook, signedIn},
 		{"GET", "/books/{id}/match", s.matchPage, signedIn},
+		{"GET", "/books/{id}/join", s.joinPage, ownerOnly},
+		{"POST", "/books/{id}/join", s.joinBooks, ownerOnly},
+		{"GET", "/books/{id}/separate", s.separatePage, ownerOnly},
+		{"POST", "/books/{id}/separate", s.separateEdition, ownerOnly},
 		{"POST", "/books/{id}/entry", s.updateEntry, signedIn},
 		{"POST", "/books/{id}/copies", s.addCopy, signedIn},
 		{"POST", "/books/{id}/copies/{copy_id}", s.updateCopy, signedIn},
