@@ -1,31 +1,35 @@
 # Phase 2: Hardening and operations
 
-Status: **Active.** This is the plan of record for current work. Work starts
-when the [v0.1.0](https://github.com/bibliobud/bibliobud/milestone/1) milestone is closed.
+Status: **Active.** This is the plan of record for current work.
 
 Goal: make the code easy to come back to, close the known gaps, and make
-BiblioBud easy to run, back up and upgrade. The tasks and their status are the
+BiblioBud easy to run, back up and upgrade. Shared works joined the phase later
+(maintainer, 2026-12-26). The tasks and their status are the
 [Phase 2 milestone](https://github.com/bibliobud/bibliobud/milestone/2); see
 [README › Tasks are GitHub issues](README.md#tasks-are-github-issues).
 
 ## Order
 
-1. **Readability**, before new features build on the code it changes. From the
-   reviewer's whole-repo check against
-   [the return test](workflow.md#the-return-test), accepted by the maintainer
-   on 2026-12-26.
-   - Unused code [#39](https://github.com/bibliobud/bibliobud/issues/39), the middleware chain [#40](https://github.com/bibliobud/bibliobud/issues/40) and the import upload
-     [#41](https://github.com/bibliobud/bibliobud/issues/41) can run in parallel. [#39](https://github.com/bibliobud/bibliobud/issues/39) and [#40](https://github.com/bibliobud/bibliobud/issues/40) both edit
-     `cmd/bibliobud`.
-   - Saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), then shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43): both change
-     `library/collections.go`.
-2. **Hardening**, starting with adding users [#44](https://github.com/bibliobud/bibliobud/issues/44). It can overlap with
-   readability, but not with [#43](https://github.com/bibliobud/bibliobud/issues/43): both edit the routes in `web.go`. The rest
-   ([#45](https://github.com/bibliobud/bibliobud/issues/45), [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48), [#49](https://github.com/bibliobud/bibliobud/issues/49), [#50](https://github.com/bibliobud/bibliobud/issues/50)) is small and in no fixed order.
-3. **Operations:** backup and restore [#51](https://github.com/bibliobud/bibliobud/issues/51), after [#41](https://github.com/bibliobud/bibliobud/issues/41); the release
-   workflow [#52](https://github.com/bibliobud/bibliobud/issues/52); OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53) if approved, after [#39](https://github.com/bibliobud/bibliobud/issues/39) and
-   [#40](https://github.com/bibliobud/bibliobud/issues/40) so it doesn't migrate code that is being deleted.
-4. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+Agreed with the maintainer on 2026-12-26, around shared works [#84](https://github.com/bibliobud/bibliobud/issues/84), the
+largest change in the phase.
+
+1. **Saving library entries** [#42](https://github.com/bibliobud/bibliobud/issues/42), then **shelves and tags** [#43](https://github.com/bibliobud/bibliobud/issues/43). Both
+   change `library/collections.go`, and works build on the result.
+2. **The owner can add users** [#44](https://github.com/bibliobud/bibliobud/issues/44). It brings in the owner role that works
+   need. Not alongside [#43](https://github.com/bibliobud/bibliobud/issues/43): both edit the routes in `web.go`.
+3. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
+   editions.
+4. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because they change the export
+   format.
+5. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+
+In between, in any order: the small fixes [#45](https://github.com/bibliobud/bibliobud/issues/45), [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
+[#50](https://github.com/bibliobud/bibliobud/issues/50); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
+library. OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53) waits for the maintainer's decision.
+
+All of it can go in one release. Nobody but the maintainer runs BiblioBud yet, so
+there is no need for a release with backups before the one that changes the
+library tables.
 
 ## Decisions
 
@@ -36,6 +40,10 @@ BiblioBud easy to run, back up and upgrade. The tasks and their status are the
 | Hardcover stays CSV import only for now; no OAuth app | Maintainer | 2026-12-26 |
 | Reading history and half-star ratings come first among the product features, after this phase | Maintainer | 2026-12-26 |
 | PostgreSQL and a hosted version are deferred; SQL stays portable | Maintainer | 2026-12-26 |
+| Editions of a book share a *work*; library entries, and later reviews, belong to the work, so a review reaches everyone who has the book | Maintainer | 2026-12-26 |
+| Anyone picks the work for an edition they add; only the server's owner can regroup afterwards | Maintainer | 2026-12-26 |
+| `latest` is the newest stable release. No `edge` image: a dry run of the Release workflow builds and tests `main` without publishing | Maintainer | 2026-12-26 |
+| Publishing needs a maintainer's approval, and release tags can't be moved or deleted ([releasing.md](../releasing.md#who-can-do-what)) | Maintainer | 2026-12-26 |
 
 ## Quality focus
 
