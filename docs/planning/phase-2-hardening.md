@@ -46,6 +46,8 @@ library tables.
 | PostgreSQL and a hosted version are deferred; SQL stays portable | Maintainer | 2026-12-26 |
 | Editions of a book share a *work*; library entries, and later reviews, belong to the work, so a review reaches everyone who has the book | Maintainer | 2026-12-26 |
 | Anyone picks the work for an edition they add; only the server's owner can regroup afterwards | Maintainer | 2026-12-26 |
+| The server has one owner, the first account; on an upgraded server, the oldest. Only the owner adds users when signups are closed. Moving the role is done in SQL ([self-hosting.md](../self-hosting.md)) | Maintainer | 2026-12-26 |
+| The owner types a new user's first password; the user is advised to change it, not forced to | Maintainer | 2026-12-26 |
 | `latest` is the newest stable release. No `edge` image: a dry run of the Release workflow builds and tests `main` without publishing | Maintainer | 2026-12-26 |
 | Publishing needs a maintainer's approval, and release tags can't be moved or deleted ([releasing.md](../releasing.md#who-can-do-what)) | Maintainer | 2026-12-26 |
 
