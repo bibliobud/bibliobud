@@ -355,7 +355,9 @@ The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it l
   ([#100](https://github.com/bibliobud/bibliobud/issues/100)) and
   changing several books at once ([#101](https://github.com/bibliobud/bibliobud/issues/101))
   are features of their own.
-- The answer box with "Scan another", one-line copies, star buttons and letter tiles.
+- One-line copies, star buttons and letter tiles.
+- The page that "Same book" opens when linking changes other people's libraries. Until
+  then the button is left out in that case, for the owner too.
 - Search results that say which books you own, in the same row as the library's.
 - Book facts on one line, "No author listed", and the texts for empty pages.
 - Sizes: covers and page widths.

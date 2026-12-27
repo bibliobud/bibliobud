@@ -841,6 +841,77 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* The answer to "do I have this?". Yellow only when a copy is owned. The
+   buttons are outside the box: in dark mode the focus ring is as yellow. */
+.answer {
+  margin-bottom: var(--space-4);
+}
+
+.answer-box {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.answer-box.owned {
+  background: var(--owned);
+  border-color: var(--owned);
+  color: var(--owned-text);
+}
+
+.answer-box.owned h2:focus-visible {
+  outline-color: var(--owned-text); /* it gets the focus after "I bought it" */
+}
+
+.answer-box > * {
+  margin-bottom: 0;
+}
+
+.answer-box > * + * {
+  margin-top: var(--space-1);
+}
+
+.answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.match-list {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.match-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.match-list li > *,
+.match-intro {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-hint,
+.copy-edition {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.link-form {
+  margin-top: var(--space-2);
+}
+
 .card {
   margin-bottom: var(--space-4);
   padding: var(--space-4);

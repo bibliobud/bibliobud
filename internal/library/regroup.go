@@ -45,12 +45,9 @@ func (s *Service) MoveEdition(ctx context.Context, userID int64, isOwner bool, b
 			return err
 		}
 	}
-	var alone, othersHaveIt bool
-	if err := tx.QueryRowContext(ctx,
-		`SELECT NOT EXISTS (SELECT 1 FROM books WHERE work_id = $1 AND id <> $2),
-		        EXISTS (SELECT 1 FROM user_books WHERE work_id = $1 AND user_id <> $3)`,
-		from, bookID, userID).Scan(&alone, &othersHaveIt); err != nil {
-		return fmt.Errorf("library: check edition: %w", err)
+	alone, othersHaveIt, err := editionUse(ctx, tx, userID, from)
+	if err != nil {
+		return err
 	}
 	if toWork == from || toWork == 0 && alone {
 		return nil

@@ -3,12 +3,10 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
-	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 // workJSON is a work: a book in the general sense, with its editions.
@@ -33,8 +31,8 @@ func newBooksJSON(bs []books.Book) []bookJSON {
 }
 
 // listMatches handles GET /books/matches/{book_id}: stored works that look
-// like the same book, at most 5, for a person to choose from. There is one
-// page: next_cursor is always null.
+// like the same book, at most 5, for a person to choose from. The ones you
+// own come first, then the rest of your library. There is one page: next_cursor is always null.
 //
 //	GET /api/v1/books/matches/42
 //
@@ -47,17 +45,15 @@ func (a *API) listMatches(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	found, err := a.books.Matches(r.Context(), bookID)
-	if errors.Is(err, books.ErrNotFound) {
-		err = library.ErrBookNotFound
-	}
+	u, _ := auth.UserFrom(r.Context())
+	found, err := a.lib.Matches(r.Context(), u.ID, bookID)
 	if err != nil {
 		a.libraryError(w, r, err)
 		return
 	}
 	items := make([]workJSON, 0, len(found))
 	for _, m := range found {
-		items = append(items, newWorkJSON(m))
+		items = append(items, newWorkJSON(books.Work{ID: m.Shown.WorkID, Editions: m.Editions}))
 	}
 	a.writeJSON(w, http.StatusOK, newList(items, ""))
 }

@@ -20,7 +20,7 @@ const (
 
 // columnNames are the books columns in the order Scan reads them.
 var columnNames = []string{"id", "work_id", "isbn13", "title", "authors", "publisher",
-	"published_year", "page_count", "cover_url", "source", "created_at"}
+	"published_year", "page_count", "cover_url", "source", "openlibrary_work", "created_at"}
 
 // Columns returns the books columns Scan reads, comma-separated, each
 // qualified with alias ("b" gives "b.id, b.work_id, ..."). An empty alias
@@ -48,7 +48,7 @@ func Scan(row interface{ Scan(dest ...any) error }, extra ...any) (Book, error) 
 		year    sql.NullInt64
 		pages   sql.NullInt64
 	)
-	dest := append([]any{&b.ID, &b.WorkID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.CreatedAt}, extra...)
+	dest := append([]any{&b.ID, &b.WorkID, &isbn, &b.Title, &authors, &b.Publisher, &year, &pages, &b.CoverURL, &b.Source, &b.OpenLibraryWork, &b.CreatedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return Book{}, err
 	}
@@ -139,12 +139,12 @@ func (s *Service) insert(ctx context.Context, b *Book) error {
 	// ON CONFLICT DO NOTHING returns no row when the ISBN is taken, which
 	// also covers two lookups of the same new ISBN racing each other.
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO books (work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO books (work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, openlibrary_work, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (isbn13) DO NOTHING
 		RETURNING id`,
 		b.WorkID, nullString(b.ISBN13), b.Title, authors, b.Publisher, nullInt(b.PublishedYear), nullInt(b.PageCount),
-		b.CoverURL, b.Source, b.CreatedAt,
+		b.CoverURL, b.Source, b.OpenLibraryWork, b.CreatedAt,
 	).Scan(&b.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errISBNTaken
@@ -165,6 +165,9 @@ func (s *Service) validate(nb NewBook) (Book, error) {
 		CoverURL:      strings.TrimSpace(nb.CoverURL),
 		Source:        nb.Source,
 		Authors:       []string{},
+	}
+	if workIDRE.MatchString(nb.OpenLibraryWork) {
+		b.OpenLibraryWork = nb.OpenLibraryWork
 	}
 	if raw := strings.TrimSpace(nb.ISBN); raw != "" {
 		isbn, err := NormalizeISBN(raw)
@@ -261,44 +264,60 @@ func (s *Service) Lookup(ctx context.Context, isbn string) (b Book, created bool
 // characters " [ ] , and \ separate words. Results are ordered by title.
 func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, error) {
 	limit = clampLimit(limit)
-	q = strings.TrimSpace(q)
-	if q == "" {
+	where, args := searchWhere(q)
+	if where == "" {
 		return []Book{}, nil
 	}
+	args = append(args, limit)
+	query := `SELECT ` + Columns("") + ` FROM books WHERE ` + where +
+		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args))
+	return scanBooks(s.db.QueryContext(ctx, query, args...))
+}
+
+// SearchWorks is Search with one result per work: its oldest edition that
+// matches q. The library package calls it, and swaps in the edition that
+// the user's library shows.
+func SearchWorks(ctx context.Context, db querier, q string, limit int) ([]Book, error) {
+	limit = clampLimit(limit)
+	where, args := searchWhere(q)
+	if where == "" {
+		return []Book{}, nil
+	}
+	args = append(args, limit)
+	return scanBooks(db.QueryContext(ctx, `SELECT `+Columns("")+` FROM books
+		WHERE id IN (SELECT min(id) FROM books WHERE `+where+` GROUP BY work_id)`+
+		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args)), args...))
+}
+
+// searchWhere is the condition of Search with its arguments, numbered from
+// $1. It is "" if q has nothing to search for.
+func searchWhere(q string) (string, []any) {
 	var (
 		where []string
 		args  []any
 	)
-	if isbn, err := NormalizeISBN(q); err == nil {
-		where = append(where, "isbn13 = $1")
-		args = append(args, isbn)
-	} else {
-		// authors is JSON text, so JSON punctuation in a word would match
-		// the array syntax of every book rather than a name.
-		var words []string
-		for _, w := range strings.Fields(strings.Map(func(r rune) rune {
-			if strings.ContainsRune(`"[],\`, r) {
-				return ' '
-			}
-			return r
-		}, q)) {
-			if len(words) < maxSearchWords {
-				words = append(words, w)
-			}
+	if isbn, err := NormalizeISBN(strings.TrimSpace(q)); err == nil {
+		return "isbn13 = $1", []any{isbn}
+	}
+	// authors is JSON text, so JSON punctuation in a word would match
+	// the array syntax of every book rather than a name.
+	var words []string
+	for _, w := range strings.Fields(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`"[],\`, r) {
+			return ' '
 		}
-		if len(words) == 0 {
-			return []Book{}, nil
-		}
-		for _, w := range words {
-			args = append(args, "%"+escapeLike(asciiLower(w))+"%")
-			n := len(args)
-			where = append(where, fmt.Sprintf(`(lower(title) LIKE $%d ESCAPE '\' OR lower(authors) LIKE $%d ESCAPE '\')`, n, n))
+		return r
+	}, q)) {
+		if len(words) < maxSearchWords {
+			words = append(words, w)
 		}
 	}
-	args = append(args, limit)
-	query := `SELECT ` + Columns("") + ` FROM books WHERE ` + strings.Join(where, " AND ") +
-		fmt.Sprintf(` ORDER BY lower(title), id LIMIT $%d`, len(args))
-	return scanBooks(s.db.QueryContext(ctx, query, args...))
+	for _, w := range words {
+		args = append(args, "%"+escapeLike(asciiLower(w))+"%")
+		n := len(args)
+		where = append(where, fmt.Sprintf(`(lower(title) LIKE $%d ESCAPE '\' OR lower(authors) LIKE $%d ESCAPE '\')`, n, n))
+	}
+	return strings.Join(where, " AND "), args
 }
 
 // SearchOpenLibrary searches Open Library for q and returns at most limit

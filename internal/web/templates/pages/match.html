@@ -1,0 +1,47 @@
+{{/* Data is matchData (internal/web/editions.go). */}}
+{{define "title"}}Look for another book{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}
+<section>
+  <h1>Look for another book</h1>
+  <p class="match-intro">Which book is <cite>{{$d.Book.Title}}</cite> ({{editionLabel $d.Book}}) another edition of? Linked editions share one entry in your library.</p>
+  {{- with $d.Error}}<p class="notice" role="alert">{{.}}</p>{{end}}
+  {{- if not $d.MayLink}}
+  {{- if not $d.Error}}<p>This edition can't be linked from here.</p>{{end}}
+  {{- else}}
+  <form class="search-form" method="get" action="/books/{{$d.Book.ID}}/match" role="search" aria-label="Books on this server">
+    <label for="match-q" class="visually-hidden">Title, author or ISBN</label>
+    <input id="match-q" name="q" type="search" value="{{$d.Q}}" placeholder="Title, author or ISBN" required>
+    <button type="submit">Search</button>
+  </form>
+  <h2>{{if $d.Q}}On this server{{else}}Likely matches{{end}}</h2>
+  {{- if $d.Rows}}
+  <p id="link-hint" class="link-hint">Only this server's owner can separate linked editions again.</p>
+  <ul class="book-list">
+    {{- range $d.Rows}}
+    <li class="book-item">
+      {{template "bookcover" .Book}}
+      <div>
+        <a class="book-title" href="{{bookURL .Book.ID}}">{{.Book.Title}}</a>
+        {{template "bookbyline" .Book}}
+        {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
+        {{- with .Detail}}<p class="book-byline">You own: {{.}}</p>{{end}}
+        {{- if .JoinsEntries}}<p class="book-byline">Your two entries become one.</p>{{end}}
+        <form method="post" action="/books/{{$d.Book.ID}}/work" class="link-form">
+          <button type="submit" class="button-secondary" name="same_as" value="{{.Book.ID}}" aria-describedby="link-hint">Same book<span class="visually-hidden">: {{.Book.Title}}</span></button>
+        </form>
+      </div>
+    </li>
+    {{- end}}
+  </ul>
+  {{- if $d.More}}<p class="link-hint">Showing the first matches. Add words to narrow the search.</p>{{end}}
+  {{- else if $d.Q}}
+  <p>No other books here match “{{$d.Q}}”.</p>
+  {{- else}}
+  <p>No book here looks like this one. Search for it by title, author or ISBN.</p>
+  {{- end}}
+  {{- end}}
+  <p><a class="lone-link" href="{{bookURL $d.Book.ID}}">Back to the book</a></p>
+</section>
+{{end}}

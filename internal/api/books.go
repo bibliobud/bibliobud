@@ -15,24 +15,26 @@ import (
 // ISBN, year or page count. id and work_id are null only for Open Library
 // search results, which are not stored.
 type bookJSON struct {
-	ID            *int64     `json:"id"`
-	WorkID        *int64     `json:"work_id"`
-	ISBN13        *string    `json:"isbn13"`
-	Title         string     `json:"title"`
-	Authors       []string   `json:"authors"`
-	Publisher     string     `json:"publisher"`
-	PublishedYear *int       `json:"published_year"`
-	PageCount     *int       `json:"page_count"`
-	CoverURL      string     `json:"cover_url"`
-	Source        string     `json:"source"`
-	CreatedAt     *time.Time `json:"created_at"`
+	ID            *int64   `json:"id"`
+	WorkID        *int64   `json:"work_id"`
+	ISBN13        *string  `json:"isbn13"`
+	Title         string   `json:"title"`
+	Authors       []string `json:"authors"`
+	Publisher     string   `json:"publisher"`
+	PublishedYear *int     `json:"published_year"`
+	PageCount     *int     `json:"page_count"`
+	CoverURL      string   `json:"cover_url"`
+	Source        string   `json:"source"`
+	// OpenLibraryWork is Open Library's id for the work, or null.
+	OpenLibraryWork *string    `json:"openlibrary_work"`
+	CreatedAt       *time.Time `json:"created_at"`
 }
 
 func newBookJSON(b books.Book) bookJSON {
 	j := bookJSON{
 		ID: &b.ID, WorkID: &b.WorkID, ISBN13: orNull(b.ISBN13), Title: b.Title, Authors: b.Authors,
 		Publisher: b.Publisher, PublishedYear: orNull(b.PublishedYear), PageCount: orNull(b.PageCount),
-		CoverURL: b.CoverURL, Source: b.Source, CreatedAt: &b.CreatedAt,
+		CoverURL: b.CoverURL, Source: b.Source, OpenLibraryWork: orNull(b.OpenLibraryWork), CreatedAt: &b.CreatedAt,
 	}
 	if j.Authors == nil {
 		j.Authors = []string{}
@@ -60,7 +62,7 @@ func newResultJSON(r books.Result) bookJSON {
 //	{"id": 1, "work_id": 1, "isbn13": "9780140328721", "title": "Fantastic Mr. Fox",
 //	 "authors": ["Roald Dahl"], "publisher": "Puffin", "published_year": 1988,
 //	 "page_count": 96, "cover_url": "https://covers.openlibrary.org/…",
-//	 "source": "openlibrary", "created_at": "…"}
+//	 "source": "openlibrary", "openlibrary_work": "OL45804W", "created_at": "…"}
 //
 // Errors: 400 invalid_isbn, 404 not_found (Open Library doesn't know it
 // either), 502 upstream_unavailable (enter the book by hand instead).

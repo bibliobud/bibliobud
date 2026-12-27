@@ -27,6 +27,15 @@
       </tbody>
     </table>
     {{- end}}
+    {{- with .Matches}}
+    <h3>Likely matches</h3>
+    <p>These may be the same book in two editions. Nothing was linked: open one to link them.</p>
+    <ul class="match-list">
+      {{- range .}}
+      <li><span><a href="/books/{{.Book.ID}}/match">{{.Book.Title}}, {{editionName .Book}}</a> and {{.Other.Title}}, {{editionName .Other}}</span></li>
+      {{- end}}
+    </ul>
+    {{- end}}
     <p><a class="lone-link" href="/library">Go to your library</a></p>
   </div>
   {{- end}}

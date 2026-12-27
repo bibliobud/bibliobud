@@ -193,6 +193,15 @@ func nullDate(s string) any {
 	return s
 }
 
+// dateLabel is a YYYY-MM-DD date for people to read: "4 May 2025".
+func dateLabel(s string) string {
+	t, err := time.Parse(dateLayout, s)
+	if err != nil {
+		return s
+	}
+	return t.Format("2 January 2006")
+}
+
 func formatDate(t sql.NullTime) string {
 	if !t.Valid {
 		return ""

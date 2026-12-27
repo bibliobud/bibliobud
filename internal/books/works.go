@@ -16,9 +16,6 @@ type Work struct {
 	Editions []Book // in the order they were stored, never empty
 }
 
-// MaxMatches is how many works Matches returns at most.
-const MaxMatches = 5
-
 // querier is a *sql.DB or a *sql.Tx.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -93,59 +90,64 @@ func DeleteWork(ctx context.Context, tx *sql.Tx, workID int64) error {
 	return nil
 }
 
-// Matches returns the works that look like the same book as bookID, oldest
-// first and at most MaxMatches: an edition has the same title and shares an
-// author, or one of the two has no author. Titles are compared without
-// case, punctuation, a subtitle after ":" or anything in brackets. These
-// are only suggestions for a person to choose from. It returns ErrNotFound
-// if the book doesn't exist.
-func (s *Service) Matches(ctx context.Context, bookID int64) ([]Work, error) {
-	b, err := s.ByID(ctx, bookID)
+// Matches returns the ids of every other work that looks like the same book
+// as bookID, oldest first (see LooksLike). These are only suggestions for a
+// person to choose from. It returns ErrNotFound if the book doesn't exist.
+func Matches(ctx context.Context, q querier, bookID int64) ([]int64, error) {
+	own, err := scanBooks(q.QueryContext(ctx, `SELECT `+Columns("")+` FROM books WHERE id = $1`, bookID))
 	if err != nil {
 		return nil, err
 	}
-	out := []Work{}
-	words := titleWords(b.Title)
-	if len(words) == 0 {
-		return out, nil
+	if len(own) == 0 {
+		return nil, ErrNotFound
 	}
-	// SQL narrows the search down, and the exact comparison is done here.
-	// SQLite only ignores the case of ASCII letters, so any other letter
-	// matches any character.
-	pattern := strings.Map(func(r rune) rune {
-		if r > unicode.MaxASCII {
-			return '_'
-		}
-		return r
-	}, "%"+strings.Join(words[:min(len(words), maxSearchWords)], "%")+"%")
-	found, err := scanBooks(s.db.QueryContext(ctx,
-		`SELECT `+Columns("")+` FROM books WHERE work_id <> $1 AND lower(title) LIKE $2 ORDER BY work_id, id`,
-		b.WorkID, pattern))
+	b := own[0]
+	// SQL narrows the search down, and LooksLike decides. SQLite only
+	// ignores the case of ASCII letters, so any other letter matches any
+	// character.
+	pattern := ""
+	if words := titleWords(b.Title); len(words) > 0 {
+		pattern = strings.Map(func(r rune) rune {
+			if r > unicode.MaxASCII {
+				return '_'
+			}
+			return r
+		}, "%"+strings.Join(words[:min(len(words), maxSearchWords)], "%")+"%")
+	}
+	found, err := scanBooks(q.QueryContext(ctx,
+		`SELECT `+Columns("")+` FROM books
+		 WHERE work_id <> $1 AND (lower(title) LIKE $2 OR openlibrary_work <> '' AND openlibrary_work = $3)
+		 ORDER BY work_id, id`,
+		b.WorkID, pattern, b.OpenLibraryWork))
 	if err != nil {
 		return nil, err
 	}
+	var out []int64
 	for _, other := range found {
-		if len(out) == MaxMatches {
-			break
-		}
-		if len(out) > 0 && out[len(out)-1].ID == other.WorkID {
-			continue
-		}
-		if !slices.Equal(words, titleWords(other.Title)) || !mayShareAuthor(b.Authors, other.Authors) {
-			continue
-		}
-		eds, err := Editions(ctx, s.db, other.WorkID)
-		if err != nil {
-			return nil, err
-		}
-		if len(eds) > 0 { // regrouped since the first query
-			out = append(out, Work{ID: other.WorkID, Editions: eds})
+		if (len(out) == 0 || out[len(out)-1] != other.WorkID) && LooksLike(b, other) {
+			out = append(out, other.WorkID)
 		}
 	}
 	return out, nil
 }
 
-// titleWords returns the lowercase words of a title that Matches compares.
+// LooksLike reports whether two books are probably editions of one work:
+// Open Library files them under the same one, or they have the same title
+// and share an author, or one of the two has no author. Titles are compared
+// without case, punctuation, a subtitle after ":" or anything in brackets.
+func LooksLike(a, b Book) bool {
+	if a.OpenLibraryWork != "" && a.OpenLibraryWork == b.OpenLibraryWork {
+		return true
+	}
+	key := TitleKey(a.Title)
+	return key != "" && key == TitleKey(b.Title) && mayShareAuthor(a.Authors, b.Authors)
+}
+
+// TitleKey is what LooksLike compares of a title, or "" if nothing is left
+// of it.
+func TitleKey(title string) string { return strings.Join(titleWords(title), " ") }
+
+// titleWords returns the lowercase words of a title that LooksLike compares.
 func titleWords(title string) []string {
 	if i := strings.IndexAny(title, ":(["); i >= 0 {
 		if words := splitWords(title[:i]); len(words) > 0 {

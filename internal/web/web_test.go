@@ -163,7 +163,9 @@ func TestTemplatesRender(t *testing.T) {
 			Rows: []collectionRow{{Collection: library.Collection{Kind: library.Shelf, ID: 1, Name: "SF", BookCount: 1}, Form: "S", Error: "bad"}}},
 		"scan":     scanData{ISBN: "123", Errors: fieldErrors{"isbn": "bad"}, NotFound: true},
 		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
-		"search": searchData{Q: "q", Local: []books.Book{{ID: 1, Title: "T"}}, More: true, OpenLibrary: true,
+		"match": matchData{Book: books.Book{ID: 1, Title: "T"}, Q: "q", MayLink: true, Error: "e", More: true,
+			Rows: []matchView{{Book: books.Book{ID: 2, Title: "R"}, Detail: "d", Editions: 2, JoinsEntries: true}}},
+		"search": searchData{Q: "q", Local: []library.Found{{Book: books.Book{ID: 1, Title: "T"}, Editions: 2}}, More: true, OpenLibrary: true,
 			Remote: []books.Result{{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}}}},
 	}
 	if len(s.pages) == 0 {

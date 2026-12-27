@@ -29,9 +29,16 @@ type entryForm struct {
 
 type bookData struct {
 	Book      books.Book
-	Notice    string // "added" or "exists" after the add-book form, "saved" after an edit
+	Notice    string // which message to show at the top, or ""; see bookPage
+	Scanned   bool   // came from the scan page: offer "Scan another"
 	InLibrary bool
 	Entry     library.Detail
+
+	// The answer box, and what the user can do about other editions.
+	Answer   answer
+	Matches  []matchView
+	MayLink  bool         // "Same book" would be allowed
+	Editions []books.Book // every edition of the book, this one included
 
 	Statuses []library.Status
 	Ratings  []int
@@ -77,9 +84,14 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 		s.serverError(w, r, err)
 		return data, false
 	}
+	data.Scanned = fromScan(r)
 	d, err := s.lib.Get(r.Context(), u.ID, bookID)
 	switch {
 	case errors.Is(err, library.ErrNotInLibrary):
+		if err := s.loadEditions(r, &data); err != nil {
+			s.serverError(w, r, err)
+			return data, false
+		}
 		return data, true
 	case err != nil:
 		s.serverError(w, r, err)
@@ -93,12 +105,22 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 		if d.Rating != 0 {
 			data.EntryForm.Rating = strconv.Itoa(d.Rating)
 		}
-		for _, c := range d.Copies {
-			data.CopyViews = append(data.CopyViews, newCopyView(bookID, c.ID, copyForm{
-				Format: c.Format, Condition: c.Condition, Signed: c.Signed,
-				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
-			}))
+		if err := s.loadEditions(r, &data); err != nil {
+			s.serverError(w, r, err)
+			return data, false
 		}
+		for _, c := range d.Copies {
+			v := newCopyView(bookID, c.ID, copyForm{
+				Edition: strconv.FormatInt(c.BookID, 10),
+				Format:  c.Format, Condition: c.Condition, Signed: c.Signed,
+				AcquiredOn: c.AcquiredOn, Notes: c.Notes,
+			})
+			if len(data.Editions) > 1 {
+				v.Editions = data.Editions
+			}
+			data.CopyViews = append(data.CopyViews, v)
+		}
+		data.NewCopy.OneOfMany = len(data.Editions) > 1
 		if err := s.loadToggles(r, &data); err != nil {
 			s.serverError(w, r, err)
 			return data, false
@@ -138,8 +160,9 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
 // library, its status, rating, dates, notes and copies. ?notice= shows a
-// banner: added or exists after the add-book form, saved after an edit
-// made without HTMX.
+// banner: added or exists after the add-book form, saved after an edit made
+// without HTMX, and bought, shown or linked after the buttons in
+// editions.go.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
@@ -150,7 +173,7 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists", "saved":
+	case "added", "exists", "saved", "bought", "shown", "linked":
 		data.Notice = n
 	}
 	s.render(w, r, http.StatusOK, "book", data)
@@ -162,7 +185,7 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 // own part out of it (see book.html).
 func (s *Web) afterBookPost(w http.ResponseWriter, r *http.Request, bookID int64, block string) {
 	if !isFragment(r) {
-		http.Redirect(w, r, bookURL(bookID)+"?notice=saved", http.StatusSeeOther)
+		http.Redirect(w, r, bookPageURL(r, bookID, "saved"), http.StatusSeeOther)
 		return
 	}
 	data, ok := s.loadBook(w, r, bookID)
@@ -226,7 +249,7 @@ func (s *Web) addToLibrary(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	http.Redirect(w, r, bookURL(id), http.StatusSeeOther)
+	http.Redirect(w, r, bookPageURL(r, id, ""), http.StatusSeeOther)
 }
 
 // removeFromLibrary serves POST /books/{id}/library/delete: a hard
@@ -317,5 +340,5 @@ func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	s.afterBookPost(w, r, id, "entry")
+	s.afterBookPost(w, r, id, "entry-changed")
 }

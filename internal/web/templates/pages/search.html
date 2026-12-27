@@ -16,10 +16,11 @@
   <ul class="book-list">
     {{range .}}
     <li class="book-item">
-      {{template "bookcover" .}}
+      {{template "bookcover" .Book}}
       <div>
-        <a class="book-title" href="{{bookURL .ID}}">{{.Title}}</a>
-        {{template "bookbyline" .}}
+        <a class="book-title" href="{{bookURL .Book.ID}}">{{.Book.Title}}</a>
+        {{template "bookbyline" .Book}}
+        {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
       </div>
     </li>
     {{end}}

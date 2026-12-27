@@ -17,7 +17,8 @@ import (
 func sampleBook() bookData {
 	errs := fieldErrors{"status": "bad", "rating": "bad", "started_on": "bad", "finished_on": "bad", "notes": "bad"}
 	cv := newCopyView(1, 7, copyForm{Format: "hardcover", Condition: "good", Signed: true, AcquiredOn: "2020-01-01", Notes: "n"})
-	cv.Errors = fieldErrors{"format": "bad"}
+	cv.Errors = fieldErrors{"format": "bad", "book_id": "bad"}
+	cv.Editions = []books.Book{{ID: 1, Publisher: "Ace"}, {ID: 9, ISBN13: "9780306406157"}}
 	return bookData{
 		Book:      books.Book{ID: 1, ISBN13: "9780441013593", Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", PublishedYear: 1965, PageCount: 600},
 		InLibrary: true,
@@ -25,6 +26,9 @@ func sampleBook() bookData {
 			Entry:  library.Entry{Status: library.StatusReading, Rating: 3, CopyCount: 1},
 			Copies: []library.Copy{{ID: 7, BookID: 1}},
 		},
+		Answer:   answer{Heading: "You don't own this", Lead: "It looks like", Match: "Dune", Detail: "ebook", Buy: true, Add: true},
+		Matches:  []matchView{{Book: books.Book{ID: 5, Title: "Dune"}, JoinsEntries: true}, {Book: books.Book{ID: 6, Title: "Dune"}, Detail: "ebook"}},
+		Editions: cv.Editions, MayLink: true, Scanned: true,
 		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
 		EntryForm: entryForm{Rating: "3"}, EntryErrors: errs,
 		CopyViews: []copyView{cv}, NewCopy: newCopyView(1, 0, copyForm{}),
@@ -256,9 +260,11 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 				}
 			}
 		}
-		if f.oob != "" {
-			element(t, page, f.oob)
-			wantNotContains(t, element(t, answer, f.oob), "<input", "<textarea", "<select")
+		for _, oob := range strings.Split(f.oob, ",") {
+			if oob != "" {
+				element(t, page, oob)
+				wantNotContains(t, element(t, answer, oob), "<input", "<textarea", "<select")
+			}
 		}
 	}
 }

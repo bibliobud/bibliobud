@@ -32,7 +32,8 @@ func TestScanPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lookup didn't store the book: %v", err)
 	}
-	wantRedirect(t, rec, bookURL(b.ID))
+	wantRedirect(t, rec, bookURL(b.ID)+"?from=scan")
+	wantRedirect(t, get(t, e.mux, lookupURL("9780140328721"), e.cookie()), bookURL(b.ID))
 
 	body = wantHTML(t, get(t, e.mux, "/scan?isbn=12345", e.cookie()), http.StatusUnprocessableEntity)
 	wantContains(t, body, "isn&#39;t a valid ISBN", `value="12345"`, `aria-invalid="true"`)
@@ -116,7 +117,7 @@ func TestSearchPage(t *testing.T) {
 
 	e.ol.SetSearch(bookstest.SearchDoc{Title: "Dune Messiah", Authors: []string{"Frank Herbert"}, ISBNs: []string{"9780441172696"}})
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, "On Open Library", "Dune Messiah", `href="/scan?isbn=9780441172696"`)
+	wantContains(t, body, "On Open Library", "Dune Messiah", `href="/scan?isbn=9780441172696&amp;from=search"`)
 	wantNotContains(t, body, `name="source" value="openlibrary"`)
 
 	e.ol.FailWith(http.StatusInternalServerError)

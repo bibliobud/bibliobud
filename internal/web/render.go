@@ -88,6 +88,9 @@ func (s *Web) funcs() template.FuncMap {
 		"authors":    func(a []string) string { return strings.Join(a, ", ") },
 		// sourceLabel says where a book's metadata came from.
 		"sourceLabel": s.sourceLabel,
+		// Editions: "Ace 1965", and the same with the ISBN.
+		"editionName":  editionName,
+		"editionLabel": editionLabel,
 		// toggleSet builds the data for the "collection-toggles" template.
 		"toggleSet": newToggleSet,
 	}
