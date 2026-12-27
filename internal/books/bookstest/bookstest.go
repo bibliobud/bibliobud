@@ -23,10 +23,10 @@ type Edition struct {
 	Publisher   string
 	PublishDate string
 	Pages       int
-	Cover       string // medium cover URL, or ""
+	CoverID     int64 // 0 for none
 
-	// Work is the work's key without "/works/", and WorkAuthors the authors
-	// on the work. A search for the ISBN answers with them if Work is set.
+	// Work is the work's key without "/works/", or "". WorkAuthors are the
+	// authors on the work, which a search for the ISBN answers with.
 	Work        string
 	WorkAuthors []string
 }
@@ -56,6 +56,8 @@ type OpenLibrary struct {
 	// recent User-Agent header.
 	Requests      atomic.Int64
 	LastUserAgent atomic.Value
+	// LastSearch is the q of the most recent search.
+	LastSearch atomic.Value
 }
 
 // NewOpenLibrary starts a fake Open Library, closed when t ends.
@@ -131,28 +133,32 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				continue
 			}
-			var authors, publishers []map[string]string
+			var authors []map[string]string
 			for _, a := range e.Authors {
 				authors = append(authors, map[string]string{"name": a})
 			}
-			if e.Publisher != "" {
-				publishers = append(publishers, map[string]string{"name": e.Publisher})
-			}
 			ed := map[string]any{
-				"title": e.Title, "authors": authors, "publishers": publishers,
+				"title": e.Title, "authors": authors,
 				"publish_date": e.PublishDate, "number_of_pages": e.Pages,
 			}
-			if e.Cover != "" {
-				ed["cover"] = map[string]string{"medium": e.Cover}
+			if e.Publisher != "" {
+				ed["publishers"] = []string{e.Publisher}
 			}
-			out[key] = ed
+			if e.CoverID != 0 {
+				ed["covers"] = []int64{e.CoverID}
+			}
+			if e.Work != "" {
+				ed["works"] = []map[string]string{{"key": "/works/" + e.Work}}
+			}
+			out[key] = map[string]any{"details": ed}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	case "/search.json":
 		docs := []map[string]any{}
+		o.LastSearch.Store(r.URL.Query().Get("q"))
 		if isbn, ok := strings.CutPrefix(r.URL.Query().Get("q"), "isbn:"); ok {
-			if e := o.editions["ISBN:"+isbn]; e.Work != "" {
-				docs = append(docs, map[string]any{"key": "/works/" + e.Work, "author_name": e.WorkAuthors})
+			if e, ok := o.editions["ISBN:"+isbn]; ok {
+				docs = append(docs, map[string]any{"author_name": e.WorkAuthors})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
 			return

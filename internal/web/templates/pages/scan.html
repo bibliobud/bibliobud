@@ -21,7 +21,7 @@
   </div>
   {{else if .Data.Unavailable}}
   <div class="notice" role="alert">
-    <p>Open Library can't be reached right now, so ISBN <strong>{{.Data.ISBN}}</strong> couldn't be looked up. Try again in a moment, or enter the book yourself.</p>
+    <p>ISBN <strong>{{.Data.ISBN}}</strong> wasn't looked up. {{.Data.Unavailable}}, or add the book by hand.</p>
     <p><a class="button" href="{{newBookURL .Data.ISBN}}">Add it by hand</a></p>
   </div>
   {{end}}

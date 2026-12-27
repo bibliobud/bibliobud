@@ -21,7 +21,7 @@ const (
 	outcomeOK             = "ok"
 	outcomeNotFound       = "not_found"
 	outcomeUnavailable    = "unavailable"
-	outcomeRateLimited    = "rate_limited"     // refused by our limiter, or 429
+	outcomeBusy           = "busy"             // refused by our limiter, or 429 or 503
 	outcomeCachedNotFound = "cached_not_found" // answered by the negative cache
 )
 
@@ -50,8 +50,8 @@ func outcome(err error) string {
 	switch {
 	case err == nil:
 		return outcomeOK
-	case isRateLimited(err):
-		return outcomeRateLimited
+	case errors.Is(err, ErrBusy):
+		return outcomeBusy
 	case errors.Is(err, ErrNotFound):
 		return outcomeNotFound
 	default:

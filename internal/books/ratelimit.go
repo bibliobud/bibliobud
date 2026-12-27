@@ -2,7 +2,6 @@ package books
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -18,8 +17,9 @@ const (
 	anonymousInterval  = time.Second
 	identifiedInterval = time.Second / 3
 
-	// maxLimiterWait bounds how long a request queues for its turn. Past
-	// that, the call fails at once and the user can enter the book by hand.
+	// maxLimiterWait bounds how long a request queues for its turn, not
+	// counting two turns (see newLimiter). Past that, the call fails at
+	// once and the user can enter the book by hand.
 	maxLimiterWait = 2 * time.Second
 
 	// defaultBackoff applies to a 429 without a usable Retry-After, and
@@ -38,10 +38,6 @@ func intervalFor(contact string) time.Duration {
 	return anonymousInterval
 }
 
-// errRateLimited means a request was not sent: its turn was too far off,
-// or Open Library asked us to back off. It is an ErrUnavailable.
-var errRateLimited = fmt.Errorf("%w: rate limited", ErrUnavailable)
-
 // limiter spaces requests at least interval apart (a token bucket with a
 // burst of one) and honours backoffs that Open Library asks for.
 type limiter struct {
@@ -50,35 +46,40 @@ type limiter struct {
 
 	mu           sync.Mutex
 	interval     time.Duration
-	maxWait      time.Duration
-	next         time.Time // earliest start of the next request
-	blockedUntil time.Time // no requests before this
+	maxWait      time.Duration // the most a request waits, unless it gives way to others
+	next         time.Time     // earliest start of the next request
+	blockedUntil time.Time     // no requests before this
 }
 
+// newLimiter returns a limiter whose maxWait has room for the requests that
+// give way to others (see fetchAuthors). One of those only starts when the
+// next turn is at most one interval away and then takes that turn, so it
+// leaves the queue at most two turns long. Waiting two turns more than
+// maxLimiterWait means that nobody is refused because of it.
 func newLimiter(interval time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) *limiter {
-	return &limiter{now: now, sleep: sleep, interval: interval, maxWait: maxLimiterWait}
+	return &limiter{now: now, sleep: sleep, interval: interval, maxWait: maxLimiterWait + 2*interval}
 }
 
 // acquire waits for the caller's turn and returns how long it waited. It
-// fails with errRateLimited, without waiting, during a backoff or when the
-// turn is more than maxWait away, and with ErrUnavailable if ctx ends
+// fails with ErrBusy, without waiting, during a backoff or when the turn
+// is more than maxWait away, and with ErrUnavailable if ctx ends
 // while it waits.
-func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
+func (l *limiter) acquire(ctx context.Context, maxWait time.Duration) (time.Duration, error) {
 	l.mu.Lock()
 	now := l.now()
 	if now.Before(l.blockedUntil) {
 		until := l.blockedUntil
 		l.mu.Unlock()
-		return 0, fmt.Errorf("%w: backing off until %s", errRateLimited, until.Format(time.RFC3339))
+		return 0, fmt.Errorf("%w: backing off until %s", ErrBusy, until.Format(time.RFC3339))
 	}
 	slot := l.next
 	if slot.Before(now) {
 		slot = now
 	}
 	wait := slot.Sub(now)
-	if wait > l.maxWait {
+	if wait > maxWait {
 		l.mu.Unlock()
-		return 0, fmt.Errorf("%w: next request slot is %s away", errRateLimited, wait.Round(time.Millisecond))
+		return 0, fmt.Errorf("%w: next request slot is %s away", ErrBusy, wait.Round(time.Millisecond))
 	}
 	reserved := slot.Add(l.interval)
 	l.next = reserved
@@ -144,7 +145,3 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 		return context.Cause(ctx)
 	}
 }
-
-// isRateLimited reports whether err is a request we didn't send or that
-// Open Library refused with 429.
-func isRateLimited(err error) bool { return errors.Is(err, errRateLimited) }

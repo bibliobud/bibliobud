@@ -65,7 +65,8 @@ func newResultJSON(r books.Result) bookJSON {
 //	 "source": "openlibrary", "openlibrary_work": "OL45804W", "created_at": "…"}
 //
 // Errors: 400 invalid_isbn, 404 not_found (Open Library doesn't know it
-// either), 502 upstream_unavailable (enter the book by hand instead).
+// either), 502 upstream_unavailable (enter the book by hand instead), 503
+// upstream_busy (the same, or try again in a minute).
 func (a *API) lookupISBN(w http.ResponseWriter, r *http.Request) {
 	b, _, err := a.books.Lookup(r.Context(), r.PathValue("isbn"))
 	switch {
@@ -74,13 +75,22 @@ func (a *API) lookupISBN(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, books.ErrNotFound):
 		a.writeError(w, http.StatusNotFound, "not_found", "no book with this ISBN here or on Open Library; add it with POST /books")
 	case errors.Is(err, books.ErrUnavailable):
-		a.log.Warn("open library lookup failed", "err", err)
-		a.writeError(w, http.StatusBadGateway, "upstream_unavailable", "Open Library is unavailable; try again later or add the book with POST /books")
+		a.upstreamError(w, err)
 	case err != nil:
 		a.serverError(w, r, err)
 	default:
 		a.writeJSON(w, http.StatusOK, newBookJSON(b))
 	}
+}
+
+// upstreamError answers a request that failed with books.ErrUnavailable.
+func (a *API) upstreamError(w http.ResponseWriter, err error) {
+	a.log.Warn("open library request failed", "err", err)
+	if errors.Is(err, books.ErrBusy) {
+		a.writeError(w, http.StatusServiceUnavailable, "upstream_busy", "Open Library is busy; try again in a minute or add the book with POST /books")
+		return
+	}
+	a.writeError(w, http.StatusBadGateway, "upstream_unavailable", "Open Library is unavailable; try again later or add the book with POST /books")
 }
 
 // searchBooks handles GET /books/search?q=&source=&limit=.
@@ -96,7 +106,7 @@ func (a *API) lookupISBN(w http.ResponseWriter, r *http.Request) {
 //	{"items": [{"id": 1, "title": "Fantastic Mr. Fox", …}], "next_cursor": null}
 //
 // Errors: 400 missing_query, invalid_source or invalid_limit; 502
-// upstream_unavailable for an Open Library search.
+// upstream_unavailable or 503 upstream_busy for an Open Library search.
 func (a *API) searchBooks(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := strings.TrimSpace(query.Get("q"))
@@ -124,8 +134,7 @@ func (a *API) searchBooks(w http.ResponseWriter, r *http.Request) {
 	case "openlibrary":
 		found, err := a.books.SearchOpenLibrary(r.Context(), q, limit)
 		if errors.Is(err, books.ErrUnavailable) {
-			a.log.Warn("open library search failed", "err", err)
-			a.writeError(w, http.StatusBadGateway, "upstream_unavailable", "Open Library is unavailable; try again later")
+			a.upstreamError(w, err)
 			return
 		}
 		if err != nil {

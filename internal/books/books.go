@@ -81,6 +81,10 @@ var (
 	// ErrUnavailable means Open Library could not be reached or failed.
 	// The book can still be entered by hand.
 	ErrUnavailable = errors.New("open library is unavailable")
+	// ErrBusy is the kind of ErrUnavailable that passes by itself: too many
+	// requests are waiting here, or Open Library asked us to come back
+	// later.
+	ErrBusy = fmt.Errorf("%w: busy", ErrUnavailable)
 )
 
 // ValidationError reports a bad value for one field of a NewBook. Its
@@ -107,8 +111,7 @@ type Options struct {
 	// OpenLibraryURL is the base URL of Open Library. Empty means
 	// https://openlibrary.org; tests point it at an httptest.Server.
 	OpenLibraryURL string
-	// HTTPClient makes the Open Library requests. Nil means a client with
-	// DefaultTimeout.
+	// HTTPClient makes the Open Library requests. Nil means a new one.
 	HTTPClient *http.Client
 	// RequestInterval is the minimum gap between Open Library requests.
 	// Zero means Open Library's published limit: one request a second, or
@@ -120,10 +123,6 @@ type Options struct {
 	// opt-in. It must pass ValidateContact.
 	Contact string
 }
-
-// DefaultTimeout bounds each Open Library request, so a slow upstream
-// fails fast and the user can enter the book by hand instead.
-const DefaultTimeout = 5 * time.Second
 
 // Service stores books and fetches their metadata. It owns its Open
 // Library rate limiter, negative cache and metrics, so a process should

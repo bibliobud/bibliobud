@@ -32,8 +32,8 @@
 
   {{if $.Data.OpenLibrary}}
   <h2>On Open Library</h2>
-  {{if $.Data.Unavailable}}
-  <p class="notice" role="alert">Open Library can't be reached right now. Try again in a moment, or add the book by hand.</p>
+  {{with $.Data.Unavailable}}
+  <p class="notice" role="alert">{{.}}, or add the book by hand.</p>
   {{else}}
   {{with $.Data.Remote}}
   <ul class="book-list">
