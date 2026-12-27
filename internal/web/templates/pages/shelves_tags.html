@@ -1,44 +1,44 @@
 {{/* The shelves page and the tags page. Data is collectionsData (internal/web/shelves_tags.go). */}}
-{{define "title"}}{{.Data.Kind.Title}}{{end}}
+{{define "title"}}{{.Data.Text.Title}}{{end}}
 
 {{define "content"}}
-{{- $d := .Data}}{{$k := $d.Kind}}
+{{- $d := .Data}}{{$t := $d.Text}}
 <section class="collections-page narrow-page">
-  <h1>{{$k.Title}}</h1>
+  <h1>{{$t.Title}}</h1>
   {{- if $d.Rows}}
   <ul class="collection-list">
     {{- range $row := $d.Rows}}
     <li class="collection">
       <p class="collection-head">
-        <a href="{{$d.LibraryHref .ID}}">{{.Name}}</a>
+        <a href="{{.LibraryHref}}">{{.Name}}</a>
         <span class="badge">{{.BookCount}} {{if eq .BookCount 1}}book{{else}}books{{end}}</span>
       </p>
-      <form method="post" action="{{$k.Base}}/{{.ID}}" class="inline-form">
-        <label for="{{$k.Param}}-{{.ID}}-name" class="visually-hidden">New name for {{.Name}}</label>
-        <input id="{{$k.Param}}-{{.ID}}-name" name="name" type="text" maxlength="100" required value="{{.Form}}"
-          {{- with .Error}} aria-invalid="true" aria-describedby="{{$k.Param}}-{{$row.ID}}-error"{{end}}>
+      <form method="post" action="{{$t.Path}}/{{.ID}}" class="inline-form">
+        <label for="{{$t.Singular}}-{{.ID}}-name" class="visually-hidden">New name for {{.Name}}</label>
+        <input id="{{$t.Singular}}-{{.ID}}-name" name="name" type="text" maxlength="100" required value="{{.Form}}"
+          {{- with .Error}} aria-invalid="true" aria-describedby="{{$t.Singular}}-{{$row.ID}}-error"{{end}}>
         <button type="submit" class="button-secondary">Rename</button>
-        <button id="delete-{{$k.Param}}-{{.ID}}-button" type="submit" class="button-secondary" form="delete-{{$k.Param}}-{{.ID}}">Delete</button>
+        <button id="delete-{{$t.Singular}}-{{.ID}}-button" type="submit" class="button-secondary" form="delete-{{$t.Singular}}-{{.ID}}">Delete</button>
       </form>
-      {{- with .Error}}<p class="field-error" id="{{$k.Param}}-{{$row.ID}}-error">{{.}}</p>{{end}}
-      <form id="delete-{{$k.Param}}-{{.ID}}" method="post" action="{{$k.Base}}/{{.ID}}/delete"
-            hx-post="{{$k.Base}}/{{.ID}}/delete" hx-confirm="Delete the {{$k.Singular}} “{{.Name}}”? Its books stay in your library."></form>
+      {{- with .Error}}<p class="field-error" id="{{$t.Singular}}-{{$row.ID}}-error">{{.}}</p>{{end}}
+      <form id="delete-{{$t.Singular}}-{{.ID}}" method="post" action="{{$t.Path}}/{{.ID}}/delete"
+            hx-post="{{$t.Path}}/{{.ID}}/delete" hx-confirm="Delete the {{$t.Singular}} “{{.Name}}”? Its books stay in your library."></form>
     </li>
     {{- end}}
   </ul>
   {{- else}}
-  <p class="empty">You have no {{$k.Plural}} yet.</p>
+  <p class="empty">You have no {{$t.Plural}} yet.</p>
   {{- end}}
 
-  <form method="post" action="{{$k.Base}}" class="card">
-    <h2>New {{$k.Singular}}</h2>
+  <form method="post" action="{{$t.Path}}" class="card">
+    <h2>New {{$t.Singular}}</h2>
     <div class="inline-form">
-      <label for="new-{{$k.Param}}" class="visually-hidden">Name</label>
-      <input id="new-{{$k.Param}}" name="name" type="text" maxlength="100" required value="{{$d.NewName}}"
-        {{- with $d.NewError}} aria-invalid="true" aria-describedby="new-{{$k.Param}}-error"{{end}}>
-      <button type="submit">Add {{$k.Singular}}</button>
+      <label for="new-{{$t.Singular}}" class="visually-hidden">Name</label>
+      <input id="new-{{$t.Singular}}" name="name" type="text" maxlength="100" required value="{{$d.NewName}}"
+        {{- with $d.NewError}} aria-invalid="true" aria-describedby="new-{{$t.Singular}}-error"{{end}}>
+      <button type="submit">Add {{$t.Singular}}</button>
     </div>
-    {{- with $d.NewError}}<p class="field-error" id="new-{{$k.Param}}-error">{{.}}</p>{{end}}
+    {{- with $d.NewError}}<p class="field-error" id="new-{{$t.Singular}}-error">{{.}}</p>{{end}}
   </form>
 </section>
 {{end}}

@@ -26,7 +26,7 @@ func TestImport(t *testing.T) {
 	}
 	// Again, with names in another case and a shelf the user made since:
 	// nothing new except that link.
-	if _, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "Later"}); err != nil {
+	if _, err := s.CreateCollection(ctx, uid, Shelf, "Later", 0); err != nil {
 		t.Fatal(err)
 	}
 	in.Shelves = []string{"FAVOURITES", "Sci-Fi", "later"}

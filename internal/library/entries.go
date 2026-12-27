@@ -271,21 +271,15 @@ func (s *Service) List(ctx context.Context, userID int64, opts ListOptions) ([]E
 	default:
 		return nil, "", &ValidationError{"status", "must be wanted, reading, read, dnf or none"}
 	}
-	for _, f := range []struct {
-		k  *kind
-		id int64
-	}{{shelfKind, opts.Shelf}, {tagKind, opts.Tag}} {
-		if f.id == 0 {
+	for _, c := range []CollectionID{{Shelf, opts.Shelf}, {Tag, opts.Tag}} {
+		if c.ID == 0 {
 			continue
 		}
-		ok, err := f.k.owned(ctx, s.db, userID, f.id)
-		if err != nil {
+		if err := checkOwned(ctx, s.db, userID, c); err != nil {
 			return nil, "", err
 		}
-		if !ok {
-			return nil, "", f.k.notFound
-		}
-		where = append(where, "EXISTS (SELECT 1 FROM "+f.k.link+" l WHERE l."+f.k.col+" = "+arg(f.id)+
+		k := kinds[c.Kind]
+		where = append(where, "EXISTS (SELECT 1 FROM "+k.links+" l WHERE l."+k.idColumn+" = "+arg(c.ID)+
 			" AND l.user_id = ub.user_id AND l.book_id = ub.book_id)")
 	}
 	if opts.Cursor != "" {

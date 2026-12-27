@@ -10,9 +10,43 @@ import (
 	"unicode/utf8"
 )
 
-// Shelves and tags are both named, per-user collections of library
-// entries. They share one implementation: a kind holds the SQL that
-// differs between them. Its strings are constants, never user input.
+// Shelves and tags are both named lists of a user's books. "Collection"
+// means either one. They differ in two ways: a shelf has a position, and
+// it records when each book was put on it.
+
+// CollectionKind says whether a collection is a shelf or a tag.
+type CollectionKind string
+
+// The two kinds of collection.
+const (
+	Shelf CollectionKind = "shelf"
+	Tag   CollectionKind = "tag"
+)
+
+// CollectionID names one shelf or tag. It is a struct so that the
+// compiler catches a shelf or tag id swapped with a book id.
+type CollectionID struct {
+	Kind CollectionKind
+	ID   int64
+}
+
+// Collection is one of a user's shelves or tags. Shelves sort by
+// Position, then name ignoring case; tags sort by name. A tag's Position
+// is always 0.
+type Collection struct {
+	Kind      CollectionKind
+	ID        int64
+	Name      string
+	Position  int
+	BookCount int
+}
+
+// CollectionPatch changes some fields of a shelf or tag. A nil field is
+// left as it is. Only a shelf can have a Position.
+type CollectionPatch struct {
+	Name     *string
+	Position *int
+}
 
 var (
 	// ErrShelfNotFound means the user has no shelf with the given id.
@@ -33,66 +67,18 @@ const (
 	MaxPosition   = 1000000
 )
 
-// Shelf is one of a user's shelves. Shelves sort by Position, then name
-// ignoring case.
-type Shelf struct {
-	ID        int64
-	Name      string
-	Position  int
-	BookCount int
-}
-
-// Tag is one of a user's tags. Tags sort by name ignoring case.
-type Tag struct {
-	ID        int64
-	Name      string
-	BookCount int
-}
-
-type kind struct {
-	table    string // shelves or tags
-	link     string // shelf_books or book_tags
-	col      string // the link table's column naming the shelf or tag
-	position string // the position column, or "0" for tags
-	order    string
-	insert   string // $1 user_id, $2 name, $3 position (shelves only)
-	addLink  string // $1 shelf or tag id, $2 user_id, $3 book_id, $4 added_at (shelves only)
+// kinds holds what differs between shelves and tags in the queries they
+// share. The strings go into the SQL, so they are never user input.
+var kinds = map[CollectionKind]struct {
+	table    string
+	links    string // the table linking books to the shelf or tag
+	idColumn string // the shelf's or tag's id in links
+	position string // the position to select
 	notFound error
 	exists   error
-}
-
-var (
-	shelfKind = &kind{
-		table: "shelves", link: "shelf_books", col: "shelf_id", position: "c.position",
-		order:    "c.position, lower(c.name), c.id",
-		insert:   `INSERT INTO shelves (user_id, name, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id`,
-		addLink:  `INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-		notFound: ErrShelfNotFound, exists: ErrShelfExists,
-	}
-	tagKind = &kind{
-		table: "tags", link: "book_tags", col: "tag_id", position: "0",
-		order:    "lower(c.name), c.id",
-		insert:   `INSERT INTO tags (user_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
-		addLink:  `INSERT INTO book_tags (tag_id, user_id, book_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-		notFound: ErrTagNotFound, exists: ErrTagExists,
-	}
-)
-
-// collection is a shelf or a tag. Position is 0 for tags.
-type collection struct {
-	ID        int64
-	Name      string
-	Position  int
-	BookCount int
-}
-
-func (c collection) shelf() Shelf { return Shelf(c) }
-func (c collection) tag() Tag     { return Tag{c.ID, c.Name, c.BookCount} }
-
-func (k *kind) selectFrom() string {
-	return `SELECT c.id, c.name, ` + k.position + `,
-		(SELECT count(*) FROM ` + k.link + ` l WHERE l.` + k.col + ` = c.id)
-		FROM ` + k.table + ` c`
+}{
+	Shelf: {"shelves", "shelf_books", "shelf_id", "c.position", ErrShelfNotFound, ErrShelfExists},
+	Tag:   {"tags", "book_tags", "tag_id", "0", ErrTagNotFound, ErrTagExists},
 }
 
 // normalizeName trims a shelf or tag name and checks it.
@@ -113,146 +99,187 @@ func normalizeName(s string) (string, error) {
 	return s, nil
 }
 
-func validatePosition(p int) error {
+func validatePosition(kind CollectionKind, p int) error {
+	if kind == Tag && p != 0 {
+		return &ValidationError{"position", "is only for shelves"}
+	}
 	if p < 0 || p > MaxPosition {
 		return &ValidationError{"position", fmt.Sprintf("must be a whole number from 0 to %d", MaxPosition)}
 	}
 	return nil
 }
 
-func (k *kind) list(ctx context.Context, db *sql.DB, userID int64) ([]collection, error) {
-	rows, err := db.QueryContext(ctx, k.selectFrom()+` WHERE c.user_id = $1 ORDER BY `+k.order, userID)
+// selectCollections is the SELECT that scanCollection reads.
+func selectCollections(kind CollectionKind) string {
+	k := kinds[kind]
+	return `SELECT c.id, c.name, ` + k.position + ` AS position,
+		(SELECT count(*) FROM ` + k.links + ` l WHERE l.` + k.idColumn + ` = c.id)
+		FROM ` + k.table + ` c`
+}
+
+func scanCollection(row scanner, kind CollectionKind) (Collection, error) {
+	c := Collection{Kind: kind}
+	err := row.Scan(&c.ID, &c.Name, &c.Position, &c.BookCount)
+	return c, err
+}
+
+// Collections returns the user's shelves or tags with their book counts,
+// in order. It is empty, not nil, when there are none.
+func (s *Service) Collections(ctx context.Context, userID int64, kind CollectionKind) ([]Collection, error) {
+	rows, err := s.db.QueryContext(ctx,
+		selectCollections(kind)+` WHERE c.user_id = $1 ORDER BY position, lower(c.name), c.id`, userID)
 	if err != nil {
-		return nil, fmt.Errorf("library: list %s: %w", k.table, err)
+		return nil, fmt.Errorf("library: list %s: %w", kinds[kind].table, err)
 	}
-	defer rows.Close()
-	out := []collection{}
-	for rows.Next() {
-		var c collection
-		if err := rows.Scan(&c.ID, &c.Name, &c.Position, &c.BookCount); err != nil {
-			return nil, fmt.Errorf("library: list %s: %w", k.table, err)
-		}
+	out := []Collection{}
+	err = eachRow(rows, func() error {
+		c, err := scanCollection(rows, kind)
 		out = append(out, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("library: list %s: %w", k.table, err)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("library: list %s: %w", kinds[kind].table, err)
 	}
 	return out, nil
 }
 
-func (k *kind) get(ctx context.Context, q queryer, userID, id int64) (collection, error) {
-	var c collection
-	err := q.QueryRowContext(ctx, k.selectFrom()+` WHERE c.id = $1 AND c.user_id = $2`, id, userID).
-		Scan(&c.ID, &c.Name, &c.Position, &c.BookCount)
+// collection reads one of the user's shelves or tags.
+func (s *Service) collection(ctx context.Context, userID int64, c CollectionID) (Collection, error) {
+	k := kinds[c.Kind]
+	got, err := scanCollection(s.db.QueryRowContext(ctx,
+		selectCollections(c.Kind)+` WHERE c.id = $1 AND c.user_id = $2`, c.ID, userID), c.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return collection{}, k.notFound
+		return Collection{}, k.notFound
 	}
 	if err != nil {
-		return collection{}, fmt.Errorf("library: get %s: %w", k.table, err)
+		return Collection{}, fmt.Errorf("library: get %s: %w", k.table, err)
 	}
-	return c, nil
+	return got, nil
 }
 
-// owned reports whether the user has a shelf or tag with this id.
-func (k *kind) owned(ctx context.Context, q queryer, userID, id int64) (bool, error) {
+// checkOwned returns ErrShelfNotFound or ErrTagNotFound unless the user
+// has this shelf or tag.
+func checkOwned(ctx context.Context, q queryer, userID int64, c CollectionID) error {
+	k := kinds[c.Kind]
 	var ok bool
 	err := q.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM `+k.table+` WHERE id = $1 AND user_id = $2)`, id, userID).Scan(&ok)
+		`SELECT EXISTS (SELECT 1 FROM `+k.table+` WHERE id = $1 AND user_id = $2)`, c.ID, userID).Scan(&ok)
 	if err != nil {
-		return false, fmt.Errorf("library: check %s: %w", k.table, err)
+		return fmt.Errorf("library: check %s: %w", k.table, err)
 	}
-	return ok, nil
+	if !ok {
+		return k.notFound
+	}
+	return nil
 }
 
-func (k *kind) insertArgs(userID int64, name string, position int) []any {
-	if k == shelfKind {
-		return []any{userID, name, position}
-	}
-	return []any{userID, name}
-}
-
-// create adds a shelf or tag. A name the user already has, ignoring case,
-// trips the unique index on (user_id, lower(name)); ON CONFLICT DO NOTHING
-// then returns no row.
-func (k *kind) create(ctx context.Context, db *sql.DB, userID int64, name string, position int) (collection, error) {
+// CreateCollection adds a shelf or tag. The name is trimmed. position is
+// 0 to MaxPosition for a shelf, and 0 for a tag. It returns a
+// *ValidationError for a bad name or position, and ErrShelfExists or
+// ErrTagExists if the user has one with that name, ignoring case.
+func (s *Service) CreateCollection(ctx context.Context, userID int64, kind CollectionKind, name string, position int) (Collection, error) {
 	name, err := normalizeName(name)
 	if err != nil {
-		return collection{}, err
+		return Collection{}, err
 	}
-	if err := validatePosition(position); err != nil {
-		return collection{}, err
+	if err := validatePosition(kind, position); err != nil {
+		return Collection{}, err
 	}
-	var id int64
-	err = db.QueryRowContext(ctx, k.insert, k.insertArgs(userID, name, position)...).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return collection{}, k.exists
-	}
+	id, err := insertCollection(ctx, s.db, userID, kind, name, position)
 	if err != nil {
-		return collection{}, fmt.Errorf("library: create %s: %w", k.table, err)
+		return Collection{}, err
 	}
-	return collection{ID: id, Name: name, Position: position}, nil
+	return Collection{Kind: kind, ID: id, Name: name, Position: position}, nil
 }
 
-// update renames and, for shelves, moves a shelf or tag. A nil field is
-// left as it is.
-func (k *kind) update(ctx context.Context, db *sql.DB, userID, id int64, name *string, position *int) (collection, error) {
+// insertCollection stores a new shelf or tag, already validated, and
+// returns its id. A name the user already has, ignoring case, trips the
+// unique index on (user_id, lower(name)); ON CONFLICT DO NOTHING then
+// returns no row.
+func insertCollection(ctx context.Context, q queryer, userID int64, kind CollectionKind, name string, position int) (int64, error) {
+	var row *sql.Row
+	if kind == Shelf {
+		row = q.QueryRowContext(ctx,
+			`INSERT INTO shelves (user_id, name, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id`,
+			userID, name, position)
+	} else {
+		row = q.QueryRowContext(ctx,
+			`INSERT INTO tags (user_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
+			userID, name)
+	}
+	var id int64
+	err := row.Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, kinds[kind].exists
+	}
+	if err != nil {
+		return 0, fmt.Errorf("library: create %s: %w", kinds[kind].table, err)
+	}
+	return id, nil
+}
+
+// UpdateCollection renames a shelf or tag, or moves a shelf. It returns a
+// *ValidationError, ErrShelfNotFound or ErrTagNotFound, or ErrShelfExists
+// or ErrTagExists if another of the user's has the new name.
+func (s *Service) UpdateCollection(ctx context.Context, userID int64, c CollectionID, p CollectionPatch) (Collection, error) {
+	k := kinds[c.Kind]
 	var newName string
-	if name != nil {
+	if p.Name != nil {
 		var err error
-		if newName, err = normalizeName(*name); err != nil {
-			return collection{}, err
+		if newName, err = normalizeName(*p.Name); err != nil {
+			return Collection{}, err
 		}
 	}
-	if position != nil {
-		if err := validatePosition(*position); err != nil {
-			return collection{}, err
+	if p.Position != nil {
+		if err := validatePosition(c.Kind, *p.Position); err != nil {
+			return Collection{}, err
 		}
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return collection{}, fmt.Errorf("library: begin update %s: %w", k.table, err)
+		return Collection{}, fmt.Errorf("library: begin update %s: %w", k.table, err)
 	}
 	defer tx.Rollback()
-	if ok, err := k.owned(ctx, tx, userID, id); err != nil {
-		return collection{}, err
-	} else if !ok {
-		return collection{}, k.notFound
+	if err := checkOwned(ctx, tx, userID, c); err != nil {
+		return Collection{}, err
 	}
-	if name != nil {
+	if p.Name != nil {
 		// Another of the user's shelves or tags may have this name. The
 		// same one may: renaming "sci-fi" to "Sci-Fi" is allowed.
 		var taken bool
 		err := tx.QueryRowContext(ctx,
 			`SELECT EXISTS (SELECT 1 FROM `+k.table+` WHERE user_id = $1 AND lower(name) = lower($2) AND id <> $3)`,
-			userID, newName, id).Scan(&taken)
+			userID, newName, c.ID).Scan(&taken)
 		if err != nil {
-			return collection{}, fmt.Errorf("library: update %s: %w", k.table, err)
+			return Collection{}, fmt.Errorf("library: update %s: %w", k.table, err)
 		}
 		if taken {
-			return collection{}, k.exists
+			return Collection{}, k.exists
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE `+k.table+` SET name = $1 WHERE id = $2 AND user_id = $3`, newName, id, userID); err != nil {
-			return collection{}, fmt.Errorf("library: rename %s: %w", k.table, err)
+			`UPDATE `+k.table+` SET name = $1 WHERE id = $2 AND user_id = $3`, newName, c.ID, userID); err != nil {
+			return Collection{}, fmt.Errorf("library: rename %s: %w", k.table, err)
 		}
 	}
-	if position != nil {
+	if p.Position != nil && c.Kind == Shelf {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE `+k.table+` SET position = $1 WHERE id = $2 AND user_id = $3`, *position, id, userID); err != nil {
-			return collection{}, fmt.Errorf("library: move %s: %w", k.table, err)
+			`UPDATE shelves SET position = $1 WHERE id = $2 AND user_id = $3`, *p.Position, c.ID, userID); err != nil {
+			return Collection{}, fmt.Errorf("library: move shelf: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return collection{}, fmt.Errorf("library: commit update %s: %w", k.table, err)
+		return Collection{}, fmt.Errorf("library: commit update %s: %w", k.table, err)
 	}
-	return k.get(ctx, db, userID, id)
+	return s.collection(ctx, userID, c)
 }
 
-// remove deletes a shelf or tag. Its links go with it (the foreign keys
-// cascade); the books stay in the library.
-func (k *kind) remove(ctx context.Context, db *sql.DB, userID, id int64) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM `+k.table+` WHERE id = $1 AND user_id = $2`, id, userID)
+// DeleteCollection deletes a shelf or tag. Its links go with it (the
+// foreign keys cascade); the books stay in the library. It returns
+// ErrShelfNotFound or ErrTagNotFound if the user has no such shelf or tag.
+func (s *Service) DeleteCollection(ctx context.Context, userID int64, c CollectionID) error {
+	k := kinds[c.Kind]
+	res, err := s.db.ExecContext(ctx, `DELETE FROM `+k.table+` WHERE id = $1 AND user_id = $2`, c.ID, userID)
 	if err != nil {
 		return fmt.Errorf("library: delete %s: %w", k.table, err)
 	}
@@ -266,239 +293,110 @@ func (k *kind) remove(ctx context.Context, db *sql.DB, userID, id int64) error {
 	return nil
 }
 
-// insertLink links a book to a shelf or tag inside tx. The caller has
-// already ensured the library entry. Linking twice changes nothing.
-func (s *Service) insertLink(ctx context.Context, tx *sql.Tx, k *kind, userID, id, bookID int64) error {
-	args := []any{id, userID, bookID}
-	if k == shelfKind {
-		args = append(args, s.now().UTC())
-	}
-	if _, err := tx.ExecContext(ctx, k.addLink, args...); err != nil {
-		return fmt.Errorf("library: add to %s: %w", k.table, err)
-	}
-	return nil
-}
-
-// addLink puts a book on a shelf or tags it, adding the book to the
-// library first if it isn't there.
-func (s *Service) addLink(ctx context.Context, k *kind, userID, id, bookID int64) error {
+// AddToCollection puts a book on a shelf or tags it, adding the book to
+// the library first if it isn't there (the anchor rule). Adding it twice
+// changes nothing. It returns ErrShelfNotFound, ErrTagNotFound or
+// ErrBookNotFound.
+func (s *Service) AddToCollection(ctx context.Context, userID int64, c CollectionID, bookID int64) error {
+	table := kinds[c.Kind].table
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("library: begin add to %s: %w", k.table, err)
+		return fmt.Errorf("library: begin add to %s: %w", table, err)
 	}
 	defer tx.Rollback()
-	if ok, err := k.owned(ctx, tx, userID, id); err != nil {
+	if err := checkOwned(ctx, tx, userID, c); err != nil {
 		return err
-	} else if !ok {
-		return k.notFound
 	}
 	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
 		return err
 	}
-	if err := s.insertLink(ctx, tx, k, userID, id, bookID); err != nil {
+	if err := s.insertLink(ctx, tx, userID, c, bookID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("library: commit add to %s: %w", k.table, err)
+		return fmt.Errorf("library: commit add to %s: %w", table, err)
 	}
 	return nil
 }
 
-// addLinkNamed links a book to the user's shelf or tag with this name
-// (ignoring case), creating it if it doesn't exist.
-func (s *Service) addLinkNamed(ctx context.Context, k *kind, userID, bookID int64, name string) (collection, error) {
+// AddToNamedCollection puts a book on the user's shelf, or gives it the
+// user's tag, with this name (ignoring case). It creates the shelf or tag
+// if needed, and adds the book to the library if it isn't there. It
+// returns the shelf or tag, a *ValidationError for a bad name, or
+// ErrBookNotFound.
+func (s *Service) AddToNamedCollection(ctx context.Context, userID int64, kind CollectionKind, name string, bookID int64) (Collection, error) {
 	name, err := normalizeName(name)
 	if err != nil {
-		return collection{}, err
+		return Collection{}, err
 	}
+	table := kinds[kind].table
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return collection{}, fmt.Errorf("library: begin add to %s: %w", k.table, err)
+		return Collection{}, fmt.Errorf("library: begin add to %s: %w", table, err)
 	}
 	defer tx.Rollback()
 	// Anchor first, so an unknown book creates no shelf or tag.
 	if _, err := s.ensureEntry(ctx, tx, userID, bookID); err != nil {
-		return collection{}, err
+		return Collection{}, err
 	}
-	id, err := k.findOrCreate(ctx, tx, userID, name)
+	c, err := s.linkNamed(ctx, tx, userID, kind, name, bookID)
 	if err != nil {
-		return collection{}, err
-	}
-	if err := s.insertLink(ctx, tx, k, userID, id, bookID); err != nil {
-		return collection{}, err
+		return Collection{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return collection{}, fmt.Errorf("library: commit add to %s: %w", k.table, err)
+		return Collection{}, fmt.Errorf("library: commit add to %s: %w", table, err)
 	}
-	return k.get(ctx, s.db, userID, id)
+	return s.collection(ctx, userID, c)
 }
 
-// findOrCreate returns the id of the user's shelf or tag with this name
-// (already normalized), ignoring case, creating it inside tx if needed.
-func (k *kind) findOrCreate(ctx context.Context, tx *sql.Tx, userID int64, name string) (int64, error) {
-	var id int64
+// linkNamed links a book to the user's shelf or tag with this name
+// (already normalized), ignoring case, creating it if needed. The caller
+// has already ensured the library entry.
+func (s *Service) linkNamed(ctx context.Context, tx *sql.Tx, userID int64, kind CollectionKind, name string, bookID int64) (CollectionID, error) {
+	c := CollectionID{Kind: kind}
 	err := tx.QueryRowContext(ctx,
-		`SELECT id FROM `+k.table+` WHERE user_id = $1 AND lower(name) = lower($2)`, userID, name).Scan(&id)
+		`SELECT id FROM `+kinds[kind].table+` WHERE user_id = $1 AND lower(name) = lower($2)`, userID, name).Scan(&c.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, k.insert, k.insertArgs(userID, name, 0)...).Scan(&id)
+		c.ID, err = insertCollection(ctx, tx, userID, kind, name, 0)
 	}
 	if err != nil {
-		return 0, fmt.Errorf("library: find or create %s: %w", k.table, err)
+		return CollectionID{}, fmt.Errorf("library: find or create %s: %w", kinds[kind].table, err)
 	}
-	return id, nil
+	return c, s.insertLink(ctx, tx, userID, c, bookID)
 }
 
-// removeLink takes a book off a shelf or removes a tag from it. It is not
-// an error if the book wasn't linked, or isn't in the library.
-func (s *Service) removeLink(ctx context.Context, k *kind, userID, id, bookID int64) error {
-	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM `+k.link+` WHERE `+k.col+` = $1 AND user_id = $2 AND book_id = $3`, id, userID, bookID)
+// insertLink links a book to a shelf or tag inside tx. The caller has
+// already ensured the library entry. Linking twice changes nothing.
+func (s *Service) insertLink(ctx context.Context, tx *sql.Tx, userID int64, c CollectionID, bookID int64) error {
+	var err error
+	if c.Kind == Shelf {
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+			c.ID, userID, bookID, s.now().UTC())
+	} else {
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO book_tags (tag_id, user_id, book_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+			c.ID, userID, bookID)
+	}
 	if err != nil {
-		return fmt.Errorf("library: remove from %s: %w", k.table, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("library: remove from %s: %w", k.table, err)
-	}
-	if n > 0 {
-		return nil
-	}
-	ok, err := k.owned(ctx, s.db, userID, id)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return k.notFound
+		return fmt.Errorf("library: add to %s: %w", kinds[c.Kind].table, err)
 	}
 	return nil
 }
 
-func shelves(cs []collection) []Shelf {
-	out := make([]Shelf, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, c.shelf())
+// RemoveFromCollection takes a book off a shelf or removes a tag from it;
+// the book stays in the library. It is not an error if the book wasn't
+// linked, or isn't in the library. It returns ErrShelfNotFound or
+// ErrTagNotFound if the user has no such shelf or tag.
+func (s *Service) RemoveFromCollection(ctx context.Context, userID int64, c CollectionID, bookID int64) error {
+	if err := checkOwned(ctx, s.db, userID, c); err != nil {
+		return err
 	}
-	return out
-}
-
-func tags(cs []collection) []Tag {
-	out := make([]Tag, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, c.tag())
+	k := kinds[c.Kind]
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM `+k.links+` WHERE `+k.idColumn+` = $1 AND user_id = $2 AND book_id = $3`,
+		c.ID, userID, bookID); err != nil {
+		return fmt.Errorf("library: remove from %s: %w", k.table, err)
 	}
-	return out
-}
-
-// Shelves returns the user's shelves with their book counts, by position
-// and then name. It is empty, not nil, when there are none.
-func (s *Service) Shelves(ctx context.Context, userID int64) ([]Shelf, error) {
-	cs, err := shelfKind.list(ctx, s.db, userID)
-	return shelves(cs), err
-}
-
-// ShelfInput is a new shelf. Position is 0 to MaxPosition.
-type ShelfInput struct {
-	Name     string
-	Position int
-}
-
-// CreateShelf adds a shelf. The name is trimmed. It returns a
-// *ValidationError for a bad name or position and ErrShelfExists if the
-// user has a shelf with that name, ignoring case.
-func (s *Service) CreateShelf(ctx context.Context, userID int64, in ShelfInput) (Shelf, error) {
-	c, err := shelfKind.create(ctx, s.db, userID, in.Name, in.Position)
-	return c.shelf(), err
-}
-
-// ShelfPatch changes some fields of a shelf. A nil field is left as it is.
-type ShelfPatch struct {
-	Name     *string
-	Position *int
-}
-
-// UpdateShelf renames or moves a shelf. It returns a *ValidationError,
-// ErrShelfNotFound, or ErrShelfExists if another of the user's shelves
-// has the new name.
-func (s *Service) UpdateShelf(ctx context.Context, userID, shelfID int64, p ShelfPatch) (Shelf, error) {
-	c, err := shelfKind.update(ctx, s.db, userID, shelfID, p.Name, p.Position)
-	return c.shelf(), err
-}
-
-// DeleteShelf deletes a shelf. Its books stay in the library. It returns
-// ErrShelfNotFound if the user has no such shelf.
-func (s *Service) DeleteShelf(ctx context.Context, userID, shelfID int64) error {
-	return shelfKind.remove(ctx, s.db, userID, shelfID)
-}
-
-// AddToShelf puts a book on one of the user's shelves, adding it to the
-// library first if it isn't there (the anchor rule). Adding it twice
-// changes nothing. It returns ErrShelfNotFound or ErrBookNotFound.
-func (s *Service) AddToShelf(ctx context.Context, userID, shelfID, bookID int64) error {
-	return s.addLink(ctx, shelfKind, userID, shelfID, bookID)
-}
-
-// AddToShelfNamed puts a book on the user's shelf with this name
-// (ignoring case), creating the shelf if needed, and adds the book to the
-// library if it isn't there. It returns the shelf, a *ValidationError for
-// a bad name, or ErrBookNotFound.
-func (s *Service) AddToShelfNamed(ctx context.Context, userID, bookID int64, name string) (Shelf, error) {
-	c, err := s.addLinkNamed(ctx, shelfKind, userID, bookID, name)
-	return c.shelf(), err
-}
-
-// RemoveFromShelf takes a book off a shelf; the book stays in the
-// library. A book that isn't on the shelf is not an error. It returns
-// ErrShelfNotFound if the user has no such shelf.
-func (s *Service) RemoveFromShelf(ctx context.Context, userID, shelfID, bookID int64) error {
-	return s.removeLink(ctx, shelfKind, userID, shelfID, bookID)
-}
-
-// Tags returns the user's tags with their book counts, by name. It is
-// empty, not nil, when there are none.
-func (s *Service) Tags(ctx context.Context, userID int64) ([]Tag, error) {
-	cs, err := tagKind.list(ctx, s.db, userID)
-	return tags(cs), err
-}
-
-// CreateTag adds a tag. The name is trimmed. It returns a
-// *ValidationError for a bad name and ErrTagExists if the user has a tag
-// with that name, ignoring case.
-func (s *Service) CreateTag(ctx context.Context, userID int64, name string) (Tag, error) {
-	c, err := tagKind.create(ctx, s.db, userID, name, 0)
-	return c.tag(), err
-}
-
-// RenameTag renames a tag. It returns a *ValidationError, ErrTagNotFound,
-// or ErrTagExists if another of the user's tags has the new name.
-func (s *Service) RenameTag(ctx context.Context, userID, tagID int64, name string) (Tag, error) {
-	c, err := tagKind.update(ctx, s.db, userID, tagID, &name, nil)
-	return c.tag(), err
-}
-
-// DeleteTag deletes a tag and removes it from every book. It returns
-// ErrTagNotFound if the user has no such tag.
-func (s *Service) DeleteTag(ctx context.Context, userID, tagID int64) error {
-	return tagKind.remove(ctx, s.db, userID, tagID)
-}
-
-// TagBook tags a book, adding it to the library first if it isn't there
-// (the anchor rule). Tagging twice changes nothing. It returns
-// ErrTagNotFound or ErrBookNotFound.
-func (s *Service) TagBook(ctx context.Context, userID, bookID, tagID int64) error {
-	return s.addLink(ctx, tagKind, userID, tagID, bookID)
-}
-
-// TagBookNamed tags a book with the user's tag of this name (ignoring
-// case), creating the tag if needed, and adds the book to the library if
-// it isn't there. It returns the tag, a *ValidationError for a bad name,
-// or ErrBookNotFound.
-func (s *Service) TagBookNamed(ctx context.Context, userID, bookID int64, name string) (Tag, error) {
-	c, err := s.addLinkNamed(ctx, tagKind, userID, bookID, name)
-	return c.tag(), err
-}
-
-// UntagBook removes a tag from a book. A book without the tag is not an
-// error. It returns ErrTagNotFound if the user has no such tag.
-func (s *Service) UntagBook(ctx context.Context, userID, bookID, tagID int64) error {
-	return s.removeLink(ctx, tagKind, userID, tagID, bookID)
+	return nil
 }

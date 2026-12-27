@@ -228,7 +228,7 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := lib.AddToShelfNamed(t.Context(), e.user.ID, id, "SF"); err != nil {
+	if _, err := lib.AddToNamedCollection(t.Context(), e.user.ID, library.Shelf, "SF", id); err != nil {
 		t.Fatal(err)
 	}
 	page := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)

@@ -71,6 +71,11 @@ test/container/      smoke test of a built image, through docker and HTTP
 no SQL and calls `books` and `library`. The handlers only parse requests
 and render responses.
 
+Files that hold the same feature have the same name in each package:
+shelves and tags are in `shelves_tags.go` (`library`, `web`, `api`), and
+imports in `import.go` (`books`, `web`) or, with the export,
+`import_export.go` (`library`, `api`).
+
 The other imports between these packages:
 
 - `cmd/bibliobud` imports nearly all of them: it builds the services,
@@ -355,8 +360,12 @@ The code is `internal/library`. It owns `user_books`, `copies`,
   (AND) as `EXISTS` subqueries on `shelf_books` and `book_tags`. A shelf
   or tag id that isn't the user's is "not found", not an empty list. The
   cursor doesn't record the filters; send the same ones with it.
-- **Shelves and tags** are per-user named collections; the code for the
-  two is shared.
+- **Shelves and tags** are per-user named collections. The code calls
+  either one a `Collection`, and a `CollectionKind` (`Shelf` or `Tag`)
+  says which. One set of methods in `shelves_tags.go` serves both, and
+  their arguments go user, shelf or tag, book. A `CollectionID` holds a
+  kind and an id, so swapping a shelf or tag id with a book id doesn't
+  compile.
   - Names are trimmed, 1–100 characters, with no control characters
     (so no line breaks). They are unique per user ignoring case. Create
     is `INSERT … ON CONFLICT DO NOTHING RETURNING id`, so a taken name

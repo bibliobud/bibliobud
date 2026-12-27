@@ -75,7 +75,7 @@ func TestBookShelfTagToggles(t *testing.T) {
 	lib := library.New(e.db)
 	id := e.insertBook(t, "Dune")
 	path := fmt.Sprintf("/books/%d", id)
-	sh, err := lib.CreateShelf(t.Context(), e.user.ID, library.ShelfInput{Name: "SF"})
+	sh, err := lib.CreateCollection(t.Context(), e.user.ID, library.Shelf, "SF", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +123,11 @@ func TestLibraryShelfTagFilter(t *testing.T) {
 	lib := library.New(e.db)
 	dune := e.insertBook(t, "Dune")
 	emma := e.insertBook(t, "Emma")
-	sh, err := lib.AddToShelfNamed(t.Context(), e.user.ID, dune, "SF")
+	sh, err := lib.AddToNamedCollection(t.Context(), e.user.ID, library.Shelf, "SF", dune)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag, err := lib.TagBookNamed(t.Context(), e.user.ID, emma, "fav")
+	tag, err := lib.AddToNamedCollection(t.Context(), e.user.ID, library.Tag, "fav", emma)
 	if err != nil {
 		t.Fatal(err)
 	}

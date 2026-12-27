@@ -94,18 +94,14 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	if _, err := s.applyPatch(ctx, tx, userID, bookID, in.Patch); err != nil {
 		return false, err
 	}
-	for _, l := range []struct {
-		k     *kind
-		names []string
-	}{{shelfKind, shelfNames}, {tagKind, tagNames}} {
-		for _, n := range l.names {
-			id, err := l.k.findOrCreate(ctx, tx, userID, n)
-			if err != nil {
-				return false, err
-			}
-			if err := s.insertLink(ctx, tx, l.k, userID, id, bookID); err != nil {
-				return false, err
-			}
+	for _, name := range shelfNames {
+		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, bookID); err != nil {
+			return false, err
+		}
+	}
+	for _, name := range tagNames {
+		if _, err := s.linkNamed(ctx, tx, userID, Tag, name, bookID); err != nil {
+			return false, err
 		}
 	}
 	if in.Copy != nil {
@@ -135,8 +131,8 @@ type Export struct {
 	// Entries is every entry with its copies, shelves and tags, oldest
 	// first. The slices are never nil.
 	Entries []Detail
-	Shelves []Shelf
-	Tags    []Tag
+	Shelves []Collection
+	Tags    []Collection
 }
 
 // Export reads the user's whole library: entries, copies, shelf and tag
@@ -213,10 +209,10 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 		}
 	}
 
-	if out.Shelves, err = s.Shelves(ctx, userID); err != nil {
+	if out.Shelves, err = s.Collections(ctx, userID, Shelf); err != nil {
 		return Export{}, err
 	}
-	if out.Tags, err = s.Tags(ctx, userID); err != nil {
+	if out.Tags, err = s.Collections(ctx, userID, Tag); err != nil {
 		return Export{}, err
 	}
 	return out, nil

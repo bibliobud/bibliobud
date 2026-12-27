@@ -13,25 +13,25 @@ func TestShelfCRUD(t *testing.T) {
 	s, _, uid := newService(t)
 	ctx := t.Context()
 
-	if got, err := s.Shelves(ctx, uid); err != nil || got == nil || len(got) != 0 {
+	if got, err := s.Collections(ctx, uid, Shelf); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("Shelves = %v, %v; want empty, non-nil", got, err)
 	}
-	fav, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "  Favourites "})
+	fav, err := s.CreateCollection(ctx, uid, Shelf, "  Favourites ", 0)
 	if err != nil || fav.Name != "Favourites" || fav.ID == 0 {
-		t.Fatalf("CreateShelf = %+v, %v", fav, err)
+		t.Fatalf("create = %+v, %v", fav, err)
 	}
-	if _, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "FAVOURITES"}); !errors.Is(err, ErrShelfExists) {
-		t.Fatalf("duplicate CreateShelf = %v, want ErrShelfExists", err)
+	if _, err := s.CreateCollection(ctx, uid, Shelf, "FAVOURITES", 0); !errors.Is(err, ErrShelfExists) {
+		t.Fatalf("duplicate create = %v, want ErrShelfExists", err)
 	}
-	attic, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "attic", Position: 0})
+	attic, err := s.CreateCollection(ctx, uid, Shelf, "attic", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	last, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "Aardvarks", Position: 5})
+	last, err := s.CreateCollection(ctx, uid, Shelf, "Aardvarks", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Shelves(ctx, uid)
+	got, err := s.Collections(ctx, uid, Shelf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,33 +40,33 @@ func TestShelfCRUD(t *testing.T) {
 	}
 
 	// Case-only rename of itself is fine; another shelf's name is not.
-	if sh, err := s.UpdateShelf(ctx, uid, attic.ID, ShelfPatch{Name: ptr("Attic")}); err != nil || sh.Name != "Attic" {
+	if sh, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, attic.ID}, CollectionPatch{Name: ptr("Attic")}); err != nil || sh.Name != "Attic" {
 		t.Fatalf("rename = %+v, %v", sh, err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, attic.ID, ShelfPatch{Name: ptr("favourites")}); !errors.Is(err, ErrShelfExists) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, attic.ID}, CollectionPatch{Name: ptr("favourites")}); !errors.Is(err, ErrShelfExists) {
 		t.Fatalf("rename to taken = %v, want ErrShelfExists", err)
 	}
-	if sh, err := s.UpdateShelf(ctx, uid, last.ID, ShelfPatch{Position: ptr(0)}); err != nil || sh.Position != 0 || sh.Name != "Aardvarks" {
+	if sh, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, last.ID}, CollectionPatch{Position: ptr(0)}); err != nil || sh.Position != 0 || sh.Name != "Aardvarks" {
 		t.Fatalf("move = %+v, %v", sh, err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, last.ID, ShelfPatch{Position: ptr(-1)}); !isField(err, "position") {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, last.ID}, CollectionPatch{Position: ptr(-1)}); !isField(err, "position") {
 		t.Fatalf("bad position = %v", err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, 9999, ShelfPatch{Name: ptr("x")}); !errors.Is(err, ErrShelfNotFound) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, 9999}, CollectionPatch{Name: ptr("x")}); !errors.Is(err, ErrShelfNotFound) {
 		t.Fatalf("update unknown = %v", err)
 	}
-	if err := s.DeleteShelf(ctx, uid, fav.ID); err != nil {
+	if err := s.DeleteCollection(ctx, uid, CollectionID{Shelf, fav.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteShelf(ctx, uid, fav.ID); !errors.Is(err, ErrShelfNotFound) {
+	if err := s.DeleteCollection(ctx, uid, CollectionID{Shelf, fav.ID}); !errors.Is(err, ErrShelfNotFound) {
 		t.Fatalf("second delete = %v", err)
 	}
-	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); shelfNames(ss) != "Aardvarks,Attic" {
+	if ss := must[[]Collection](t)(s.Collections(ctx, uid, Shelf)); shelfNames(ss) != "Aardvarks,Attic" {
 		t.Fatalf("shelves after delete = %+v", ss)
 	}
 }
 
-func shelfNames(ss []Shelf) string {
+func shelfNames(ss []Collection) string {
 	var out []string
 	for _, s := range ss {
 		out = append(out, s.Name)
@@ -82,15 +82,26 @@ func isField(err error, field string) bool {
 func TestNameValidation(t *testing.T) {
 	s, _, uid := newService(t)
 	for _, name := range []string{"", "   ", strings.Repeat("x", MaxNameLength+1), "a\nb", "a\x00b", "\xff"} {
-		if _, err := s.CreateShelf(t.Context(), uid, ShelfInput{Name: name}); !isField(err, "name") {
-			t.Errorf("CreateShelf(%q) = %v, want name error", name, err)
+		if _, err := s.CreateCollection(t.Context(), uid, Shelf, name, 0); !isField(err, "name") {
+			t.Errorf("create shelf %q = %v, want name error", name, err)
 		}
-		if _, err := s.CreateTag(t.Context(), uid, name); !isField(err, "name") {
-			t.Errorf("CreateTag(%q) = %v, want name error", name, err)
+		if _, err := s.CreateCollection(t.Context(), uid, Tag, name, 0); !isField(err, "name") {
+			t.Errorf("create tag %q = %v, want name error", name, err)
 		}
 	}
-	if _, err := s.CreateTag(t.Context(), uid, strings.Repeat("é", MaxNameLength)); err != nil {
+	if _, err := s.CreateCollection(t.Context(), uid, Tag, strings.Repeat("é", MaxNameLength), 0); err != nil {
 		t.Errorf("100 two-byte characters: %v", err)
+	}
+}
+
+func TestTagHasNoPosition(t *testing.T) {
+	s, _, uid := newService(t)
+	if _, err := s.CreateCollection(t.Context(), uid, Tag, "x", 1); !isField(err, "position") {
+		t.Errorf("create = %v, want position error", err)
+	}
+	tag := must[Collection](t)(s.CreateCollection(t.Context(), uid, Tag, "x", 0))
+	if _, err := s.UpdateCollection(t.Context(), uid, CollectionID{Tag, tag.ID}, CollectionPatch{Position: ptr(1)}); !isField(err, "position") {
+		t.Errorf("update = %v, want position error", err)
 	}
 }
 
@@ -98,20 +109,20 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	s, db, uid := newService(t)
 	ctx := t.Context()
 	bid := insertBook(t, db, "Dune")
-	sh, err := s.CreateShelf(ctx, uid, ShelfInput{Name: "SF"})
+	sh, err := s.CreateCollection(ctx, uid, Shelf, "SF", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag, err := s.CreateTag(ctx, uid, "classic")
+	tag, err := s.CreateCollection(ctx, uid, Tag, "classic", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.AddToShelf(ctx, uid, sh.ID, 9999); !errors.Is(err, ErrBookNotFound) {
-		t.Fatalf("AddToShelf unknown book = %v", err)
+	if err := s.AddToCollection(ctx, uid, CollectionID{Shelf, sh.ID}, 9999); !errors.Is(err, ErrBookNotFound) {
+		t.Fatalf("add unknown book = %v", err)
 	}
-	if err := s.AddToShelf(ctx, uid, 9999, bid); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("AddToShelf unknown shelf = %v", err)
+	if err := s.AddToCollection(ctx, uid, CollectionID{Shelf, 9999}, bid); !errors.Is(err, ErrShelfNotFound) {
+		t.Fatalf("add to unknown shelf = %v", err)
 	}
 	if n := count(t, db, `SELECT count(*) FROM user_books`); n != 0 {
 		t.Fatalf("failed adds anchored %d entries", n)
@@ -119,10 +130,10 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 
 	// Not in the library yet: shelving adds it.
 	for range 2 {
-		if err := s.AddToShelf(ctx, uid, sh.ID, bid); err != nil {
+		if err := s.AddToCollection(ctx, uid, CollectionID{Shelf, sh.ID}, bid); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.TagBook(ctx, uid, bid, tag.ID); err != nil {
+		if err := s.AddToCollection(ctx, uid, CollectionID{Tag, tag.ID}, bid); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,37 +144,37 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	if len(d.Shelves) != 1 || d.Shelves[0].Name != "SF" || len(d.Tags) != 1 || d.Tags[0].Name != "classic" {
 		t.Fatalf("detail = %+v", d)
 	}
-	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); len(ss) != 1 || ss[0].BookCount != 1 {
+	if ss := must[[]Collection](t)(s.Collections(ctx, uid, Shelf)); len(ss) != 1 || ss[0].BookCount != 1 {
 		t.Fatalf("shelves = %+v; want one with one book", ss)
 	}
 
 	// Removing is idempotent.
 	for range 2 {
-		if err := s.RemoveFromShelf(ctx, uid, sh.ID, bid); err != nil {
+		if err := s.RemoveFromCollection(ctx, uid, CollectionID{Shelf, sh.ID}, bid); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.UntagBook(ctx, uid, bid, tag.ID); err != nil {
+		if err := s.RemoveFromCollection(ctx, uid, CollectionID{Tag, tag.ID}, bid); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.UntagBook(ctx, uid, bid, 9999); !errors.Is(err, ErrTagNotFound) {
-		t.Fatalf("UntagBook unknown tag = %v", err)
+	if err := s.RemoveFromCollection(ctx, uid, CollectionID{Tag, 9999}, bid); !errors.Is(err, ErrTagNotFound) {
+		t.Fatalf("remove unknown tag = %v", err)
 	}
 	if _, err := s.Get(ctx, uid, bid); err != nil {
 		t.Fatalf("entry gone after unshelving: %v", err)
 	}
 
 	// Deleting a shelf or tag removes only its links.
-	if err := s.AddToShelf(ctx, uid, sh.ID, bid); err != nil {
+	if err := s.AddToCollection(ctx, uid, CollectionID{Shelf, sh.ID}, bid); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TagBook(ctx, uid, bid, tag.ID); err != nil {
+	if err := s.AddToCollection(ctx, uid, CollectionID{Tag, tag.ID}, bid); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteShelf(ctx, uid, sh.ID); err != nil {
+	if err := s.DeleteCollection(ctx, uid, CollectionID{Shelf, sh.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteTag(ctx, uid, tag.ID); err != nil {
+	if err := s.DeleteCollection(ctx, uid, CollectionID{Tag, tag.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, db, `SELECT count(*) FROM shelf_books`) + count(t, db, `SELECT count(*) FROM book_tags`); n != 0 {
@@ -174,18 +185,18 @@ func TestShelveAnchorsAndCascades(t *testing.T) {
 	}
 
 	// Removing the entry removes its links; the shelf and tag stay.
-	sh2 := must[Shelf](t)(s.AddToShelfNamed(ctx, uid, bid, "keep"))
-	tag2 := must[Tag](t)(s.TagBookNamed(ctx, uid, bid, "keep"))
+	sh2 := must[Collection](t)(s.AddToNamedCollection(ctx, uid, Shelf, "keep", bid))
+	tag2 := must[Collection](t)(s.AddToNamedCollection(ctx, uid, Tag, "keep", bid))
 	if err := s.Remove(ctx, uid, bid); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, db, `SELECT count(*) FROM shelf_books`) + count(t, db, `SELECT count(*) FROM book_tags`); n != 0 {
 		t.Fatalf("%d links left after removing entry", n)
 	}
-	if ss := must[[]Shelf](t)(s.Shelves(ctx, uid)); len(ss) != 1 || ss[0].ID != sh2.ID {
+	if ss := must[[]Collection](t)(s.Collections(ctx, uid, Shelf)); len(ss) != 1 || ss[0].ID != sh2.ID {
 		t.Fatalf("shelves after removing entry = %+v", ss)
 	}
-	if ts := must[[]Tag](t)(s.Tags(ctx, uid)); len(ts) != 1 || ts[0].ID != tag2.ID {
+	if ts := must[[]Collection](t)(s.Collections(ctx, uid, Tag)); len(ts) != 1 || ts[0].ID != tag2.ID {
 		t.Fatalf("tags after removing entry = %+v", ts)
 	}
 }
@@ -194,24 +205,24 @@ func TestAddNamed(t *testing.T) {
 	s, db, uid := newService(t)
 	ctx := t.Context()
 	bid := insertBook(t, db, "Dune")
-	if _, err := s.AddToShelfNamed(ctx, uid, 9999, "SF"); !errors.Is(err, ErrBookNotFound) {
+	if _, err := s.AddToNamedCollection(ctx, uid, Shelf, "SF", 9999); !errors.Is(err, ErrBookNotFound) {
 		t.Fatalf("unknown book = %v", err)
 	}
 	if n := count(t, db, `SELECT count(*) FROM shelves`); n != 0 {
 		t.Fatalf("unknown book created %d shelves", n)
 	}
-	a, err := s.AddToShelfNamed(ctx, uid, bid, " SF ")
+	a, err := s.AddToNamedCollection(ctx, uid, Shelf, " SF ", bid)
 	if err != nil || a.Name != "SF" || a.BookCount != 1 {
 		t.Fatalf("first = %+v, %v", a, err)
 	}
-	b, err := s.AddToShelfNamed(ctx, uid, bid, "sf")
+	b, err := s.AddToNamedCollection(ctx, uid, Shelf, "sf", bid)
 	if err != nil || b.ID != a.ID || b.Name != "SF" {
 		t.Fatalf("second = %+v, %v; want the same shelf", b, err)
 	}
-	if _, err := s.TagBookNamed(ctx, uid, bid, ""); !isField(err, "name") {
+	if _, err := s.AddToNamedCollection(ctx, uid, Tag, "", bid); !isField(err, "name") {
 		t.Fatalf("blank = %v", err)
 	}
-	tg, err := s.TagBookNamed(ctx, uid, bid, "Re-read")
+	tg, err := s.AddToNamedCollection(ctx, uid, Tag, "Re-read", bid)
 	if err != nil || tg.BookCount != 1 {
 		t.Fatalf("tag = %+v, %v", tg, err)
 	}
@@ -222,30 +233,30 @@ func TestCrossUser(t *testing.T) {
 	ctx := t.Context()
 	other, _ := authtest.Login(t, db)
 	bid := insertBook(t, db, "Dune")
-	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "Mine"}))
-	tag := must[Tag](t)(s.CreateTag(ctx, uid, "mine"))
+	sh := must[Collection](t)(s.CreateCollection(ctx, uid, Shelf, "Mine", 0))
+	tag := must[Collection](t)(s.CreateCollection(ctx, uid, Tag, "mine", 0))
 
 	// Same names are fine for another user.
-	if _, err := s.CreateShelf(ctx, other.ID, ShelfInput{Name: "Mine"}); err != nil {
+	if _, err := s.CreateCollection(ctx, other.ID, Shelf, "Mine", 0); err != nil {
 		t.Fatal(err)
 	}
-	if ss := must[[]Shelf](t)(s.Shelves(ctx, other.ID)); len(ss) != 1 || ss[0].ID == sh.ID {
+	if ss := must[[]Collection](t)(s.Collections(ctx, other.ID, Shelf)); len(ss) != 1 || ss[0].ID == sh.ID {
 		t.Fatalf("other's shelves = %+v; want only their own", ss)
 	}
-	if err := s.AddToShelf(ctx, other.ID, sh.ID, bid); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("other's AddToShelf = %v", err)
+	if err := s.AddToCollection(ctx, other.ID, CollectionID{Shelf, sh.ID}, bid); !errors.Is(err, ErrShelfNotFound) {
+		t.Fatalf("other's add to shelf = %v", err)
 	}
-	if err := s.TagBook(ctx, other.ID, bid, tag.ID); !errors.Is(err, ErrTagNotFound) {
-		t.Fatalf("other's TagBook = %v", err)
+	if err := s.AddToCollection(ctx, other.ID, CollectionID{Tag, tag.ID}, bid); !errors.Is(err, ErrTagNotFound) {
+		t.Fatalf("other's add tag = %v", err)
 	}
-	if _, err := s.RenameTag(ctx, other.ID, tag.ID, "x"); !errors.Is(err, ErrTagNotFound) {
-		t.Fatalf("other's RenameTag = %v", err)
+	if _, err := s.UpdateCollection(ctx, other.ID, CollectionID{Tag, tag.ID}, CollectionPatch{Name: ptr("x")}); !errors.Is(err, ErrTagNotFound) {
+		t.Fatalf("other's rename tag = %v", err)
 	}
-	if err := s.DeleteShelf(ctx, other.ID, sh.ID); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("other's DeleteShelf = %v", err)
+	if err := s.DeleteCollection(ctx, other.ID, CollectionID{Shelf, sh.ID}); !errors.Is(err, ErrShelfNotFound) {
+		t.Fatalf("other's delete shelf = %v", err)
 	}
-	if err := s.RemoveFromShelf(ctx, other.ID, sh.ID, bid); !errors.Is(err, ErrShelfNotFound) {
-		t.Fatalf("other's RemoveFromShelf = %v", err)
+	if err := s.RemoveFromCollection(ctx, other.ID, CollectionID{Shelf, sh.ID}, bid); !errors.Is(err, ErrShelfNotFound) {
+		t.Fatalf("other's remove from shelf = %v", err)
 	}
 	if _, _, err := s.List(ctx, other.ID, ListOptions{Shelf: sh.ID}); !errors.Is(err, ErrShelfNotFound) {
 		t.Fatalf("other's List by shelf = %v", err)
@@ -264,8 +275,8 @@ func TestCrossUser(t *testing.T) {
 func TestListShelfTagFilters(t *testing.T) {
 	s, db, uid := newService(t)
 	ctx := t.Context()
-	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "SF"}))
-	tag := must[Tag](t)(s.CreateTag(ctx, uid, "fav"))
+	sh := must[Collection](t)(s.CreateCollection(ctx, uid, Shelf, "SF", 0))
+	tag := must[Collection](t)(s.CreateCollection(ctx, uid, Tag, "fav", 0))
 	var ids []int64
 	for i := range 6 {
 		bid := insertBook(t, db, "Book "+string(rune('A'+i)))
@@ -276,12 +287,12 @@ func TestListShelfTagFilters(t *testing.T) {
 	}
 	// Books 0–3 on the shelf; 1–4 tagged; 2 and 3 read.
 	for _, i := range []int{0, 1, 2, 3} {
-		if err := s.AddToShelf(ctx, uid, sh.ID, ids[i]); err != nil {
+		if err := s.AddToCollection(ctx, uid, CollectionID{Shelf, sh.ID}, ids[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, i := range []int{1, 2, 3, 4} {
-		if err := s.TagBook(ctx, uid, ids[i], tag.ID); err != nil {
+		if err := s.AddToCollection(ctx, uid, CollectionID{Tag, tag.ID}, ids[i]); err != nil {
 			t.Fatal(err)
 		}
 	}

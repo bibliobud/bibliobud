@@ -17,17 +17,17 @@ func TestShelvesAPI(t *testing.T) {
 	bid := insertBook(t, srv.db, "Dune")
 
 	var l struct {
-		Items      []shelfJSON `json:"items"`
-		NextCursor *string     `json:"next_cursor"`
+		Items      []collectionJSON `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
 	}
 	decode(t, request(t, srv, "GET", Prefix+"/shelves", srv.token, ""), http.StatusOK, &l)
 	if l.Items == nil || len(l.Items) != 0 || l.NextCursor != nil {
 		t.Fatalf("empty list = %+v", l)
 	}
 
-	var sh shelfJSON
+	var sh collectionJSON
 	decode(t, request(t, srv, "POST", Prefix+"/shelves", srv.token, `{"name": " Favourites "}`), http.StatusCreated, &sh)
-	if sh.ID == 0 || sh.Name != "Favourites" || sh.Position != 0 || sh.BookCount != 0 {
+	if sh.ID == 0 || sh.Name != "Favourites" || *sh.Position != 0 || sh.BookCount != 0 {
 		t.Fatalf("created = %+v", sh)
 	}
 	wantError(t, request(t, srv, "POST", Prefix+"/shelves", srv.token, `{"name": "favourites"}`), 409, "shelf_exists")
@@ -52,17 +52,17 @@ func TestShelvesAPI(t *testing.T) {
 
 	// PATCH changes the fields present.
 	decode(t, request(t, srv, "PATCH", path, srv.token, `{"position": 4}`), http.StatusOK, &sh)
-	if sh.Name != "Favourites" || sh.Position != 4 || sh.BookCount != 1 {
+	if sh.Name != "Favourites" || *sh.Position != 4 || sh.BookCount != 1 {
 		t.Fatalf("patched = %+v", sh)
 	}
 	decode(t, request(t, srv, "PATCH", path, srv.token, `{"name": "Best"}`), http.StatusOK, &sh)
-	if sh.Name != "Best" || sh.Position != 4 {
+	if sh.Name != "Best" || *sh.Position != 4 {
 		t.Fatalf("renamed = %+v", sh)
 	}
 	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"name": null}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"position": "1"}`), 400, "invalid_json")
 	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"book_count": 1}`), 400, "invalid_json")
-	var other shelfJSON
+	var other collectionJSON
 	decode(t, request(t, srv, "POST", Prefix+"/shelves", srv.token, `{"name": "Other", "position": 1}`), http.StatusCreated, &other)
 	wantError(t, request(t, srv, "PATCH", path, srv.token, `{"name": "OTHER"}`), 409, "shelf_exists")
 
@@ -95,7 +95,7 @@ func TestTagsAPI(t *testing.T) {
 	srv := newServer(t)
 	bid := insertBook(t, srv.db, "Dune")
 
-	var tag tagJSON
+	var tag collectionJSON
 	decode(t, request(t, srv, "POST", Prefix+"/tags", srv.token, `{"name": "re-read"}`), http.StatusCreated, &tag)
 	if tag.ID == 0 || tag.Name != "re-read" {
 		t.Fatalf("created = %+v", tag)
@@ -108,7 +108,7 @@ func TestTagsAPI(t *testing.T) {
 		decode(t, request(t, srv, "PUT", linkPath, srv.token, ""), http.StatusNoContent, nil)
 	}
 	var l struct {
-		Items []tagJSON `json:"items"`
+		Items []collectionJSON `json:"items"`
 	}
 	decode(t, request(t, srv, "GET", Prefix+"/tags", srv.token, ""), http.StatusOK, &l)
 	if len(l.Items) != 1 || l.Items[0].BookCount != 1 {
@@ -135,8 +135,8 @@ func TestTagsAPI(t *testing.T) {
 
 func TestListLibraryShelfTag(t *testing.T) {
 	srv := newServer(t)
-	var sh shelfJSON
-	var tag tagJSON
+	var sh collectionJSON
+	var tag collectionJSON
 	decode(t, request(t, srv, "POST", Prefix+"/shelves", srv.token, `{"name": "SF"}`), http.StatusCreated, &sh)
 	decode(t, request(t, srv, "POST", Prefix+"/tags", srv.token, `{"name": "fav"}`), http.StatusCreated, &tag)
 	var ids []int64
@@ -285,6 +285,11 @@ func TestShelfTagJSON(t *testing.T) {
 	// A tag has no position to set.
 	wantBody(t, send("PATCH", "/tags/1", `{"position":1}`), 400, `{"error":{"code":"invalid_json","message":"unknown field \"position\""}}`)
 	wantError(t, send("POST", "/tags", `{"name":"x","position":1}`), 400, "invalid_json")
+
+	// A wrong type is described with the name of the Go type it goes into.
+	const wrongType = `{"error":{"code":"invalid_json","message":"body must be a JSON object of the documented shape: json: cannot unmarshal number into Go struct field %s.name of type string"}}`
+	wantBody(t, send("POST", "/shelves", `{"name":5}`), 400, fmt.Sprintf(wrongType, "shelfBody"))
+	wantBody(t, send("POST", "/tags", `{"name":5}`), 400, fmt.Sprintf(wrongType, "nameBody"))
 
 	// Taken and blank names, on create and rename.
 	send("POST", "/tags", `{"name":"other"}`)

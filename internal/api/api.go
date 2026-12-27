@@ -48,7 +48,6 @@ type route struct {
 
 // routes is the route list from docs/design.md; keep the two in step.
 func (a *API) routes() []route {
-	shelves, tags := a.shelfKind(), a.tagKind()
 	return []route{
 		// Session
 		{"POST", "/session", a.createSession},
@@ -72,20 +71,20 @@ func (a *API) routes() []route {
 		{"DELETE", "/copies/{id}", a.deleteCopy},
 
 		// Shelves
-		{"GET", "/shelves", a.listCollections(shelves)},
-		{"POST", "/shelves", a.createCollection(shelves)},
-		{"PATCH", "/shelves/{id}", a.updateCollection(shelves)},
-		{"DELETE", "/shelves/{id}", a.deleteCollection(shelves)},
-		{"PUT", "/shelves/{id}/books/{book_id}", a.addCollectionBook(shelves)},
-		{"DELETE", "/shelves/{id}/books/{book_id}", a.removeCollectionBook(shelves)},
+		{"GET", "/shelves", a.listCollections(library.Shelf)},
+		{"POST", "/shelves", a.createShelf},
+		{"PATCH", "/shelves/{id}", a.updateCollection(library.Shelf)},
+		{"DELETE", "/shelves/{id}", a.deleteCollection(library.Shelf)},
+		{"PUT", "/shelves/{id}/books/{book_id}", a.addToShelf},
+		{"DELETE", "/shelves/{id}/books/{book_id}", a.removeFromShelf},
 
 		// Tags
-		{"GET", "/tags", a.listCollections(tags)},
-		{"POST", "/tags", a.createCollection(tags)},
-		{"PATCH", "/tags/{id}", a.updateCollection(tags)},
-		{"DELETE", "/tags/{id}", a.deleteCollection(tags)},
-		{"PUT", "/library/{book_id}/tags/{tag_id}", a.addCollectionBook(tags)},
-		{"DELETE", "/library/{book_id}/tags/{tag_id}", a.removeCollectionBook(tags)},
+		{"GET", "/tags", a.listCollections(library.Tag)},
+		{"POST", "/tags", a.createTag},
+		{"PATCH", "/tags/{id}", a.updateCollection(library.Tag)},
+		{"DELETE", "/tags/{id}", a.deleteCollection(library.Tag)},
+		{"PUT", "/library/{book_id}/tags/{tag_id}", a.tagBook},
+		{"DELETE", "/library/{book_id}/tags/{tag_id}", a.untagBook},
 
 		// Import and export
 		{"POST", "/import/{source}", a.importLibrary},

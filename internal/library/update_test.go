@@ -160,44 +160,44 @@ func TestUpdateCopyErrors(t *testing.T) {
 func TestUpdateShelf(t *testing.T) {
 	s, _, uid := newService(t)
 	ctx := t.Context()
-	taken := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "Taken", Position: 1}))
-	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "SF", Position: 2}))
+	taken := must[Collection](t)(s.CreateCollection(ctx, uid, Shelf, "Taken", 1))
+	sh := must[Collection](t)(s.CreateCollection(ctx, uid, Shelf, "SF", 2))
 
 	for _, tc := range []struct {
-		p        ShelfPatch
+		p        CollectionPatch
 		name     string
 		position int
 	}{
-		{ShelfPatch{}, "SF", 2},
-		{ShelfPatch{Name: ptr(" Sci-Fi ")}, "Sci-Fi", 2},
-		{ShelfPatch{Position: ptr(7)}, "Sci-Fi", 7},
-		{ShelfPatch{Name: ptr("sci-fi"), Position: ptr(0)}, "sci-fi", 0},
+		{CollectionPatch{}, "SF", 2},
+		{CollectionPatch{Name: ptr(" Sci-Fi ")}, "Sci-Fi", 2},
+		{CollectionPatch{Position: ptr(7)}, "Sci-Fi", 7},
+		{CollectionPatch{Name: ptr("sci-fi"), Position: ptr(0)}, "sci-fi", 0},
 	} {
-		want := Shelf{ID: sh.ID, Name: tc.name, Position: tc.position}
-		if got, err := s.UpdateShelf(ctx, uid, sh.ID, tc.p); err != nil || got != want {
+		want := Collection{Kind: Shelf, ID: sh.ID, Name: tc.name, Position: tc.position}
+		if got, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, sh.ID}, tc.p); err != nil || got != want {
 			t.Errorf("UpdateShelf(%+v) = %+v, %v; want %+v", tc.p, got, err, want)
 		}
 	}
 
 	// A rejected edit changes nothing, not even its valid half.
-	if _, err := s.UpdateShelf(ctx, uid, sh.ID, ShelfPatch{Name: ptr("TAKEN"), Position: ptr(9)}); !errors.Is(err, ErrShelfExists) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, sh.ID}, CollectionPatch{Name: ptr("TAKEN"), Position: ptr(9)}); !errors.Is(err, ErrShelfExists) {
 		t.Errorf("taken name = %v, want ErrShelfExists", err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, sh.ID, ShelfPatch{Name: ptr("New"), Position: ptr(-1)}); !isField(err, "position") {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, sh.ID}, CollectionPatch{Name: ptr("New"), Position: ptr(-1)}); !isField(err, "position") {
 		t.Errorf("bad position = %v, want a position error", err)
 	}
 	// Values are checked name first, and before the shelf is looked up.
-	if _, err := s.UpdateShelf(ctx, uid, 9999, ShelfPatch{Name: ptr(" "), Position: ptr(-1)}); !isField(err, "name") {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, 9999}, CollectionPatch{Name: ptr(" "), Position: ptr(-1)}); !isField(err, "name") {
 		t.Errorf("bad name and position = %v, want a name error", err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, 9999, ShelfPatch{Name: ptr("Taken")}); !errors.Is(err, ErrShelfNotFound) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, 9999}, CollectionPatch{Name: ptr("Taken")}); !errors.Is(err, ErrShelfNotFound) {
 		t.Errorf("taken name on an unknown shelf = %v, want ErrShelfNotFound", err)
 	}
-	if _, err := s.UpdateShelf(ctx, uid, 9999, ShelfPatch{}); !errors.Is(err, ErrShelfNotFound) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, 9999}, CollectionPatch{}); !errors.Is(err, ErrShelfNotFound) {
 		t.Errorf("empty edit of an unknown shelf = %v, want ErrShelfNotFound", err)
 	}
-	want := []Shelf{{ID: sh.ID, Name: "sci-fi"}, taken}
-	if got := must[[]Shelf](t)(s.Shelves(ctx, uid)); !reflect.DeepEqual(got, want) {
+	want := []Collection{{Kind: Shelf, ID: sh.ID, Name: "sci-fi"}, taken}
+	if got := must[[]Collection](t)(s.Collections(ctx, uid, Shelf)); !reflect.DeepEqual(got, want) {
 		t.Errorf("shelves = %+v, want %+v", got, want)
 	}
 }
@@ -205,23 +205,23 @@ func TestUpdateShelf(t *testing.T) {
 func TestRenameTag(t *testing.T) {
 	s, _, uid := newService(t)
 	ctx := t.Context()
-	taken := must[Tag](t)(s.CreateTag(ctx, uid, "aaa"))
-	tag := must[Tag](t)(s.CreateTag(ctx, uid, "classic"))
+	taken := must[Collection](t)(s.CreateCollection(ctx, uid, Tag, "aaa", 0))
+	tag := must[Collection](t)(s.CreateCollection(ctx, uid, Tag, "classic", 0))
 
-	if got, err := s.RenameTag(ctx, uid, tag.ID, " Classic "); err != nil || got != (Tag{ID: tag.ID, Name: "Classic"}) {
+	if got, err := s.UpdateCollection(ctx, uid, CollectionID{Tag, tag.ID}, CollectionPatch{Name: ptr(" Classic ")}); err != nil || got != (Collection{Kind: Tag, ID: tag.ID, Name: "Classic"}) {
 		t.Errorf("case-only rename = %+v, %v", got, err)
 	}
-	if _, err := s.RenameTag(ctx, uid, tag.ID, "AAA"); !errors.Is(err, ErrTagExists) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Tag, tag.ID}, CollectionPatch{Name: ptr("AAA")}); !errors.Is(err, ErrTagExists) {
 		t.Errorf("taken name = %v, want ErrTagExists", err)
 	}
-	if _, err := s.RenameTag(ctx, uid, tag.ID, ""); !isField(err, "name") {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Tag, tag.ID}, CollectionPatch{Name: ptr("")}); !isField(err, "name") {
 		t.Errorf("blank name = %v, want a name error", err)
 	}
-	if _, err := s.RenameTag(ctx, uid, 9999, "x"); !errors.Is(err, ErrTagNotFound) {
+	if _, err := s.UpdateCollection(ctx, uid, CollectionID{Tag, 9999}, CollectionPatch{Name: ptr("x")}); !errors.Is(err, ErrTagNotFound) {
 		t.Errorf("unknown tag = %v, want ErrTagNotFound", err)
 	}
-	want := []Tag{taken, {ID: tag.ID, Name: "Classic"}}
-	if got := must[[]Tag](t)(s.Tags(ctx, uid)); !reflect.DeepEqual(got, want) {
+	want := []Collection{taken, {Kind: Tag, ID: tag.ID, Name: "Classic"}}
+	if got := must[[]Collection](t)(s.Collections(ctx, uid, Tag)); !reflect.DeepEqual(got, want) {
 		t.Errorf("tags = %+v, want %+v", got, want)
 	}
 }
@@ -276,7 +276,7 @@ func TestSimultaneousEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh := must[Shelf](t)(s.CreateShelf(ctx, uid, ShelfInput{Name: "start"}))
+	sh := must[Collection](t)(s.CreateCollection(ctx, uid, Shelf, "start", 0))
 
 	entry := func(p Patch) func() error {
 		return func() error { _, _, err := s.Update(ctx, uid, bid, p); return err }
@@ -284,8 +284,8 @@ func TestSimultaneousEdits(t *testing.T) {
 	cp := func(p CopyPatch) func() error {
 		return func() error { _, err := s.UpdateCopy(ctx, uid, c.ID, p); return err }
 	}
-	shelf := func(p ShelfPatch) func() error {
-		return func() error { _, err := s.UpdateShelf(ctx, uid, sh.ID, p); return err }
+	shelf := func(p CollectionPatch) func() error {
+		return func() error { _, err := s.UpdateCollection(ctx, uid, CollectionID{Shelf, sh.ID}, p); return err }
 	}
 	for round := range 20 {
 		// Alternate between two sets of values, so every round changes
@@ -299,7 +299,7 @@ func TestSimultaneousEdits(t *testing.T) {
 			entry(Patch{FinishedOn: &date}), entry(Patch{Notes: &notes}),
 			cp(CopyPatch{Format: &format}), cp(CopyPatch{Signed: &signed}),
 			cp(CopyPatch{AcquiredOn: &date}), cp(CopyPatch{Notes: &notes}),
-			shelf(ShelfPatch{Name: &name}), shelf(ShelfPatch{Position: &position}),
+			shelf(CollectionPatch{Name: &name}), shelf(CollectionPatch{Position: &position}),
 		}
 		var wg sync.WaitGroup
 		for _, edit := range edits {
@@ -321,7 +321,7 @@ func TestSimultaneousEdits(t *testing.T) {
 		if want := (Copy{ID: c.ID, BookID: bid, Format: format, Signed: signed, AcquiredOn: date, Notes: notes}); d.Copies[0] != want {
 			t.Fatalf("round %d: a copy edit was lost: %+v, want %+v", round, d.Copies[0], want)
 		}
-		if got := must[[]Shelf](t)(s.Shelves(ctx, uid))[0]; got.Name != name || got.Position != position {
+		if got := must[[]Collection](t)(s.Collections(ctx, uid, Shelf))[0]; got.Name != name || got.Position != position {
 			t.Fatalf("round %d: a shelf edit was lost: %+v", round, got)
 		}
 	}

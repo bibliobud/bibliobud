@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -12,153 +11,76 @@ import (
 )
 
 // Shelves and tags work the same way in the UI: a page that lists,
-// creates, renames and deletes them, and toggles on the book page. A
-// collectionKind holds what differs.
+// creates, renames and deletes them, and toggles on the book page. The
+// handlers here serve both and take the kind from the route table.
 
-// collectionItem is a shelf or tag as the pages show it.
-type collectionItem struct {
-	ID        int64
-	Name      string
-	BookCount int
-}
-
-type collectionKind struct {
+// kindText is how the pages and paths name a kind of collection.
+type kindText struct {
 	Title    string // "Shelves"
 	Singular string // "shelf"
 	Plural   string // "shelves"
-	Base     string // "/shelves"
-	Param    string // library filter and path value prefix: "shelf"
-
-	list     func(ctx context.Context, userID int64) ([]collectionItem, error)
-	create   func(ctx context.Context, userID int64, name string) error
-	rename   func(ctx context.Context, userID, id int64, name string) error
-	remove   func(ctx context.Context, userID, id int64) error
-	addNamed func(ctx context.Context, userID, bookID int64, name string) error
-	add      func(ctx context.Context, userID, bookID, id int64) error
-	unlink   func(ctx context.Context, userID, bookID, id int64) error
-	exists   error
+	Path     string // its page: "/shelves"
+	idParam  string // the path value with its id on the book page's routes
 }
 
-func (s *Web) shelfKind() *collectionKind {
-	return &collectionKind{
-		Title: "Shelves", Singular: "shelf", Plural: "shelves", Base: "/shelves", Param: "shelf",
-		list: func(ctx context.Context, uid int64) ([]collectionItem, error) {
-			ss, err := s.lib.Shelves(ctx, uid)
-			out := make([]collectionItem, 0, len(ss))
-			for _, sh := range ss {
-				out = append(out, collectionItem{sh.ID, sh.Name, sh.BookCount})
-			}
-			return out, err
-		},
-		create: func(ctx context.Context, uid int64, name string) error {
-			_, err := s.lib.CreateShelf(ctx, uid, library.ShelfInput{Name: name})
-			return err
-		},
-		rename: func(ctx context.Context, uid, id int64, name string) error {
-			_, err := s.lib.UpdateShelf(ctx, uid, id, library.ShelfPatch{Name: &name})
-			return err
-		},
-		remove: s.lib.DeleteShelf,
-		addNamed: func(ctx context.Context, uid, bookID int64, name string) error {
-			_, err := s.lib.AddToShelfNamed(ctx, uid, bookID, name)
-			return err
-		},
-		add: func(ctx context.Context, uid, bookID, id int64) error {
-			return s.lib.AddToShelf(ctx, uid, id, bookID)
-		},
-		unlink: func(ctx context.Context, uid, bookID, id int64) error {
-			return s.lib.RemoveFromShelf(ctx, uid, id, bookID)
-		},
-		exists: library.ErrShelfExists,
-	}
-}
-
-func (s *Web) tagKind() *collectionKind {
-	return &collectionKind{
-		Title: "Tags", Singular: "tag", Plural: "tags", Base: "/tags", Param: "tag",
-		list: func(ctx context.Context, uid int64) ([]collectionItem, error) {
-			ts, err := s.lib.Tags(ctx, uid)
-			out := make([]collectionItem, 0, len(ts))
-			for _, t := range ts {
-				out = append(out, collectionItem{t.ID, t.Name, t.BookCount})
-			}
-			return out, err
-		},
-		create: func(ctx context.Context, uid int64, name string) error {
-			_, err := s.lib.CreateTag(ctx, uid, name)
-			return err
-		},
-		rename: func(ctx context.Context, uid, id int64, name string) error {
-			_, err := s.lib.RenameTag(ctx, uid, id, name)
-			return err
-		},
-		remove: s.lib.DeleteTag,
-		addNamed: func(ctx context.Context, uid, bookID int64, name string) error {
-			_, err := s.lib.TagBookNamed(ctx, uid, bookID, name)
-			return err
-		},
-		add:    s.lib.TagBook,
-		unlink: s.lib.UntagBook,
-		exists: library.ErrTagExists,
-	}
+var kindTexts = map[library.CollectionKind]kindText{
+	library.Shelf: {"Shelves", "shelf", "shelves", "/shelves", "shelf_id"},
+	library.Tag:   {"Tags", "tag", "tags", "/tags", "tag_id"},
 }
 
 // nameError turns an error from a create, rename or add-by-name into a
 // message for the form, or "" if it isn't the user's mistake.
-func (k *collectionKind) nameError(err error, name string) string {
+func nameError(err error, kind library.CollectionKind, name string) string {
 	var verr *library.ValidationError
 	switch {
 	case errors.As(err, &verr):
 		return fieldSentence(verr.Field, verr.Message)
-	case errors.Is(err, k.exists):
-		return "You already have a " + k.Singular + " called “" + strings.TrimSpace(name) + "”."
+	case errors.Is(err, library.ErrShelfExists) || errors.Is(err, library.ErrTagExists):
+		return "You already have a " + kindTexts[kind].Singular + " called “" + strings.TrimSpace(name) + "”."
 	}
 	return ""
 }
 
 // collectionRow is one shelf or tag on its page, with its rename form.
 type collectionRow struct {
-	collectionItem
+	library.Collection
 	Form  string // the rename box's value
 	Error string
 }
 
+// LibraryHref is the library filtered to this shelf or tag.
+func (c collectionRow) LibraryHref() string {
+	if c.Kind == library.Shelf {
+		return libraryFilter{Shelf: c.ID}.href()
+	}
+	return libraryFilter{Tag: c.ID}.href()
+}
+
 type collectionsData struct {
-	Kind     *collectionKind
+	Text     kindText
 	Rows     []collectionRow
 	NewName  string
 	NewError string
 }
 
-// LibraryHref is the library filtered to this shelf or tag.
-func (d collectionsData) LibraryHref(id int64) string {
-	f := libraryFilter{}
-	if d.Kind.Param == "shelf" {
-		f.Shelf = id
-	} else {
-		f.Tag = id
-	}
-	return f.href()
-}
-
-func (s *Web) loadCollections(w http.ResponseWriter, r *http.Request, k *collectionKind) (collectionsData, bool) {
+func (s *Web) loadCollections(w http.ResponseWriter, r *http.Request, kind library.CollectionKind) (collectionsData, bool) {
 	u, _ := auth.UserFrom(r.Context())
-	items, err := k.list(r.Context(), u.ID)
+	cs, err := s.lib.Collections(r.Context(), u.ID, kind)
 	if err != nil {
 		s.serverError(w, r, err)
 		return collectionsData{}, false
 	}
-	data := collectionsData{Kind: k}
-	for _, it := range items {
-		data.Rows = append(data.Rows, collectionRow{collectionItem: it, Form: it.Name})
+	data := collectionsData{Text: kindTexts[kind]}
+	for _, c := range cs {
+		data.Rows = append(data.Rows, collectionRow{Collection: c, Form: c.Name})
 	}
 	return data, true
 }
 
 // collectionsPage serves GET /shelves and GET /tags.
-func (s *Web) collectionsPage(k *collectionKind) http.HandlerFunc {
+func (s *Web) collectionsPage(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		data, ok := s.loadCollections(w, r, k)
+		data, ok := s.loadCollections(w, r, kind)
 		if !ok {
 			return
 		}
@@ -167,7 +89,7 @@ func (s *Web) collectionsPage(k *collectionKind) http.HandlerFunc {
 }
 
 // createCollection serves POST /shelves and POST /tags.
-func (s *Web) createCollection(k *collectionKind) http.HandlerFunc {
+func (s *Web) createCollection(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := parseForm(w, r); err != nil {
 			s.renderError(w, r, http.StatusBadRequest, "The form could not be read.")
@@ -175,9 +97,9 @@ func (s *Web) createCollection(k *collectionKind) http.HandlerFunc {
 		}
 		name := r.PostForm.Get("name")
 		u, _ := auth.UserFrom(r.Context())
-		err := k.create(r.Context(), u.ID, name)
-		if msg := k.nameError(err, name); msg != "" {
-			data, ok := s.loadCollections(w, r, k)
+		_, err := s.lib.CreateCollection(r.Context(), u.ID, kind, name, 0)
+		if msg := nameError(err, kind, name); msg != "" {
+			data, ok := s.loadCollections(w, r, kind)
 			if !ok {
 				return
 			}
@@ -189,12 +111,12 @@ func (s *Web) createCollection(k *collectionKind) http.HandlerFunc {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, k.Base, http.StatusSeeOther)
+		http.Redirect(w, r, kindTexts[kind].Path, http.StatusSeeOther)
 	}
 }
 
 // renameCollection serves POST /shelves/{id} and POST /tags/{id}.
-func (s *Web) renameCollection(k *collectionKind) http.HandlerFunc {
+func (s *Web) renameCollection(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := s.pathID(w, r, "id")
 		if !ok {
@@ -206,9 +128,9 @@ func (s *Web) renameCollection(k *collectionKind) http.HandlerFunc {
 		}
 		name := r.PostForm.Get("name")
 		u, _ := auth.UserFrom(r.Context())
-		err := k.rename(r.Context(), u.ID, id, name)
-		if msg := k.nameError(err, name); msg != "" {
-			data, ok := s.loadCollections(w, r, k)
+		_, err := s.lib.UpdateCollection(r.Context(), u.ID, library.CollectionID{Kind: kind, ID: id}, library.CollectionPatch{Name: &name})
+		if msg := nameError(err, kind, name); msg != "" {
+			data, ok := s.loadCollections(w, r, kind)
 			if !ok {
 				return
 			}
@@ -224,13 +146,13 @@ func (s *Web) renameCollection(k *collectionKind) http.HandlerFunc {
 			s.libraryErr(w, r, err)
 			return
 		}
-		http.Redirect(w, r, k.Base, http.StatusSeeOther)
+		http.Redirect(w, r, kindTexts[kind].Path, http.StatusSeeOther)
 	}
 }
 
 // deleteCollection serves POST /shelves/{id}/delete and
 // POST /tags/{id}/delete. The books stay in the library.
-func (s *Web) deleteCollection(k *collectionKind) http.HandlerFunc {
+func (s *Web) deleteCollection(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := s.pathID(w, r, "id")
 		if !ok {
@@ -241,23 +163,23 @@ func (s *Web) deleteCollection(k *collectionKind) http.HandlerFunc {
 			return
 		}
 		u, _ := auth.UserFrom(r.Context())
-		if err := k.remove(r.Context(), u.ID, id); err != nil {
+		if err := s.lib.DeleteCollection(r.Context(), u.ID, library.CollectionID{Kind: kind, ID: id}); err != nil {
 			s.libraryErr(w, r, err)
 			return
 		}
 		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Redirect", k.Base)
+			w.Header().Set("HX-Redirect", kindTexts[kind].Path)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		http.Redirect(w, r, k.Base, http.StatusSeeOther)
+		http.Redirect(w, r, kindTexts[kind].Path, http.StatusSeeOther)
 	}
 }
 
 // addToNamed serves POST /books/{id}/shelves and POST /books/{id}/tags:
 // put the book on the shelf (or tag it with the tag) of the posted name,
 // creating it if needed.
-func (s *Web) addToNamed(k *collectionKind) http.HandlerFunc {
+func (s *Web) addToNamed(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bookID, ok := s.readBookForm(w, r)
 		if !ok {
@@ -265,13 +187,13 @@ func (s *Web) addToNamed(k *collectionKind) http.HandlerFunc {
 		}
 		name := r.PostForm.Get("name")
 		u, _ := auth.UserFrom(r.Context())
-		err := k.addNamed(r.Context(), u.ID, bookID, name)
-		if msg := k.nameError(err, name); msg != "" {
+		_, err := s.lib.AddToNamedCollection(r.Context(), u.ID, kind, name, bookID)
+		if msg := nameError(err, kind, name); msg != "" {
 			data, ok := s.loadBook(w, r, bookID)
 			if !ok {
 				return
 			}
-			if k.Param == "shelf" {
+			if kind == library.Shelf {
 				data.NewShelf, data.ShelfError = name, msg
 			} else {
 				data.NewTag, data.TagError = name, msg
@@ -290,23 +212,24 @@ func (s *Web) addToNamed(k *collectionKind) http.HandlerFunc {
 // toggleCollection serves POST /books/{id}/shelves/{shelf_id} and
 // POST /books/{id}/tags/{tag_id}. The form posts the wanted state,
 // on=1 or on=0, so submitting twice does the same thing twice.
-func (s *Web) toggleCollection(k *collectionKind) http.HandlerFunc {
+func (s *Web) toggleCollection(kind library.CollectionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bookID, ok := s.readBookForm(w, r)
 		if !ok {
 			return
 		}
-		id, ok := s.pathID(w, r, k.Param+"_id")
+		id, ok := s.pathID(w, r, kindTexts[kind].idParam)
 		if !ok {
 			return
 		}
 		u, _ := auth.UserFrom(r.Context())
+		c := library.CollectionID{Kind: kind, ID: id}
 		var err error
 		switch r.PostForm.Get("on") {
 		case "1":
-			err = k.add(r.Context(), u.ID, bookID, id)
+			err = s.lib.AddToCollection(r.Context(), u.ID, c, bookID)
 		case "0":
-			err = k.unlink(r.Context(), u.ID, bookID, id)
+			err = s.lib.RemoveFromCollection(r.Context(), u.ID, c, bookID)
 		default:
 			s.renderError(w, r, http.StatusBadRequest, "The form could not be read.")
 			return
@@ -343,14 +266,14 @@ func newToggleSet(bookID int64, path, legend, singular string, toggles []collect
 	return toggleSet{bookID, path, legend, singular, toggles, newName, err}
 }
 
-func toggles(items []collectionItem, on []library.Ref) []collectionToggle {
+func toggles(all []library.Collection, on []library.Ref) []collectionToggle {
 	set := map[int64]bool{}
 	for _, r := range on {
 		set[r.ID] = true
 	}
-	out := make([]collectionToggle, 0, len(items))
-	for _, it := range items {
-		out = append(out, collectionToggle{ID: it.ID, Name: it.Name, On: set[it.ID]})
+	out := make([]collectionToggle, 0, len(all))
+	for _, c := range all {
+		out = append(out, collectionToggle{ID: c.ID, Name: c.Name, On: set[c.ID]})
 	}
 	return out
 }
@@ -358,11 +281,11 @@ func toggles(items []collectionItem, on []library.Ref) []collectionToggle {
 // loadToggles fills the book page's shelf and tag buttons.
 func (s *Web) loadToggles(r *http.Request, data *bookData) error {
 	u, _ := auth.UserFrom(r.Context())
-	shelves, err := s.shelfKind().list(r.Context(), u.ID)
+	shelves, err := s.lib.Collections(r.Context(), u.ID, library.Shelf)
 	if err != nil {
 		return err
 	}
-	tags, err := s.tagKind().list(r.Context(), u.ID)
+	tags, err := s.lib.Collections(r.Context(), u.ID, library.Tag)
 	if err != nil {
 		return err
 	}

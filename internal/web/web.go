@@ -75,7 +75,7 @@ type route struct {
 }
 
 func (s *Web) routes() []route {
-	rs := []route{
+	return []route{
 		{"GET", "/{$}", s.home, signedIn},
 		{"GET", "/login", s.loginPage, public},
 		{"POST", "/login", s.login, public},
@@ -101,24 +101,25 @@ func (s *Web) routes() []route {
 		{"POST", "/books/{id}/copies", s.addCopy, signedIn},
 		{"POST", "/books/{id}/copies/{copy_id}", s.updateCopy, signedIn},
 		{"POST", "/books/{id}/copies/{copy_id}/delete", s.deleteCopy, signedIn},
-	}
-	// Shelves and tags: their own pages, and toggles on the book page.
-	for _, k := range []*collectionKind{s.shelfKind(), s.tagKind()} {
-		rs = append(rs,
-			route{"GET", k.Base, s.collectionsPage(k), signedIn},
-			route{"POST", k.Base, s.createCollection(k), signedIn},
-			route{"POST", k.Base + "/{id}", s.renameCollection(k), signedIn},
-			route{"POST", k.Base + "/{id}/delete", s.deleteCollection(k), signedIn},
-			route{"POST", "/books/{id}" + k.Base, s.addToNamed(k), signedIn},
-			route{"POST", "/books/{id}" + k.Base + "/{" + k.Param + "_id}", s.toggleCollection(k), signedIn},
-		)
-	}
-	return append(rs, []route{
+
+		// Shelves and tags: their own pages, and toggles on the book page.
+		{"GET", "/shelves", s.collectionsPage(library.Shelf), signedIn},
+		{"POST", "/shelves", s.createCollection(library.Shelf), signedIn},
+		{"POST", "/shelves/{id}", s.renameCollection(library.Shelf), signedIn},
+		{"POST", "/shelves/{id}/delete", s.deleteCollection(library.Shelf), signedIn},
+		{"POST", "/books/{id}/shelves", s.addToNamed(library.Shelf), signedIn},
+		{"POST", "/books/{id}/shelves/{shelf_id}", s.toggleCollection(library.Shelf), signedIn},
+		{"GET", "/tags", s.collectionsPage(library.Tag), signedIn},
+		{"POST", "/tags", s.createCollection(library.Tag), signedIn},
+		{"POST", "/tags/{id}", s.renameCollection(library.Tag), signedIn},
+		{"POST", "/tags/{id}/delete", s.deleteCollection(library.Tag), signedIn},
+		{"POST", "/books/{id}/tags", s.addToNamed(library.Tag), signedIn},
+		{"POST", "/books/{id}/tags/{tag_id}", s.toggleCollection(library.Tag), signedIn},
 
 		{"POST", "/settings/password", s.changePassword, signedIn},
 		{"GET", "/static/{path...}", s.serveStatic, asset},
 		{"GET", "/favicon.ico", s.favicon, asset},
-	}...)
+	}
 }
 
 // Register adds the HTML routes to mux. The catch-all "/" answers every
