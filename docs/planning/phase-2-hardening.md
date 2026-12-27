@@ -14,20 +14,21 @@ phase later (maintainer, 2026-12-26). The tasks and their status are the
 Agreed with the maintainer on 2026-12-26, around shared works [#84](https://github.com/bibliobud/bibliobud/issues/84), the
 largest change in the phase.
 
-1. **Saving library entries** [#42](https://github.com/bibliobud/bibliobud/issues/42), then **shelves and tags** [#43](https://github.com/bibliobud/bibliobud/issues/43). Both
-   change `library/collections.go`, and works build on the result.
-2. **The owner can add users** [#44](https://github.com/bibliobud/bibliobud/issues/44). It brings in the owner role that works
-   need. Not alongside [#43](https://github.com/bibliobud/bibliobud/issues/43): both edit the routes in `web.go`.
-3. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
+1. **The owner can add users** [#44](https://github.com/bibliobud/bibliobud/issues/44). It brings in the owner role that works
+   need.
+2. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
    editions.
-4. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
+3. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
    a book already in the library.
-5. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
+4. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
    format.
-6. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+5. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+
+Done: saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), and shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43), which
+works build on.
 
 In between, in any order: the small fixes [#45](https://github.com/bibliobud/bibliobud/issues/45), [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
-[#50](https://github.com/bibliobud/bibliobud/issues/50); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
+[#50](https://github.com/bibliobud/bibliobud/issues/50) (not alongside [#83](https://github.com/bibliobud/bibliobud/issues/83): both change the same search); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
 library. OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53) waits for the maintainer's decision.
 
 All of it can go in one release. Nobody but the maintainer runs BiblioBud yet, so
