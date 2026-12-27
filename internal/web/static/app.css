@@ -906,9 +906,14 @@ textarea {
   padding-block: 0.8rem;
 }
 
-/* Two books that may be the same one. */
+/* Two books that may be the same one. "Compare" is the link to tap here, and
+   the padding would draw a title's focus ring through the next line. */
 .pair {
   flex: 1 1 16rem;
+}
+
+.match-list .pair a {
+  padding-block: 0;
 }
 
 .pair p {
@@ -916,7 +921,7 @@ textarea {
 }
 
 .pair p + p {
-  margin-top: var(--space-4);
+  margin-top: var(--space-2);
 }
 
 .match-list li > *,
