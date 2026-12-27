@@ -14,21 +14,21 @@ phase later (maintainer, 2026-12-26). The tasks and their status are the
 Agreed with the maintainer on 2026-12-26, around shared works [#84](https://github.com/bibliobud/bibliobud/issues/84), the
 largest change in the phase.
 
-1. **The owner can add users** [#44](https://github.com/bibliobud/bibliobud/issues/44). It brings in the owner role that works
-   need.
-2. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
-   editions.
-3. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
+1. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
+   editions. Four PRs, each started once the one before is merged: tables and
+   migration; grouping, API, export and import; adding editions in the browser;
+   the owner's pages.
+2. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
    a book already in the library.
-4. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
+3. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
    format.
-5. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
+4. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
 
-Done: saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), and shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43), which
-works build on.
+Done: saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43), the owner
+role [#44](https://github.com/bibliobud/bibliobud/issues/44), and login limits [#45](https://github.com/bibliobud/bibliobud/issues/45).
 
-In between, in any order: the small fixes [#45](https://github.com/bibliobud/bibliobud/issues/45), [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
-[#50](https://github.com/bibliobud/bibliobud/issues/50) (not alongside [#83](https://github.com/bibliobud/bibliobud/issues/83): both change the same search); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
+In between, in any order: the small fixes [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
+[#50](https://github.com/bibliobud/bibliobud/issues/50) (not alongside [#83](https://github.com/bibliobud/bibliobud/issues/83) or the third PR of [#84](https://github.com/bibliobud/bibliobud/issues/84): they change the same Open Library code); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
 library. OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53) waits for the maintainer's decision.
 
 All of it can go in one release. Nobody but the maintainer runs BiblioBud yet, so
@@ -45,8 +45,10 @@ library tables.
 | Reading history and half-star ratings come first among the product features, after this phase | Maintainer | 2026-12-26 |
 | PostgreSQL and a hosted version are deferred; SQL stays portable | Maintainer | 2026-12-26 |
 | Editions of a book share a *work*; library entries, and later reviews, belong to the work, so a review reaches everyone who has the book | Maintainer | 2026-12-26 |
-| Anyone picks the work for an edition they add; only the server's owner can regroup afterwards | Maintainer | 2026-12-26 |
-| The server has one owner, the first account; on an upgraded server, the oldest. Only the owner adds users when signups are closed. Moving the role is done in SQL ([self-hosting.md](../self-hosting.md)) | Maintainer | 2026-12-26 |
+| Only the server's owner can regroup editions, with one exception: anyone can group an edition that is alone in its work and that nobody else has | Maintainer | 2026-12-26 |
+| When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
+| Imports never group editions; they list likely matches | Maintainer | 2026-12-26 |
+| The server has one owner, the first account; on an upgraded server, the oldest. The owner can always add users; with signups closed, nobody else can join. Moving the role is done in SQL ([self-hosting.md](../self-hosting.md)) | Maintainer | 2026-12-26 |
 | The owner types a new user's first password; the user is advised to change it, not forced to | Maintainer | 2026-12-26 |
 | `latest` is the newest stable release. No `edge` image: a dry run of the Release workflow builds and tests `main` without publishing | Maintainer | 2026-12-26 |
 | Publishing needs a maintainer's approval, and release tags can't be moved or deleted ([releasing.md](../releasing.md#who-can-do-what)) | Maintainer | 2026-12-26 |
