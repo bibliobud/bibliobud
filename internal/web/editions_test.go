@@ -68,6 +68,7 @@ func TestNewAnswer(t *testing.T) {
 // all without JavaScript.
 func TestLinkEdition(t *testing.T) {
 	e := newTestEnv(t)
+	e.useOrdinaryUser(t)
 	lib := library.New(e.db)
 	hard, paper := e.insertBook(t, "Dune"), e.insertBook(t, "Dune: A Novel")
 	if _, err := lib.AddCopy(t.Context(), e.user.ID, hard, library.CopyInput{Format: "hardcover"}); err != nil {
@@ -121,10 +122,11 @@ func TestLinkEdition(t *testing.T) {
 	}
 }
 
-// Nobody, the owner included, can link an edition that someone else has,
-// and the page doesn't say why.
+// An ordinary user can't link an edition that someone else has, and the page
+// doesn't say why.
 func TestLinkEditionOfOthers(t *testing.T) {
 	e := newTestEnv(t)
+	e.useOrdinaryUser(t)
 	lib := library.New(e.db)
 	hard, paper := e.insertBook(t, "Dune"), e.insertBook(t, "Dune")
 	other, _ := authtest.Login(t, e.db)

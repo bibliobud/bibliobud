@@ -1,0 +1,100 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"testing"
+
+	"github.com/bibliobud/bibliobud/internal/auth/authtest"
+	"github.com/bibliobud/bibliobud/internal/library"
+)
+
+// The owner joins and separates books that someone else has: first a page
+// that says who is affected, then the change.
+func TestOwnerJoinsAndSeparates(t *testing.T) {
+	e := newTestEnv(t)
+	lib := library.New(e.db)
+	hard, paper := e.insertBook(t, "Dune"), e.insertBook(t, "Dune")
+	other, _ := authtest.Login(t, e.db)
+	for _, id := range []int64{hard, paper} {
+		if _, err := lib.AddCopy(t.Context(), other.ID, id, library.CopyInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := fmt.Sprintf("/books/%d", paper)
+	page := func(p string) string {
+		t.Helper()
+		return wantHTML(t, get(t, e.mux, p, e.cookie()), http.StatusOK)
+	}
+
+	// "Same book" opens the page instead of linking.
+	body := page(path + "?from=scan")
+	wantContains(t, body, `<form method="get" action="`+path+`/join">`, `name="from" value="scan"`,
+		fmt.Sprintf(`name="same_as" value="%d"`, hard), "first shows how many people it affects")
+	joinURL := fmt.Sprintf("%s/join?same_as=%d", path, hard)
+	body = page(joinURL + "&from=scan")
+	wantContains(t, body, "1 person has this in their library", "1 person has both, so their two entries become one",
+		"back up the database first", fmt.Sprintf(`name="edition" value="%d"`, hard), fmt.Sprintf(`name="edition" value="%d"`, paper))
+
+	// So does a page from before the other person had the book.
+	wantRedirect(t, post(t, e.mux, path+"/work", url.Values{"same_as": {fmt.Sprint(hard)}}, e.cookie()), joinURL)
+
+	// An out-of-date form is shown again.
+	form := url.Values{"same_as": {fmt.Sprint(hard)}, "from": {"scan"}, "edition": {fmt.Sprint(paper)}}
+	body = wantHTML(t, post(t, e.mux, path+"/join", form, e.cookie()), http.StatusConflict)
+	wantContains(t, body, "Nothing was changed", "Join books", `name="from" value="scan"`)
+
+	form.Add("edition", fmt.Sprint(hard))
+	for range 2 {
+		wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), path+"?notice=linked&from=scan")
+	}
+	wantRedirect(t, get(t, e.mux, joinURL, e.cookie()), path) // nothing left to join
+	body = page(path)
+	wantContains(t, body, path+"/separate", "Look for another book")
+
+	body = page(path + "/separate")
+	wantContains(t, body, "1 person has this edition", "1 person has other editions too, and will have two entries")
+	wantHTML(t, post(t, e.mux, path+"/separate", nil, e.cookie()), http.StatusConflict)
+	for range 2 {
+		wantRedirect(t, post(t, e.mux, path+"/separate", url.Values{"edition": form["edition"]}, e.cookie()), path+"?notice=separated")
+	}
+	wantContains(t, page(path+"?notice=separated"), "a book of its own now")
+	wantRedirect(t, get(t, e.mux, path+"/separate", e.cookie()), path)
+
+	// From the list of duplicates, and back to it.
+	body = page("/duplicates")
+	wantContains(t, body, joinURL+"&amp;from=duplicates")
+	wantContains(t, page(joinURL+"&from=duplicates"), `href="/duplicates">Go back`)
+	form.Set("from", "duplicates")
+	wantRedirect(t, post(t, e.mux, path+"/join", form, e.cookie()), "/duplicates?notice=joined")
+	wantContains(t, page("/duplicates?notice=joined"), "Books joined.", "No duplicates found")
+
+	for _, p := range []string{"/books/9999/join?same_as=1", path + "/join", path + "/join?same_as=9999", "/books/9999/separate"} {
+		wantHTML(t, get(t, e.mux, p, e.cookie()), http.StatusNotFound)
+	}
+	for _, p := range []string{path + "/join", "/books/9999/separate"} {
+		wantHTML(t, post(t, e.mux, p, nil, e.cookie()), http.StatusNotFound)
+	}
+}
+
+func TestOwnerPagesForOthers(t *testing.T) {
+	e := newTestEnv(t)
+	hard, paper := e.insertBook(t, "Dune"), e.insertBook(t, "Dune")
+	if err := library.New(e.db).JoinWorks(t.Context(), paper, hard, nil); err != nil {
+		t.Fatal(err)
+	}
+	settings := func() string { return wantHTML(t, get(t, e.mux, "/settings", e.cookie()), http.StatusOK) }
+	wantContains(t, settings(), `href="/duplicates"`)
+	e.useOrdinaryUser(t)
+	wantNotContains(t, settings(), `href="/duplicates"`)
+
+	path := fmt.Sprintf("/books/%d", paper)
+	wantNotContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), "Separate this edition", "Look for another book")
+	for _, p := range []string{path + "/join?same_as=1", path + "/separate", "/duplicates"} {
+		wantHTML(t, get(t, e.mux, p, e.cookie()), http.StatusForbidden)
+	}
+	for _, p := range []string{path + "/join", path + "/separate"} {
+		wantHTML(t, post(t, e.mux, p, nil, e.cookie()), http.StatusForbidden)
+	}
+}

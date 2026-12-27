@@ -13,6 +13,8 @@
 <p class="notice" role="status">Copy added. You can fill in its details below.</p>
 {{- else if eq .Data.Notice "shown"}}
 <p class="notice" role="status">Your library shows this edition now.</p>
+{{- else if eq .Data.Notice "separated"}}
+<p class="notice" role="status">Separated. This edition is a book of its own now.</p>
 {{- else if eq .Data.Notice "linked"}}
 <p class="notice" role="status">Linked. The editions of this book now share one entry.</p>
 {{- end}}
@@ -88,11 +90,9 @@
       <button id="answer-buy" type="submit">I bought it</button>
     </form>
     {{- end}}
-    {{- if and $link $one}}{{with index $d.Matches 0}}
-    <form method="post" action="/books/{{$id}}/work{{$from}}">
-      <button id="answer-same-{{.Book.ID}}" type="submit" name="same_as" value="{{.Book.ID}}" aria-describedby="answer-link-hint"{{if $a.Buy}} class="button-secondary"{{end}}>Same book<span class="visually-hidden">: {{.Book.Title}}</span></button>
-    </form>
-    {{- end}}{{end}}
+    {{- if and $link $one}}
+    {{template "same-book" (sameBook $id (index $d.Matches 0).Book $d.Confirm $d.Scanned $a.Buy)}}
+    {{- end}}
     {{- if $a.Add}}
     <form method="post" action="/books/{{$id}}/library{{$from}}">
       <button id="answer-add" type="submit"{{if $link}} class="button-secondary"{{end}}>{{if $link}}Different book: add it{{else}}Add to library{{end}}</button>
@@ -107,16 +107,14 @@
     <li>
       <span><a href="{{bookURL .Book.ID}}">{{.Book.Title}}</a>, {{editionName .Book}}{{with .Detail}}. You own: {{.}}{{end}}{{if and $link .JoinsEntries}}. Your two entries become one.{{end}}</span>
       {{- if $link}}
-      <form method="post" action="/books/{{$id}}/work{{$from}}">
-        <button id="answer-same-{{.Book.ID}}" type="submit" class="button-secondary" name="same_as" value="{{.Book.ID}}" aria-describedby="answer-link-hint">Same book<span class="visually-hidden">: {{.Book.Title}}, {{editionName .Book}}</span></button>
-      </form>
+      {{template "same-book" (sameBook $id .Book $d.Confirm $d.Scanned true)}}
       {{- end}}
     </li>
     {{- end}}
   </ul>
   {{- end}}
   {{- if $link}}
-  <p id="answer-link-hint" class="link-hint">“Same book” links the two editions{{if and $one (index $d.Matches 0).JoinsEntries}} and makes your two entries one{{end}}. Only this server's owner can separate them again.</p>
+  <p id="link-hint" class="link-hint">{{if $d.Confirm}}“Same book” first shows how many people it affects.{{else}}“Same book” links the two editions{{if and $one (index $d.Matches 0).JoinsEntries}} and makes your two entries one{{end}}. Only this server's owner can separate them again.{{end}}</p>
   {{- end}}
   {{- if $link}}
   <p><a class="lone-link" href="/books/{{$id}}/match">Look for another book</a></p>
@@ -162,7 +160,12 @@
   {{- end}}
   {{- else}}
   <p>This is the only edition linked here. Is another one listed as a separate book?</p>
+  {{- end}}
+  {{- if $d.MayLink}}
   <p><a class="lone-link" href="/books/{{$id}}/match">Look for another book</a></p>
+  {{- end}}
+  {{- if $d.Separate}}
+  <p><a class="lone-link" href="/books/{{$id}}/separate">Separate this edition</a></p>
   {{- end}}
 </section>
 {{- end}}

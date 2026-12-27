@@ -37,8 +37,11 @@ type bookData struct {
 	// The answer box, and what the user can do about other editions.
 	Answer   answer
 	Matches  []matchView
-	MayLink  bool         // "Same book" would be allowed
+	MayLink  bool         // show "Same book"
+	Confirm  bool         // "Same book" opens the owner's page first; see owner.go
 	Editions []books.Book // every edition of the book, this one included
+	// Separate offers the owner to give this edition a book of its own.
+	Separate bool
 
 	Statuses []library.Status
 	Ratings  []int
@@ -161,8 +164,8 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
 // library, its status, rating, dates, notes and copies. ?notice= shows a
 // banner: added or exists after the add-book form, saved after an edit made
-// without HTMX, and bought, shown or linked after the buttons in
-// editions.go.
+// without HTMX, and bought, shown, linked or separated after the buttons
+// in editions.go and owner.go.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
@@ -173,7 +176,7 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists", "saved", "bought", "shown", "linked":
+	case "added", "exists", "saved", "bought", "shown", "linked", "separated":
 		data.Notice = n
 	}
 	s.render(w, r, http.StatusOK, "book", data)

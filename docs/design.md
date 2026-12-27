@@ -402,6 +402,15 @@ The code is `internal/library`. It owns `user_books`, `copies`,
   adding a second edition doesn't need the owner. `MoveEdition` checks this
   inside its transaction. `CanLink` asks the same thing beforehand, for
   whether to show "Same book".
+- **The owner confirms first.** `PreviewJoin` and `PreviewSeparate` count the
+  people a change affects, for a page that says so. That page's form sends back
+  every edition it showed, and `JoinWorks` and `SeparateEdition` refuse with
+  `ErrEditionsChanged` if there are others by then. The API doesn't ask for the
+  list.
+- **Possible duplicates.** `Duplicates` lists each work that looks like an
+  older one, by the rule under "Matches". It reads every book once and compares
+  only those with the same title or Open Library work. Pairs that are different
+  books stay on the list: there is no "ignore" yet.
 - **Works are named by an edition.** `MoveEdition` and `JoinWorks` take book
   ids and find the works inside their transaction. A work id from outside
   could be out of date and belong to another book by now (see "Editions and
@@ -648,6 +657,10 @@ POST /books/{id}/bought                       "I bought it": a copy of this edit
 POST /books/{id}/edition                      show this edition in the library
 GET  /books/{id}/match?q=                     look for a book that this is another edition of
 POST /books/{id}/work                         "Same book": link to the work of the book `same_as`
+GET  /books/{id}/join?same_as=                owner: who joining the two books affects
+POST /books/{id}/join                         owner: join them (`edition`: each edition shown)
+GET  /books/{id}/separate                     owner: who separating this edition affects
+POST /books/{id}/separate                     owner: give it a work of its own (`edition` as above)
 POST /books/{id}/entry                        set the posted fields of status, rating,
                                               started_on, finished_on, notes
 POST /books/{id}/copies                       add a copy
@@ -664,6 +677,8 @@ POST /shelves/{id}                            rename (`name`)
 POST /shelves/{id}/delete                     delete; its books stay in the library
 GET  /tags, POST /tags, POST /tags/{id},
 POST /tags/{id}/delete                        the same for tags
+
+GET  /duplicates                              owner: books that may be here twice
 ```
 
 The toggles post the wanted state rather than "flip", so a double
@@ -671,10 +686,12 @@ submit can't undo itself. Each shelf and tag on its page links to the
 library filtered by it, and the library page has a shelf and tag filter
 form when the user has any.
 
-"Same book" on the site never changes someone else's library, not even for
-the owner. That needs a page that first says how many people it affects; until
-there is one, the owner can use the API. If the link is refused, the page
-doesn't say why, because the reason can be that somebody else has the book.
+"Same book" links at once only while that changes nobody else's library.
+Otherwise the owner gets the join page, and others don't get the button. If a
+link is refused, the page doesn't say why, because the reason can be that
+somebody else has the book. "Same book" on a book with several editions joins
+all of them; to move only one, separate it first. The code is
+`internal/web/owner.go`.
 
 Other pages that show a book (scan, add, search) link to `/books/{id}` and
 use the `POST /books/{id}/library` form to add it. A plain form POST

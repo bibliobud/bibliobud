@@ -17,7 +17,7 @@
   </form>
   <h2>{{if $d.Q}}On this server{{else}}Likely matches{{end}}</h2>
   {{- if $d.Rows}}
-  <p id="link-hint" class="link-hint">Only this server's owner can separate linked editions again.</p>
+  <p id="link-hint" class="link-hint">{{if $d.Confirm}}“Same book” first shows how many people it affects.{{else}}Only this server's owner can separate linked editions again.{{end}}</p>
   <ul class="book-list">
     {{- range $d.Rows}}
     <li class="book-item">
@@ -28,9 +28,7 @@
         {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
         {{- with .Detail}}<p class="book-byline">You own: {{.}}</p>{{end}}
         {{- if .JoinsEntries}}<p class="book-byline">Your two entries become one.</p>{{end}}
-        <form method="post" action="/books/{{$d.Book.ID}}/work" class="link-form">
-          <button type="submit" class="button-secondary" name="same_as" value="{{.Book.ID}}" aria-describedby="link-hint">Same book<span class="visually-hidden">: {{.Book.Title}}</span></button>
-        </form>
+        <div class="link-form">{{template "same-book" (sameBook $d.Book.ID .Book $d.Confirm false true)}}</div>
       </div>
     </li>
     {{- end}}

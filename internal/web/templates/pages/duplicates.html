@@ -1,0 +1,25 @@
+{{/* Data is duplicatesData (internal/web/owner.go). Only the server's owner gets this page. */}}
+{{define "title"}}Possible duplicates{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}
+<section>
+  <h1>Possible duplicates</h1>
+  {{- if $d.Joined}}<p class="notice" role="status">Books joined.</p>{{end}}
+  <p>These look like editions of one book, by their title and author or by Open Library's records. Joining them gives everyone one entry for the book. Leave alone the ones that are different books.</p>
+  {{- if $d.Rows}}
+  <ul class="match-list">
+    {{- range $d.Rows}}
+    <li>
+      <span><a href="{{bookURL .Book.ID}}">{{.Book.Title}}</a>, {{editionLabel .Book}}{{with .Book.Authors}}, by {{authors .}}{{end}}<br>
+      <a href="{{bookURL .Other.ID}}">{{.Other.Title}}</a>, {{editionLabel .Other}}{{with .Other.Authors}}, by {{authors .}}{{end}}</span>
+      <a class="lone-link" href="/books/{{.Book.ID}}/join?same_as={{.Other.ID}}&amp;from=duplicates">Compare<span class="visually-hidden"> the two editions of {{.Book.Title}}</span></a>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p>No duplicates found. To join two books that aren't listed, open one of them and choose “Look for another book”.</p>
+  {{- end}}
+  <p><a class="lone-link" href="/settings">Back to Settings</a></p>
+</section>
+{{end}}

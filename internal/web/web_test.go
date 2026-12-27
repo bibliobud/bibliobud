@@ -72,6 +72,13 @@ func (e *testEnv) cookie() map[string]string {
 	return map[string]string{"Cookie": auth.CookieName + "=" + e.token}
 }
 
+// useOrdinaryUser makes e's browser a second user's: the first one owns the
+// server.
+func (e *testEnv) useOrdinaryUser(t *testing.T) {
+	t.Helper()
+	e.user, e.token = authtest.Login(t, e.db)
+}
+
 // hx is e.cookie() plus the HX-Request header of an HTMX request.
 func (e *testEnv) hx() map[string]string {
 	h := e.cookie()
@@ -165,6 +172,10 @@ func TestTemplatesRender(t *testing.T) {
 		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
 		"match": matchData{Book: books.Book{ID: 1, Title: "T"}, Q: "q", MayLink: true, Error: "e", More: true,
 			Rows: []matchView{{Book: books.Book{ID: 2, Title: "R"}, Detail: "d", Editions: 2, JoinsEntries: true}}},
+		"join": joinData{Error: "e", JoinPreview: library.JoinPreview{Both: 1,
+			From: books.Work{Editions: []books.Book{{ID: 1, Title: "T"}}}, Into: books.Work{Editions: []books.Book{{ID: 2, Title: "R"}}}}},
+		"separate":   separateData{Error: "e", SeparatePreview: library.SeparatePreview{Have: 2, Split: 1, Work: books.Work{Editions: []books.Book{{ID: 1}, {ID: 2}}}}},
+		"duplicates": duplicatesData{Joined: true, Rows: []library.Duplicate{{Book: books.Book{ID: 2, Title: "T"}, Other: books.Book{ID: 1, Title: "T"}}}},
 		"search": searchData{Q: "q", Local: []library.Found{{Book: books.Book{ID: 1, Title: "T"}, Editions: 2}}, More: true, OpenLibrary: true,
 			Remote: []books.Result{{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}}}},
 	}

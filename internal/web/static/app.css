@@ -908,6 +908,15 @@ textarea {
   font-size: 0.875rem;
 }
 
+.work-title {
+  overflow-wrap: anywhere;
+}
+
+.effects {
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-4);
+}
+
 .link-form {
   margin-top: var(--space-2);
 }

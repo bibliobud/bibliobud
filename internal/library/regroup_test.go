@@ -93,7 +93,7 @@ func TestJoinAndMoveBack(t *testing.T) {
 	}
 	gone := work(t, db, paper)
 
-	if err := s.JoinWorks(ctx, paper, hard); err != nil {
+	if err := s.JoinWorks(ctx, paper, hard, nil); err != nil {
 		t.Fatal(err)
 	}
 	joined := fmt.Sprintf("shows %d: read 4 2024-01-02  %q; copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h, tag p",
@@ -246,7 +246,7 @@ func TestAddNotes(t *testing.T) {
 	a, b := insertBook(t, db, "A"), insertBook(t, db, "B")
 	record(t, s, uid, a, "a", Patch{Notes: ptr(long[:MaxNotes])})
 	record(t, s, uid, b, "b", Patch{Notes: ptr(long[MaxNotes+2:])})
-	if err := s.JoinWorks(t.Context(), b, a); err != nil {
+	if err := s.JoinWorks(t.Context(), b, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := s.Get(t.Context(), uid, a); d.Notes != long {
@@ -280,7 +280,7 @@ func TestRepeatedJoin(t *testing.T) {
 	gone := work(t, db, paper)
 	join := func() {
 		t.Helper()
-		if err := s.JoinWorks(t.Context(), paper, hard); err != nil {
+		if err := s.JoinWorks(t.Context(), paper, hard, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -312,7 +312,7 @@ func TestImportAfterJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	record(t, s, uid, paper, "p", Patch{Rating: ptr(3), Notes: ptr("for the train")})
-	if err := s.JoinWorks(t.Context(), paper, hard); err != nil {
+	if err := s.JoinWorks(t.Context(), paper, hard, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := describe(t, s, uid, hard)
@@ -385,7 +385,7 @@ func TestMoveEditionRules(t *testing.T) {
 	}
 
 	for _, pair := range [][2]int64{{grouped, 999}, {999, grouped}, {999, 999}} {
-		if err := s.JoinWorks(ctx, pair[0], pair[1]); !errors.Is(err, ErrBookNotFound) {
+		if err := s.JoinWorks(ctx, pair[0], pair[1], nil); !errors.Is(err, ErrBookNotFound) {
 			t.Errorf("join %v: %v", pair, err)
 		}
 	}
@@ -485,7 +485,7 @@ func TestRegroupLosesNothing(t *testing.T) {
 		}
 		var err error
 		if to != 0 && rnd.IntN(3) == 0 {
-			err = s.JoinWorks(ctx, book, to)
+			err = s.JoinWorks(ctx, book, to, nil)
 		} else {
 			err = s.MoveEdition(ctx, userIDs[0], owner, book, to)
 		}
