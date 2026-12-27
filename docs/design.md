@@ -530,8 +530,14 @@ The code is `internal/auth`.
   - Login names are hashed (SHA-256) for their keys, so a long login
     costs no more memory than a short one.
   - Each table holds at most 10,000 keys; refilled buckets are swept.
-    When full, new keys aren't tracked (fail open) rather than locking
-    everyone out.
+    When full, a new key replaces the one with the most tokens left and
+    takes over its tokens, but always gets at least one. Taking them over
+    means an attacker can't win back guesses at a login by pushing it out
+    with other names; the minimum of one means filling the table can't
+    lock anyone out. Trade-offs: while a table is full, a new key may get
+    fewer than 20 attempts before it has to wait; and if every bucket is
+    empty, which takes about 333 wrong passwords a second for logins, a
+    login that is pushed out can come back with one extra guess.
   - State is per process and lost on restart. Signup is not limited:
     it is open only for the first account or with `BIBLIOBUD_SIGNUP=open`,
     and bcrypt's cost is its brake.
