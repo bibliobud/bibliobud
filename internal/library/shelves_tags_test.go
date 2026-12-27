@@ -266,7 +266,7 @@ func TestCrossUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)`,
+		`INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at) VALUES ($1, $2, (SELECT work_id FROM books WHERE id = $3), CURRENT_TIMESTAMP)`,
 		sh.ID, other.ID, bid); err == nil {
 		t.Fatal("cross-user shelf_books row was accepted")
 	}

@@ -2,11 +2,17 @@
 // copies they own, and their shelves and tags.
 //
 // The rules are in "Data model" and "Library" in docs/design.md. In
-// short: a book is in your library when its user_books row exists (the
-// anchor), and adding a copy, shelf entry or tag creates that row if it's
-// missing. Owned is
-// derived from copies. Removing a book is a hard delete that cascades to
-// its copies, shelf entries and tags. Shared books rows are only read.
+// short: a library entry is for a work, the book in the general sense, and
+// each copy is of one edition of it. A work is in your library when its
+// user_books row exists (the anchor), and adding a copy, shelf entry or tag
+// creates that row if it's missing. Owned is derived from copies. Removing
+// a book is a hard delete that cascades to its copies, shelf entries and
+// tags. Shared books rows are only read.
+//
+// Callers know books by edition, so a bookID here is always an edition's
+// id. The exported methods accept any edition of the work, and turn it into
+// the work's id (workID): with workOf, ensureEntry, or a subquery when one
+// statement does it all.
 package library
 
 import (
@@ -104,7 +110,8 @@ const (
 // acquired_on), in and out.
 const dateLayout = "2006-01-02"
 
-// Entry is one book in a user's library. Rating is 0 and the dates are ""
+// Entry is one work in a user's library. Book is the edition it shows,
+// which need not be one the user owns. Rating is 0 and the dates are ""
 // when unset; dates are YYYY-MM-DD.
 type Entry struct {
 	Book       books.Book
@@ -135,11 +142,12 @@ type Detail struct {
 	Tags    []Ref
 }
 
-// Copy is one copy of a book that a user owns. AcquiredOn is "" or
-// YYYY-MM-DD; Format and Condition are "" or one of Formats and
+// Copy is one copy that a user owns, of the edition BookID. AcquiredOn is
+// "" or YYYY-MM-DD; Format and Condition are "" or one of Formats and
 // Conditions.
 type Copy struct {
 	ID         int64
+	WorkID     int64
 	BookID     int64
 	Format     string
 	Condition  string
@@ -199,33 +207,44 @@ type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// ensureEntry creates the user_books row for (userID, bookID) if it is
-// missing, and reports whether it did. It returns ErrBookNotFound if the
-// book doesn't exist. Every path that adds something to a book in a
-// library calls it first, inside its transaction: the anchor rule.
-func (s *Service) ensureEntry(ctx context.Context, tx *sql.Tx, userID, bookID int64) (bool, error) {
+// workOf returns the work that a book is an edition of, or ErrBookNotFound.
+func workOf(ctx context.Context, q queryer, bookID int64) (int64, error) {
+	var workID int64
+	err := q.QueryRowContext(ctx, `SELECT work_id FROM books WHERE id = $1`, bookID).Scan(&workID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrBookNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("library: find work: %w", err)
+	}
+	return workID, nil
+}
+
+// ensureEntry creates the user's entry for the work of bookID if it is
+// missing, showing that edition. It returns the work's id and whether it
+// created the entry, or ErrBookNotFound if the book doesn't exist. Every
+// path that adds something to a book in a library calls it first, inside
+// its transaction: the anchor rule.
+func (s *Service) ensureEntry(ctx context.Context, tx *sql.Tx, userID, bookID int64) (workID int64, created bool, err error) {
 	return s.ensureEntryAt(ctx, tx, userID, bookID, s.now())
 }
 
 // ensureEntryAt is ensureEntry with the added_at to give a new entry.
-func (s *Service) ensureEntryAt(ctx context.Context, tx *sql.Tx, userID, bookID int64, addedAt time.Time) (bool, error) {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM books WHERE id = $1)`, bookID).Scan(&exists); err != nil {
-		return false, fmt.Errorf("library: check book: %w", err)
-	}
-	if !exists {
-		return false, ErrBookNotFound
+func (s *Service) ensureEntryAt(ctx context.Context, tx *sql.Tx, userID, bookID int64, addedAt time.Time) (workID int64, created bool, err error) {
+	workID, err = workOf(ctx, tx, bookID)
+	if err != nil {
+		return 0, false, err
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO user_books (user_id, book_id, added_at) VALUES ($1, $2, $3)
-		 ON CONFLICT (user_id, book_id) DO NOTHING`,
-		userID, bookID, addedAt.UTC())
+		`INSERT INTO user_books (user_id, work_id, book_id, added_at) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (user_id, work_id) DO NOTHING`,
+		userID, workID, bookID, addedAt.UTC())
 	if err != nil {
-		return false, fmt.Errorf("library: add entry: %w", err)
+		return 0, false, fmt.Errorf("library: add entry: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("library: add entry: %w", err)
+		return 0, false, fmt.Errorf("library: add entry: %w", err)
 	}
-	return n == 1, nil
+	return workID, n == 1, nil
 }

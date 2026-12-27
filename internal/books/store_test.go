@@ -19,7 +19,8 @@ import (
 const cover = "https://covers.openlibrary.org/b/id/123-M.jpg"
 
 func TestAddAndGet(t *testing.T) {
-	svc, _ := bookstest.NewService(t, dbtest.Open(t))
+	db := dbtest.Open(t)
+	svc, _ := bookstest.NewService(t, db)
 	ctx := context.Background()
 
 	b, err := svc.Add(ctx, books.NewBook{
@@ -59,6 +60,11 @@ func TestAddAndGet(t *testing.T) {
 	var exists *books.ExistsError
 	if !errors.As(err, &exists) || exists.ID != b.ID {
 		t.Errorf("duplicate Add err = %v, want ExistsError{%d}", err, b.ID)
+	}
+	// Nor does it leave a work without editions.
+	var works int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM works`).Scan(&works); err != nil || works != 1 {
+		t.Errorf("%d works, %v; want 1", works, err)
 	}
 	if got, _ := svc.ByID(ctx, b.ID); got.Title != "Fantastic Mr Fox" {
 		t.Errorf("title changed to %q", got.Title)
@@ -186,7 +192,7 @@ func TestLookup(t *testing.T) {
 		t.Fatalf("Lookup = %+v, %v, %v", b, created, err)
 	}
 	want := books.Book{
-		ID: b.ID, ISBN13: "9780140328721", Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"},
+		ID: b.ID, WorkID: b.WorkID, ISBN13: "9780140328721", Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"},
 		Publisher: "Puffin", PublishedYear: 1988, PageCount: 96, CoverURL: cover,
 		Source: books.SourceOpenLibrary, CreatedAt: b.CreatedAt,
 	}

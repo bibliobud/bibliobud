@@ -21,7 +21,7 @@ type ImportEntry struct {
 	// or created.
 	Shelves []string
 	Tags    []string
-	// Copy, if not nil, is added when the user has no copy of the book
+	// Copy, if not nil, is added when the user has no copy of this edition
 	// yet, so re-importing "owned" doesn't add a copy each time.
 	Copy *CopyInput
 }
@@ -87,20 +87,20 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 		return false, fmt.Errorf("library: begin import: %w", err)
 	}
 	defer tx.Rollback()
-	created, err := s.ensureEntryAt(ctx, tx, userID, bookID, addedAt)
+	workID, created, err := s.ensureEntryAt(ctx, tx, userID, bookID, addedAt)
 	if err != nil {
 		return false, err
 	}
-	if _, err := s.applyPatch(ctx, tx, userID, bookID, in.Patch); err != nil {
+	if _, err := s.applyPatch(ctx, tx, userID, workID, in.Patch); err != nil {
 		return false, err
 	}
 	for _, name := range shelfNames {
-		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, bookID); err != nil {
+		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, workID); err != nil {
 			return false, err
 		}
 	}
 	for _, name := range tagNames {
-		if _, err := s.linkNamed(ctx, tx, userID, Tag, name, bookID); err != nil {
+		if _, err := s.linkNamed(ctx, tx, userID, Tag, name, workID); err != nil {
 			return false, err
 		}
 	}
@@ -111,12 +111,8 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 			return false, fmt.Errorf("library: count copies: %w", err)
 		}
 		if n == 0 {
-			c := in.Copy
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO copies (user_id, book_id, format, condition, signed, acquired_on, notes)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-				userID, bookID, c.Format, c.Condition, c.Signed, nullDate(c.AcquiredOn), c.Notes); err != nil {
-				return false, fmt.Errorf("library: add copy: %w", err)
+			if _, err := insertCopy(ctx, tx, userID, workID, bookID, *in.Copy); err != nil {
+				return false, err
 			}
 		}
 	}
@@ -141,17 +137,17 @@ type Export struct {
 func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 	out := Export{Entries: []Detail{}}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+entryColumns+entryFrom+` WHERE ub.user_id = $1 ORDER BY ub.added_at, ub.book_id`, userID)
+		`SELECT `+entryColumns+entryFrom+` WHERE ub.user_id = $1 ORDER BY ub.added_at, ub.work_id`, userID)
 	if err != nil {
 		return Export{}, fmt.Errorf("library: export entries: %w", err)
 	}
-	index := map[int64]int{}
+	index := map[int64]int{} // where each work's entry is in out.Entries
 	err = eachRow(rows, func() error {
 		e, err := scanEntry(rows)
 		if err != nil {
 			return err
 		}
-		index[e.Book.ID] = len(out.Entries)
+		index[e.Book.WorkID] = len(out.Entries)
 		out.Entries = append(out.Entries, Detail{Entry: e, Copies: []Copy{}, Shelves: []Ref{}, Tags: []Ref{}})
 		return nil
 	})
@@ -169,7 +165,7 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 		if err != nil {
 			return err
 		}
-		if i, ok := index[c.BookID]; ok {
+		if i, ok := index[c.WorkID]; ok {
 			out.Entries[i].Copies = append(out.Entries[i].Copies, c)
 		}
 		return nil
@@ -182,10 +178,10 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 		query string
 		add   func(d *Detail, r Ref)
 	}{
-		{`SELECT sb.book_id, s.id, s.name FROM shelf_books sb JOIN shelves s ON s.id = sb.shelf_id
+		{`SELECT sb.work_id, s.id, s.name FROM shelf_books sb JOIN shelves s ON s.id = sb.shelf_id
 		  WHERE sb.user_id = $1 ORDER BY s.position, lower(s.name), s.id`,
 			func(d *Detail, r Ref) { d.Shelves = append(d.Shelves, r) }},
-		{`SELECT bt.book_id, t.id, t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
+		{`SELECT bt.work_id, t.id, t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
 		  WHERE bt.user_id = $1 ORDER BY lower(t.name), t.id`,
 			func(d *Detail, r Ref) { d.Tags = append(d.Tags, r) }},
 	} {
@@ -194,12 +190,12 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 			return Export{}, fmt.Errorf("library: export links: %w", err)
 		}
 		err = eachRow(rows, func() error {
-			var bookID int64
+			var workID int64
 			var r Ref
-			if err := rows.Scan(&bookID, &r.ID, &r.Name); err != nil {
+			if err := rows.Scan(&workID, &r.ID, &r.Name); err != nil {
 				return err
 			}
-			if i, ok := index[bookID]; ok {
+			if i, ok := index[workID]; ok {
 				l.add(&out.Entries[i], r)
 			}
 			return nil

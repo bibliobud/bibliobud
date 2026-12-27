@@ -84,9 +84,9 @@ func (e *testEnv) insertBook(t *testing.T, title string) int64 {
 	t.Helper()
 	var id int64
 	err := e.db.QueryRowContext(t.Context(),
-		`INSERT INTO books (title, authors, publisher, source, created_at)
-		 VALUES ($1, '["Frank Herbert"]', 'Chilton', 'manual', $2) RETURNING id`,
-		title, time.Now().UTC()).Scan(&id)
+		`INSERT INTO books (work_id, title, authors, publisher, source, created_at)
+		 VALUES ($1, $2, '["Frank Herbert"]', 'Chilton', 'manual', $3) RETURNING id`,
+		dbtest.NewWork(t, e.db), title, time.Now().UTC()).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,18 +8,18 @@ import (
 )
 
 // cursor is a position in the library list, which is ordered by
-// (added_at, book_id), newest first. A page continues with the entries
+// (added_at, work_id), newest first. A page continues with the entries
 // strictly before it. Keyset paging stays correct when entries are added
 // or removed between pages, which offset paging does not.
 type cursor struct {
 	addedAt time.Time
-	bookID  int64
+	workID  int64
 }
 
 // encode returns the cursor as an opaque, URL-safe string:
-// base64url("<added_at RFC 3339, UTC>|<book_id>").
+// base64url("<added_at RFC 3339, UTC>|<work_id>").
 func (c cursor) encode() string {
-	raw := c.addedAt.UTC().Format(time.RFC3339Nano) + "|" + strconv.FormatInt(c.bookID, 10)
+	raw := c.addedAt.UTC().Format(time.RFC3339Nano) + "|" + strconv.FormatInt(c.workID, 10)
 	return base64.RawURLEncoding.EncodeToString([]byte(raw))
 }
 
@@ -36,9 +36,9 @@ func decodeCursor(s string) (cursor, error) {
 	if err != nil {
 		return cursor{}, ErrInvalidCursor
 	}
-	bookID, err := strconv.ParseInt(id, 10, 64)
-	if err != nil || bookID <= 0 {
+	workID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || workID <= 0 {
 		return cursor{}, ErrInvalidCursor
 	}
-	return cursor{addedAt: t.UTC(), bookID: bookID}, nil
+	return cursor{addedAt: t.UTC(), workID: workID}, nil
 }

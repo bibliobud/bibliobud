@@ -2,10 +2,11 @@
 // validation, the books table and the Open Library client.
 //
 // The rules are in "Data model" and "Book metadata" in docs/design.md. In
-// short: there is one row per edition, shared by every user; ISBNs are
-// stored as ISBN-13; and rows are only ever added, never changed or
-// deleted. Lookup by ISBN checks the table first, then Open Library, and
-// stores what it finds.
+// short: there is one row per edition, shared by every user, and each
+// belongs to a work, the book in the general sense; ISBNs are stored as
+// ISBN-13; and rows are only ever added, never changed or deleted. Lookup
+// by ISBN checks the table first, then Open Library, and stores what it
+// finds.
 package books
 
 import (
@@ -41,6 +42,7 @@ const coverPrefix = "https://covers.openlibrary.org/"
 // ISBN13 is "" for a book without an ISBN.
 type Book struct {
 	ID            int64
+	WorkID        int64 // the work this is an edition of
 	ISBN13        string
 	Title         string
 	Authors       []string

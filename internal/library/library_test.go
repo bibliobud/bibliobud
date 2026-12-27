@@ -18,8 +18,8 @@ func insertBook(t *testing.T, db *sql.DB, title string) int64 {
 	t.Helper()
 	var id int64
 	err := db.QueryRowContext(t.Context(),
-		`INSERT INTO books (title, authors, source, created_at) VALUES ($1, $2, 'manual', $3) RETURNING id`,
-		title, `["Ann Author","Bo Writer"]`, time.Now().UTC()).Scan(&id)
+		`INSERT INTO books (work_id, title, authors, source, created_at) VALUES ($1, $2, $3, 'manual', $4) RETURNING id`,
+		dbtest.NewWork(t, db), title, `["Ann Author","Bo Writer"]`, time.Now().UTC()).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,10 +219,10 @@ func TestRemoveCascades(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `INSERT INTO tags (user_id, name) VALUES ($1, 'scifi') RETURNING id`, uid).Scan(&tagID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO shelf_books (shelf_id, user_id, book_id, added_at) VALUES ($1, $2, $3, $4)`, shelfID, uid, bid, now); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at) VALUES ($1, $2, (SELECT work_id FROM books WHERE id = $3), $4)`, shelfID, uid, bid, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO book_tags (user_id, book_id, tag_id) VALUES ($1, $2, $3)`, uid, bid, tagID); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO book_tags (user_id, work_id, tag_id) VALUES ($1, (SELECT work_id FROM books WHERE id = $2), $3)`, uid, bid, tagID); err != nil {
 		t.Fatal(err)
 	}
 
