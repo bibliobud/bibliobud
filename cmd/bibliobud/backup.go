@@ -54,7 +54,8 @@ func backup(ctx context.Context, dbPath, dest string, stdout, log io.Writer) err
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // fails after the rename, as it should
+	defer os.Remove(tmp.Name())              // fails after the rename, as it should
+	defer os.Remove(tmp.Name() + "-journal") // SQLite can leave it when the disk is full
 	defer tmp.Close()
 
 	schema, err := db.Backup(ctx, dbPath, tmp.Name())

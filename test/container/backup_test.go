@@ -14,6 +14,7 @@ const shellImage = "alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a2
 // docs/self-hosting.md. TestRestoreScriptIsInGuide keeps them the same.
 const restoreScript = `
 cat > /data/restored.db
+[ -s /data/restored.db ] || { echo "the backup is empty" >&2; exit 1; }
 old=/data/before-restore-$(date +%F-%H%M%S)
 mkdir "$old"
 for f in /data/bibliobud.db*; do [ ! -e "$f" ] || mv "$f" "$old"; done
@@ -33,11 +34,16 @@ func (c *container) backup(t *testing.T) string {
 	return db
 }
 
-// restore puts a backup on the container's volume, before it starts.
+// restore puts a backup on the container's volume, before it starts. As in
+// the guide, it finds the volume through a stopped container.
 func (c *container) restore(t *testing.T, db string) {
-	if _, _, err := runDockerWithInput(db, "run", "--rm", "-i", "-v", c.name+":/data", shellImage, "sh", "-ec", restoreScript); err != nil {
+	c.running = true // so that cleanUp removes the container if a step fails
+	docker(t, "create", "--name", c.name, "-v", c.name+":/data", c.image)
+	if _, _, err := runDockerWithInput(db, "run", "--rm", "-i", "--volumes-from", c.name, shellImage, "sh", "-ec", restoreScript); err != nil {
 		t.Fatal(err)
 	}
+	docker(t, "rm", c.name) // start makes a new one; the volume stays
+	c.running = false
 }
 
 func TestRestoreScriptIsInGuide(t *testing.T) {

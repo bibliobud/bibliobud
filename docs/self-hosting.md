@@ -297,18 +297,20 @@ another machine, and private: they contain everyone's notes and password hashes.
 `bibliobud backup` copies the database while the server runs. Nobody has to stop
 using it. The copy is one file, as the database was at one moment, and the
 command checks it before it says that it worked. With the
-[Docker](#docker) setup above:
+[Docker](#docker) setup above, in a Unix-style shell (Linux, macOS, or WSL on
+Windows):
 
 ```sh
-docker exec bibliobud /bibliobud backup - > bibliobud.db.part &&
+(umask 077; docker exec bibliobud /bibliobud backup - > bibliobud.db.part) &&
   mv bibliobud.db.part "bibliobud-$(date +%F).db"
 ```
 
 With compose, use `docker compose exec -T bibliobud` instead of `docker exec
-bibliobud`.
+bibliobud`, in the folder with `compose.yaml`.
 
 - `-` writes to standard output, so the copy lands on the host. The image has no
   shell, so you couldn't delete a copy inside the container again.
+- `umask 077` makes the copy readable only by you.
 - The file gets its final name only if the backup worked. Don't keep a `.part`
   file.
 
@@ -334,9 +336,13 @@ leaves a file named `.bibliobud-backup-…`, which you can delete.
 database, and doesn't change it, also while the old server runs:
 
 ```sh
-docker run --rm -v bibliobud-data:/data ghcr.io/bibliobud/bibliobud:latest \
-  backup - > bibliobud.db.part && mv bibliobud.db.part "bibliobud-$(date +%F).db"
+(umask 077; docker run --rm --volumes-from bibliobud \
+  ghcr.io/bibliobud/bibliobud:latest backup - > bibliobud.db.part) &&
+  mv bibliobud.db.part "bibliobud-$(date +%F).db"
 ```
+
+With compose, use `"$(docker compose ps -aq bibliobud)"` instead of `bibliobud`
+after `--volumes-from`.
 
 **Don't copy `bibliobud.db` from a running server.** Recent changes can still be
 in `bibliobud.db-wal`. To do without the command, stop the server first, which
@@ -348,15 +354,24 @@ writes them into the main file: `docker stop -t 30 bibliobud`, then
 This replaces everything on the server with the backup, for every user. It also
 works on a new machine: make a new container there first, and stop it.
 
-1. Stop the server: `docker stop -t 30 bibliobud`.
-2. Put the backup in place, with its name in the last line. This also works in a
-   bind mount: use its directory, such as `/srv/bibliobud`, instead of
-   `bibliobud-data`. It needs a Unix-style shell (see
-   [Change the owner](#change-the-owner)).
+With compose, run these in the folder with `compose.yaml`, and replace:
+
+| Below | With compose |
+|---|---|
+| `docker stop -t 30 bibliobud` | `docker compose stop bibliobud` |
+| `--volumes-from bibliobud` | `--volumes-from "$(docker compose ps -aq bibliobud)"` |
+| `docker start bibliobud` | `docker compose start bibliobud` |
+| `docker logs bibliobud` | `docker compose logs bibliobud` |
+
+1. Stop the server: `docker stop -t 30 bibliobud`. Don't remove the container:
+   the next step finds the data through it, in a volume or a bind mount.
+2. Put the backup in place, with its name in the last line. This needs a
+   Unix-style shell, as above.
 
    ```sh
-   docker run --rm -i -v bibliobud-data:/data alpine:3 sh -ec '
+   docker run --rm -i --volumes-from bibliobud alpine:3 sh -ec '
      cat > /data/restored.db
+     [ -s /data/restored.db ] || { echo "the backup is empty" >&2; exit 1; }
      old=/data/before-restore-$(date +%F-%H%M%S)
      mkdir "$old"
      for f in /data/bibliobud.db*; do [ ! -e "$f" ] || mv "$f" "$old"; done
@@ -373,7 +388,7 @@ works on a new machine: make a new container there first, and stop it.
 4. When all is well, delete the old files:
 
    ```sh
-   docker run --rm -v bibliobud-data:/data alpine:3 sh -c 'rm -r /data/before-restore-*'
+   docker run --rm --volumes-from bibliobud alpine:3 sh -c 'rm -r /data/before-restore-*'
    ```
 
 Without Docker: stop the server, move `bibliobud.db` and any `bibliobud.db-wal`
@@ -427,8 +442,15 @@ books gets one entry, and separating them later doesn't split it again.
 
 Database migrations run at startup, forward only. Watch `docker logs`
 for `database ready … schema_version=N`. An older binary refuses to
-start on a database that a newer one migrated, so to roll back,
-[restore](#restore-a-backup) the backup taken before the upgrade.
+start on a database that a newer one migrated.
+
+**To roll back:**
+
+1. Create the container again as in step 2 above, but with the old version, such
+   as `:v0.2.0`, instead of `:latest`. With compose, put it in `compose.yaml`.
+   The old version can't open the newer database, so it keeps stopping.
+2. [Restore](#restore-a-backup) the backup taken before the upgrade. This starts
+   the old version on the old database. Everything added since is lost.
 
 If a migration fails, the server logs the error and stops, and the database
 stays as it was. The old version still opens it.
