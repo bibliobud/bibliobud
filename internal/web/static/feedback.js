@@ -155,10 +155,12 @@
     } else {
       showProblem(status, xhr.status);
     }
-    // The pressed button was removed with its target (a deleted copy): move
-    // the focus to the section's heading, not to the top of the page. Leave
+    // The pressed button is gone (a deleted copy, or "I bought it"): move the
+    // focus to the section's heading, not to the top of the page. Leave
     // it alone if the user has gone on to another field.
-    var removed = req.targetID && !document.getElementById(req.targetID);
+    var button = pressed.get(req.form);
+    var removed = req.targetID && !document.getElementById(req.targetID) ||
+      button && button.id && !document.getElementById(button.id);
     if (removed && document.activeElement === document.body) {
       status.closest("section").querySelector("h2").focus();
     }

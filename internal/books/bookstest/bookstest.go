@@ -24,6 +24,11 @@ type Edition struct {
 	PublishDate string
 	Pages       int
 	Cover       string // medium cover URL, or ""
+
+	// Work is the work's key without "/works/", and WorkAuthors the authors
+	// on the work. A search for the ISBN answers with them if Work is set.
+	Work        string
+	WorkAuthors []string
 }
 
 // SearchDoc is one work in a fake /search.json response; its single
@@ -144,7 +149,14 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	case "/search.json":
-		var docs []map[string]any
+		docs := []map[string]any{}
+		if isbn, ok := strings.CutPrefix(r.URL.Query().Get("q"), "isbn:"); ok {
+			if e := o.editions["ISBN:"+isbn]; e.Work != "" {
+				docs = append(docs, map[string]any{"key": "/works/" + e.Work, "author_name": e.WorkAuthors})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
+			return
+		}
 		for _, d := range o.docs {
 			ed := map[string]any{"title": d.Title, "isbn": d.ISBNs}
 			if d.Publisher != "" {

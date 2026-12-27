@@ -193,7 +193,43 @@ func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, erro
 	if errors.Is(err, ErrNotFound) {
 		o.misses.add(isbn13)
 	}
-	return nb, err
+	if err != nil {
+		return nb, err
+	}
+	// Both are extras, so the edition is stored without them if this fails.
+	if work, authors, err := o.fetchWork(ctx, isbn13); err == nil {
+		nb.OpenLibraryWork = work
+		if len(nb.Authors) == 0 {
+			nb.Authors = authors
+			sanitize(&nb, o.now().Year()+1)
+		}
+	}
+	return nb, nil
+}
+
+// workTimeout bounds fetchWork, with its wait for the rate limit: someone
+// is waiting for an answer that is already there.
+const workTimeout = 3 * time.Second
+
+// workIDRE matches Open Library's work ids.
+var workIDRE = regexp.MustCompile(`^OL[0-9]{1,15}W$`)
+
+// fetchWork asks Open Library's search for the work and the authors of
+// isbn13. The /api/books answer has no work id, and its other form that
+// does (jscmd=details) leaves out authors that are only on the work.
+func (o *openLibrary) fetchWork(ctx context.Context, isbn13 string) (work string, authors []string, err error) {
+	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
+	ctx, cancel := context.WithTimeout(ctx, workTimeout)
+	defer cancel()
+	v := url.Values{"q": {"isbn:" + isbn13}, "limit": {"1"}, "fields": {"key,author_name"}}
+	var resp olSearch
+	if err := o.get(ctx, endpointSearch, "/search.json?"+v.Encode(), &resp); err != nil {
+		return "", nil, err
+	}
+	if len(resp.Docs) == 0 {
+		return "", nil, ErrNotFound
+	}
+	return strings.TrimPrefix(resp.Docs[0].Key, "/works/"), resp.Docs[0].AuthorName, nil
 }
 
 // fetchEdition asks Open Library for isbn13. It asks for the ISBN-10 form
@@ -239,6 +275,7 @@ func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook,
 // olSearch is the part of a /search.json response we use.
 type olSearch struct {
 	Docs []struct {
+		Key              string   `json:"key"` // "/works/OL27413855W"
 		Title            string   `json:"title"`
 		AuthorName       []string `json:"author_name"`
 		FirstPublishYear looseInt `json:"first_publish_year"`

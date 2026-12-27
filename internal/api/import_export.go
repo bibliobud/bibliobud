@@ -26,6 +26,14 @@ type importResultJSON struct {
 	Failed     int            `json:"failed"`
 	ErrorCount int            `json:"error_count"`
 	Errors     []rowErrorJSON `json:"errors"`
+	// LikelyMatches are pairs of books in your library that may be editions
+	// of one book. PUT /books/{book.id}/work with same_as links them.
+	LikelyMatches []likelyMatchJSON `json:"likely_matches"`
+}
+
+type likelyMatchJSON struct {
+	Book   bookJSON `json:"book"`
+	SameAs bookJSON `json:"same_as"`
 }
 
 // importLibrary handles POST /import/{source}: a multipart/form-data
@@ -77,6 +85,10 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, e := range res.Errors {
 		out.Errors = append(out.Errors, rowErrorJSON(e))
+	}
+	out.LikelyMatches = make([]likelyMatchJSON, 0, len(res.Matches))
+	for _, m := range res.Matches {
+		out.LikelyMatches = append(out.LikelyMatches, likelyMatchJSON{newBookJSON(m.Book), newBookJSON(m.Other)})
 	}
 	a.writeJSON(w, http.StatusOK, out)
 }

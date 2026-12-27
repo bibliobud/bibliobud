@@ -75,15 +75,15 @@ func (f *fixture) entry(t *testing.T, isbn string) library.Detail {
 	return d
 }
 
-// checkCounts compares got's counts with want's. want.Errors is ignored:
-// got must list as many errors as it counts.
+// checkCounts compares got's counts with want's. Errors and Matches are
+// ignored, but got must list as many errors as it counts.
 func checkCounts(t *testing.T, name string, got, want importer.Result) {
 	t.Helper()
 	if len(got.Errors) != got.ErrorCount {
 		t.Errorf("%s: %d errors listed, %d counted", name, len(got.Errors), got.ErrorCount)
 	}
 	errs := got.Errors
-	got.Errors, want.Errors = nil, nil
+	got.Errors, want.Errors, got.Matches = nil, nil, nil
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: %+v, want %+v; errors: %+v", name, got, want, errs)
 	}
@@ -174,8 +174,12 @@ func TestImportTwoEditions(t *testing.T) {
 		return res
 	}
 	// Not grouped: two entries, as the import never groups.
-	if res := run(); res.Created != 2 || res.ErrorCount != 0 {
+	if res := run(); res.Created != 2 || res.ErrorCount != 0 ||
+		len(res.Matches) != 1 || res.Matches[0].Book.ISBN13 != hard.ISBN13 || res.Matches[0].Other.ISBN13 != paper.ISBN13 {
 		t.Fatalf("not grouped: %+v", res)
+	}
+	if res := run(); len(res.Matches) != 0 { // only new books
+		t.Errorf("again: matches %+v", res.Matches)
 	}
 	a, b := f.entry(t, hard.ISBN13), f.entry(t, paper.ISBN13)
 	if err := f.lib.Remove(t.Context(), f.uid, a.Book.ID); err != nil {
@@ -192,7 +196,7 @@ func TestImportTwoEditions(t *testing.T) {
 		if res.Created != created || res.Updated != 2-created || res.Failed != 0 {
 			t.Errorf("run %d: %+v", i, res)
 		}
-		if len(res.Errors) != 1 || res.Errors[0].Row != 3 || !strings.HasSuffix(res.Errors[0].Message, ": status read (kept reading)") {
+		if len(res.Errors) != 1 || res.Errors[0].Row != 3 || !strings.HasSuffix(res.Errors[0].Message, ": status “Read” (kept “Reading”)") {
 			t.Errorf("run %d: errors = %+v", i, res.Errors)
 		}
 		d := f.entry(t, paper.ISBN13)
@@ -252,7 +256,7 @@ func TestImportAfterJoin(t *testing.T) {
 			if shownFirst {
 				reason = "an earlier row is for the same book"
 			}
-			want := reason + ", so this was left out: status wanted (kept read), rating 3 (kept 5)"
+			want := reason + ", so this was left out: status “Want to read” (kept “Read”), rating 3 (kept 5)"
 			if len(res.Errors) != 1 || res.Errors[0].Message != want {
 				t.Errorf("errors = %+v, want %q", res.Errors, want)
 			}
@@ -321,7 +325,7 @@ func TestImportRejectedRowStoresNoBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCounts(t, "test", res, importer.Result{Failed: 2, ErrorCount: 2})
-	if !strings.HasPrefix(res.Errors[0].Message, "rating:") || !strings.HasPrefix(res.Errors[1].Message, "format:") {
+	if !strings.HasPrefix(res.Errors[0].Message, "rating must") || !strings.HasPrefix(res.Errors[1].Message, "format is") {
 		t.Errorf("errors = %+v", res.Errors)
 	}
 	if n := f.count(t, `SELECT count(*) FROM books`); n != 0 {

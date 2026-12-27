@@ -58,8 +58,8 @@ func TestImportAPI(t *testing.T) {
 	csv := readFile(t, "../importer/hardcover/testdata/hardcover.csv")
 
 	for i, want := range []importResultJSON{
-		{Source: "hardcover", Created: 8, Skipped: 1, ErrorCount: 3},
-		{Source: "hardcover", Updated: 8, Skipped: 1, ErrorCount: 3},
+		{Source: "hardcover", Created: 8, Skipped: 1, ErrorCount: 3, LikelyMatches: []likelyMatchJSON{}},
+		{Source: "hardcover", Updated: 8, Skipped: 1, ErrorCount: 3, LikelyMatches: []likelyMatchJSON{}},
 	} {
 		resp := upload(t, srv, "/import/hardcover", "file", csv)
 		if resp.StatusCode != http.StatusOK {

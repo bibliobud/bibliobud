@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 type scanData struct {
@@ -29,9 +31,9 @@ type newBookData struct {
 
 type searchData struct {
 	Q           string
-	Local       []books.Book
-	More        bool // Local was cut off at books.MaxSearchLimit
-	OpenLibrary bool // the Open Library search was asked for
+	Local       []library.Found // one per book, whatever its editions
+	More        bool            // Local was cut off at books.MaxSearchLimit
+	OpenLibrary bool            // the Open Library search was asked for
 	Remote      []books.Result
 	Unavailable bool
 }
@@ -63,7 +65,11 @@ func (s *Web) scanPage(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.serverError(w, r, err)
 	default:
-		http.Redirect(w, r, bookURL(b.ID), http.StatusSeeOther)
+		to := bookURL(b.ID)
+		if r.URL.Query().Get("from") != "search" {
+			to += "?from=scan"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 }
 
@@ -145,8 +151,9 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, "search", data)
 		return
 	}
+	u, _ := auth.UserFrom(r.Context())
 	var err error
-	if data.Local, err = s.books.Search(r.Context(), data.Q, books.MaxSearchLimit); err != nil {
+	if data.Local, err = s.lib.Search(r.Context(), u.ID, data.Q, books.MaxSearchLimit); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -166,8 +173,9 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // lookupURL is the scan page's lookup for isbn: it stores the book and
-// opens its page.
-func lookupURL(isbn string) string { return "/scan?isbn=" + url.QueryEscape(isbn) }
+// opens its page. It is used in search results, so that page shouldn't offer
+// "Scan another".
+func lookupURL(isbn string) string { return "/scan?isbn=" + url.QueryEscape(isbn) + "&from=search" }
 
 // newBookURL is the add-book form, prefilled with isbn if any.
 func newBookURL(isbn string) string {

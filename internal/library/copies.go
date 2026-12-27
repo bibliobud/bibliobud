@@ -95,6 +95,45 @@ func (s *Service) AddCopy(ctx context.Context, userID, bookID int64, in CopyInpu
 	return c, nil
 }
 
+// AddFirstCopy adds a copy without details of the edition bookID, unless the
+// user has a copy of it already, so doing it twice adds one. It adds the
+// book to the library if it isn't there, reports whether it added a copy, and
+// returns ErrBookNotFound if the book doesn't exist.
+func (s *Service) AddFirstCopy(ctx context.Context, userID, bookID int64) (added bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("library: begin add first copy: %w", err)
+	}
+	defer tx.Rollback()
+	workID, _, err := s.ensureEntry(ctx, tx, userID, bookID)
+	if err != nil {
+		return false, err
+	}
+	if added, err = insertFirstCopy(ctx, tx, userID, workID, bookID, CopyInput{}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("library: commit add first copy: %w", err)
+	}
+	return added, nil
+}
+
+// insertFirstCopy is insertCopy, but does nothing if the user has a copy of
+// this edition. tx holds the write lock, so a second request waits and then
+// finds the first one's copy.
+func insertFirstCopy(ctx context.Context, tx *sql.Tx, userID, workID, bookID int64, in CopyInput) (added bool, err error) {
+	var n int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM copies WHERE user_id = $1 AND book_id = $2`, userID, bookID).Scan(&n); err != nil {
+		return false, fmt.Errorf("library: count copies: %w", err)
+	}
+	if n > 0 {
+		return false, nil
+	}
+	_, err = insertCopy(ctx, tx, userID, workID, bookID, in)
+	return err == nil, err
+}
+
 // insertCopy stores a copy, already validated, of the edition bookID. The
 // caller has already ensured the entry for workID, that edition's work.
 func insertCopy(ctx context.Context, q queryer, userID, workID, bookID int64, in CopyInput) (Copy, error) {

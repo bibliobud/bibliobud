@@ -75,6 +75,7 @@ func TestExpiredFormReturnsToItsPage(t *testing.T) {
 		"/import/{source}":             "/import",
 		"/users":                       "/users",
 	}
+	opened := map[string]bool{} // log in once for each page: logins are limited
 	for _, rt := range e.web.routes() {
 		if rt.method != http.MethodPost || rt.access != signedIn && rt.access != ownerOnly {
 			continue
@@ -94,6 +95,10 @@ func TestExpiredFormReturnsToItsPage(t *testing.T) {
 		if w, ok := want[rt.path]; ok && next != w {
 			t.Errorf("%s: next = %q, want %q", rt.path, next, w)
 		}
+		if opened[next] {
+			continue
+		}
+		opened[next] = true
 		rec = post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {authtest.Password}, "next": {next}}, nil)
 		wantRedirect(t, rec, next)
 		wantHTML(t, get(t, e.mux, next, e.cookie()), http.StatusOK)

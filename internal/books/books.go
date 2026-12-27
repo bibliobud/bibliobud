@@ -51,7 +51,11 @@ type Book struct {
 	PageCount     int
 	CoverURL      string
 	Source        string
-	CreatedAt     time.Time
+	// OpenLibraryWork is the id Open Library files this edition under, such
+	// as "OL27413855W", or "" if unknown. It only suggests which editions
+	// belong together; WorkID decides.
+	OpenLibraryWork string
+	CreatedAt       time.Time
 }
 
 // NewBook is a book to add. ISBN may be an ISBN-10 or ISBN-13, with or
@@ -65,6 +69,9 @@ type NewBook struct {
 	PageCount     int
 	CoverURL      string
 	Source        string
+	// OpenLibraryWork is as in Book. Anything that isn't a work id is
+	// dropped.
+	OpenLibraryWork string
 }
 
 var (

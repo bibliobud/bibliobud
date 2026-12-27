@@ -13,10 +13,12 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
 	"github.com/bibliobud/bibliobud/internal/library"
+	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
 // copyForm holds the values of a copy form.
 type copyForm struct {
+	Edition    string // book id; only an existing copy's form has it
 	Format     string
 	Condition  string
 	Signed     bool
@@ -34,6 +36,8 @@ type copyView struct {
 	Errors     fieldErrors
 	Formats    []string
 	Conditions []string
+	Editions   []books.Book // to choose from, if the book has several
+	OneOfMany  bool         // the "add a copy" form of a book with several editions
 }
 
 func newCopyView(bookID, id int64, form copyForm) copyView {
@@ -46,6 +50,7 @@ func newCopyView(bookID, id int64, form copyForm) copyView {
 
 func readCopyForm(f url.Values) copyForm {
 	return copyForm{
+		Edition:    f.Get("book_id"),
 		Format:     f.Get("format"),
 		Condition:  f.Get("condition"),
 		Signed:     f.Get("signed") != "",
@@ -112,7 +117,7 @@ func (s *Web) bookCopy(w http.ResponseWriter, r *http.Request) (bookID, copyID i
 }
 
 // updateCopy serves POST /books/{id}/copies/{copy_id}. The edit form
-// posts every field of the copy.
+// posts every field of the copy, and its edition if the book has several.
 func (s *Web) updateCopy(w http.ResponseWriter, r *http.Request) {
 	bookID, copyID, ok := s.bookCopy(w, r)
 	if !ok {
@@ -120,10 +125,15 @@ func (s *Web) updateCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	form := readCopyForm(r.PostForm)
 	u, _ := auth.UserFrom(r.Context())
-	_, err := s.lib.UpdateCopy(r.Context(), u.ID, copyID, library.CopyPatch{
+	patch := library.CopyPatch{
 		Format: &form.Format, Condition: &form.Condition, Signed: &form.Signed,
 		AcquiredOn: &form.AcquiredOn, Notes: &form.Notes,
-	})
+	}
+	if form.Edition != "" {
+		edition, _ := routing.ParseID(form.Edition) // 0 is reported as invalid
+		patch.BookID = &edition
+	}
+	_, err := s.lib.UpdateCopy(r.Context(), u.ID, copyID, patch)
 	var verr *library.ValidationError
 	if errors.As(err, &verr) {
 		data, ok := s.loadBook(w, r, bookID)
@@ -143,7 +153,7 @@ func (s *Web) updateCopy(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	s.afterBookPost(w, r, bookID, "copies")
+	s.afterBookPost(w, r, bookID, "copies-changed")
 }
 
 // deleteCopy serves POST /books/{id}/copies/{copy_id}/delete. The book
@@ -158,5 +168,5 @@ func (s *Web) deleteCopy(w http.ResponseWriter, r *http.Request) {
 		s.libraryErr(w, r, err)
 		return
 	}
-	s.afterBookPost(w, r, bookID, "copies")
+	s.afterBookPost(w, r, bookID, "copies-changed")
 }

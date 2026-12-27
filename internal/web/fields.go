@@ -23,6 +23,7 @@ var fieldLabels = map[string]string{
 	"finished_on": "Finish date",
 	"acquired_on": "Date acquired",
 	"notes":       "Notes",
+	"book_id":     "Edition",
 	"format":      "Format",
 	"condition":   "Condition",
 	"name":        "Name", // shelves and tags

@@ -12,10 +12,10 @@ import (
 )
 
 func TestColumns(t *testing.T) {
-	if got, want := books.Columns(""), "id, work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, created_at"; got != want {
+	if got, want := books.Columns(""), "id, work_id, isbn13, title, authors, publisher, published_year, page_count, cover_url, source, openlibrary_work, created_at"; got != want {
 		t.Errorf("Columns(\"\") = %q, want %q", got, want)
 	}
-	if got, want := books.Columns("b"), "b.id, b.work_id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.created_at"; got != want {
+	if got, want := books.Columns("b"), "b.id, b.work_id, b.isbn13, b.title, b.authors, b.publisher, b.published_year, b.page_count, b.cover_url, b.source, b.openlibrary_work, b.created_at"; got != want {
 		t.Errorf("Columns(\"b\") = %q, want %q", got, want)
 	}
 }
@@ -28,6 +28,7 @@ func TestScanAliasedWithExtra(t *testing.T) {
 	full, err := svc.Add(ctx, books.NewBook{
 		ISBN: "9780140328721", Title: "Fantastic Mr Fox", Authors: []string{"Roald Dahl"},
 		Publisher: "Puffin", PublishedYear: 1988, PageCount: 96, Source: books.SourceManual,
+		OpenLibraryWork: "OL1W",
 	})
 	if err != nil {
 		t.Fatal(err)

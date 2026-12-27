@@ -25,16 +25,9 @@ func TestMatches(t *testing.T) {
 	}
 	matches := func(b books.Book) []int64 {
 		t.Helper()
-		ws, err := svc.Matches(ctx, b.ID)
+		ids, err := books.Matches(ctx, db, b.ID)
 		if err != nil {
 			t.Fatal(err)
-		}
-		ids := []int64{}
-		for _, w := range ws {
-			if len(w.Editions) == 0 {
-				t.Errorf("work %d has no editions", w.ID)
-			}
-			ids = append(ids, w.ID)
 		}
 		return ids
 	}
@@ -65,25 +58,96 @@ func TestMatches(t *testing.T) {
 		}
 	}
 
-	// A work is listed once, with all its editions, and never the book's own.
+	// A work is listed once, and never the book's own.
 	first := add("Persuasion", "Jane Austen")
-	for i := range books.MaxMatches + 2 {
+	want := []int64{first.WorkID}
+	for i := range 8 {
 		b := add(fmt.Sprintf("Persuasion: %d", i), "Jane Austen")
-		if i < 2 {
-			if _, err := db.ExecContext(ctx, `UPDATE books SET work_id = $1 WHERE id = $2`, first.WorkID, b.ID); err != nil {
-				t.Fatal(err)
-			}
+		if i >= 2 {
+			want = append(want, b.WorkID)
+		} else if _, err := db.ExecContext(ctx, `UPDATE books SET work_id = $1 WHERE id = $2`, first.WorkID, b.ID); err != nil {
+			t.Fatal(err)
 		}
 	}
 	last := add("Persuasion", "Jane Austen")
-	ws, err := svc.Matches(ctx, last.ID)
-	if err != nil || len(ws) != books.MaxMatches || ws[0].ID != first.WorkID || len(ws[0].Editions) != 3 {
-		t.Errorf("Matches = %+v, %v", ws, err)
+	if got := matches(last); !slices.Equal(got, want) {
+		t.Errorf("Matches = %v, want %v", got, want)
+	}
+
+	// Open Library's work id is enough, whatever the titles say.
+	var byWork []books.Book
+	for _, nb := range []books.NewBook{
+		{Title: "Stone", OpenLibraryWork: "OL1W"}, {Title: "Pierre", OpenLibraryWork: "OL1W"},
+		{Title: "Steen", OpenLibraryWork: "OL2W"}, {Title: "Sten", OpenLibraryWork: "nonsense"}, {Title: "Kivi", OpenLibraryWork: "nonsense"},
+	} {
+		nb.Source = books.SourceOpenLibrary
+		b, err := svc.Add(ctx, nb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byWork = append(byWork, b)
+	}
+	if got := matches(byWork[0]); !slices.Equal(got, []int64{byWork[1].WorkID}) {
+		t.Errorf("by Open Library work: %v", got)
+	}
+	if got := matches(byWork[3]); len(got) != 0 || byWork[3].OpenLibraryWork != "" {
+		t.Errorf("invalid work id %q matches %v", byWork[3].OpenLibraryWork, got)
 	}
 	if got := matches(first); slices.Contains(got, first.WorkID) {
 		t.Errorf("a book matches its own work: %v", got)
 	}
-	if _, err := svc.Matches(ctx, 9999); !errors.Is(err, books.ErrNotFound) {
+	if _, err := books.Matches(ctx, db, 9999); !errors.Is(err, books.ErrNotFound) {
 		t.Errorf("unknown book: %v", err)
+	}
+}
+
+// SearchWorks returns the oldest matching edition of each work.
+func TestSearchWorks(t *testing.T) {
+	db := dbtest.Open(t)
+	svc, _ := bookstest.NewService(t, db)
+	add := func(title, isbn string) books.Book {
+		t.Helper()
+		b, err := svc.Add(t.Context(), books.NewBook{Title: title, ISBN: isbn, Source: books.SourceManual})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	old, hard, paper := add("Mansfield Park", ""), add("Emma", ""), add("Emma, again", "9780306406157")
+	if _, err := db.ExecContext(t.Context(), `UPDATE books SET work_id = $1 WHERE id IN ($2, $3)`, old.WorkID, hard.ID, paper.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := add("Emma Brown", "")
+	for q, want := range map[string][]int64{
+		"emma": {hard.ID, other.ID}, "again": {paper.ID}, "0-306-40615-2": {paper.ID}, "": nil, `"`: nil, "zzz": nil,
+	} {
+		bs, err := books.SearchWorks(t.Context(), db, q, 0)
+		var got []int64
+		for _, b := range bs {
+			got = append(got, b.ID)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("SearchWorks(%q) = %v, %v; want %v", q, got, err, want)
+		}
+	}
+}
+
+// A first lookup also asks for the work, and takes its authors only if the
+// edition has none. The edition is stored without them if that fails.
+func TestLookupWork(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.AddEdition("9780306406157", bookstest.Edition{Title: "A", Work: "OL1W", WorkAuthors: []string{"Ann"}})
+	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Authors: []string{"Bob"}, Work: "OL2W", WorkAuthors: []string{"Ann"}})
+	ol.AddEdition("9780140328721", bookstest.Edition{Title: "C", Authors: []string{"Cy"}})
+	for _, tt := range []struct{ isbn, work, author string }{
+		{"9780306406157", "OL1W", "Ann"}, {"9781861972712", "OL2W", "Bob"}, {"9780140328721", "", "Cy"},
+	} {
+		b, _, err := svc.Lookup(t.Context(), tt.isbn)
+		if err != nil || b.OpenLibraryWork != tt.work || !slices.Equal(b.Authors, []string{tt.author}) {
+			t.Errorf("Lookup(%s) = %+v, %v", tt.isbn, b, err)
+		}
+		if stored, err := svc.ByID(t.Context(), b.ID); err != nil || stored.OpenLibraryWork != tt.work {
+			t.Errorf("stored %+v, %v", stored, err)
+		}
 	}
 }

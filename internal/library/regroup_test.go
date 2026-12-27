@@ -438,7 +438,7 @@ func TestImportFillOnly(t *testing.T) {
 		Status: ptr(StatusRead), Rating: ptr(4), FinishedOn: ptr("2024-02-01"), Notes: ptr("two")}}
 	for range 2 {
 		got, err := s.Import(ctx, uid, paper, second)
-		if err != nil || got.Created || !slices.Equal(got.Kept, []string{"status read (kept wanted)"}) {
+		if err != nil || got.Created || !slices.Equal(got.Kept, []string{"status “Read” (kept “Want to read”)"}) {
 			t.Fatalf("Import = %+v, %v", got, err)
 		}
 		wantEntry(t, s, uid, paper, fmt.Sprintf("shows %d: wanted 4  2024-02-01 %q; copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h",

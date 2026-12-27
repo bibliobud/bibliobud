@@ -332,7 +332,7 @@ func TestOpenLibraryBackoffAndStats(t *testing.T) {
 		t.Error("a request was sent during the backoff")
 	}
 
-	if got, want := statsLine(svc), " total=3 books.ok=1 books.rate_limited=1 search.rate_limited=1 "; !strings.Contains(got, want) {
+	if got, want := statsLine(svc), " total=4 books.ok=1 books.rate_limited=1 search.not_found=1 search.rate_limited=1 "; !strings.Contains(got, want) {
 		t.Errorf("stats %q lack %q", got, want)
 	}
 }
@@ -422,7 +422,7 @@ func TestLogStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := statsLine(svc)
-	for _, want := range []string{"open library traffic", "base=" + ol.URL + " ", "total=1", "books.ok=1", "books.latency_max_ms="} {
+	for _, want := range []string{"open library traffic", "base=" + ol.URL + " ", "total=2", "books.ok=1", "search.not_found=1", "books.latency_max_ms="} {
 		if !strings.Contains(line, want) {
 			t.Errorf("summary %q lacks %q", line, want)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/books"
@@ -142,15 +143,8 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 		}
 	}
 	if in.Copy != nil {
-		var n int
-		if err := tx.QueryRowContext(ctx,
-			`SELECT count(*) FROM copies WHERE user_id = $1 AND book_id = $2`, userID, bookID).Scan(&n); err != nil {
-			return Imported{}, fmt.Errorf("library: count copies: %w", err)
-		}
-		if n == 0 {
-			if _, err := insertCopy(ctx, tx, userID, workID, bookID, *in.Copy); err != nil {
-				return Imported{}, err
-			}
+		if _, err := insertFirstCopy(ctx, tx, userID, workID, bookID, *in.Copy); err != nil {
+			return Imported{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -162,37 +156,37 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 // fillOnly returns the part of p that fills blanks of e, with p's notes
 // added after e's, and describes the values it left out.
 func (p Patch) fillOnly(e Entry) (fill Patch, kept []string) {
-	leftOut := func(field string, given, has any) {
+	leftOut := func(field, given, has string) {
 		if given != has {
-			kept = append(kept, fmt.Sprintf("%s %v (kept %v)", field, given, has))
+			kept = append(kept, fmt.Sprintf("%s %s (kept %s)", field, given, has))
 		}
 	}
 	if p.Status != nil {
 		if e.Status == StatusNone {
 			fill.Status = p.Status
 		} else {
-			leftOut("status", *p.Status, e.Status)
+			leftOut("status", "“"+p.Status.Label()+"”", "“"+e.Status.Label()+"”")
 		}
 	}
 	if p.Rating != nil {
 		if e.Rating == 0 {
 			fill.Rating = p.Rating
 		} else {
-			leftOut("rating", *p.Rating, e.Rating)
+			leftOut("rating", strconv.Itoa(*p.Rating), strconv.Itoa(e.Rating))
 		}
 	}
 	if p.StartedOn != nil {
 		if e.StartedOn == "" {
 			fill.StartedOn = p.StartedOn
 		} else {
-			leftOut("started_on", *p.StartedOn, e.StartedOn)
+			leftOut("start date", dateLabel(*p.StartedOn), dateLabel(e.StartedOn))
 		}
 	}
 	if p.FinishedOn != nil {
 		if e.FinishedOn == "" {
 			fill.FinishedOn = p.FinishedOn
 		} else {
-			leftOut("finished_on", *p.FinishedOn, e.FinishedOn)
+			leftOut("finish date", dateLabel(*p.FinishedOn), dateLabel(e.FinishedOn))
 		}
 	}
 	if p.Notes != nil {

@@ -102,7 +102,14 @@ type Result struct {
 	// how many there were in all.
 	Errors     []RowError
 	ErrorCount int
+	// Matches lists books in the user's library that may be other editions
+	// of the ones this import added, at most MaxListedMatches. An import never
+	// links editions by itself.
+	Matches []library.LikelyMatch
 }
+
+// MaxListedMatches is how many likely matches a Result lists.
+const MaxListedMatches = 20
 
 func (r *Result) addError(row int, msg string) {
 	r.ErrorCount++
@@ -162,6 +169,7 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 		res.addError(e.Row, e.Message)
 	}
 	full := map[int64]bool{} // works that an earlier row was applied to in full
+	var added []int64        // books that this import put in the library
 	for _, rec := range recs {
 		if err := ctx.Err(); err != nil {
 			return res.sorted(), err // rows so far are committed; say how many
@@ -175,7 +183,10 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 			res.addError(rec.Row, rec.Invalid)
 			continue
 		}
-		created, err := s.apply(ctx, userID, src, rec, full, &res)
+		bookID, created, err := s.apply(ctx, userID, src, rec, full, &res)
+		if err == nil && created {
+			added = append(added, bookID)
+		}
 		var rowErr rowError
 		switch {
 		case errors.As(err, &rowErr):
@@ -187,6 +198,11 @@ func (s *Service) Import(ctx context.Context, userID int64, src Source, r io.Rea
 			res.Created++
 		default:
 			res.Updated++
+		}
+	}
+	if len(added) > 0 {
+		if res.Matches, err = s.lib.LikelyMatches(ctx, userID, added, MaxListedMatches); err != nil {
+			return res.sorted(), err
 		}
 	}
 	return res.sorted(), nil
@@ -206,27 +222,28 @@ type rowError struct{ msg string }
 
 func (e rowError) Error() string { return e.msg }
 
-// apply imports one record. Only one row is applied in full to a work: the
+// apply imports one record, and returns the book it was for and whether the
+// library entry is new. Only one row is applied in full to a work: the
 // first for the edition that the entry shows. Rows for its other editions,
 // and repeated ones, only add to it; otherwise the last row would win and
 // the values of the others would be lost. full holds the works that had
 // their row. Errors that concern only this row come back as rowError;
 // anything else stops the import.
-func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, full map[int64]bool, res *Result) (bool, error) {
+func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Record, full map[int64]bool, res *Result) (bookID int64, created bool, err error) {
 	// Check the entry before the book: a row the library would reject
 	// must not leave a new book behind.
 	in := entryFor(rec)
 	if err := in.Validate(); err != nil {
-		return false, libraryRowError(err)
+		return 0, false, libraryRowError(err)
 	}
 	b, err := s.findOrAddBook(ctx, src, rec, res)
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	in.FillOnly = full[b.WorkID]
 	done, err := s.lib.Import(ctx, userID, b.ID, in)
 	if err != nil {
-		return false, libraryRowError(err)
+		return 0, false, libraryRowError(err)
 	}
 	if !done.FilledOnly {
 		full[b.WorkID] = true
@@ -238,7 +255,7 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 		}
 		res.addError(rec.Row, reason+", so this was left out: "+strings.Join(done.Kept, ", "))
 	}
-	return done.Created, nil
+	return b.ID, done.Created, nil
 }
 
 // libraryRowError turns a *library.ValidationError into a rowError and
@@ -246,7 +263,13 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 func libraryRowError(err error) error {
 	var ve *library.ValidationError
 	if errors.As(err, &ve) {
-		return rowError{ve.Field + ": " + ve.Message}
+		field := map[string]string{
+			"started_on": "start date", "finished_on": "finish date", "acquired_on": "date acquired",
+		}[ve.Field]
+		if field == "" {
+			field = ve.Field
+		}
+		return rowError{field + " " + ve.Message}
 	}
 	return err
 }
