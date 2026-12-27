@@ -290,6 +290,11 @@ The code is `internal/books`.
   edition's missed a co-author of *American Prometheus*, and the work's missed
   Jane Austen on three editions of *Pride and Prejudice*. The cost is an
   illustrator or narrator too many.
+- **If no author is found,** the web UI stores nothing yet: a stored book can't
+  be edited, and everyone on the server shares it. It opens the add-book form
+  with all that Open Library knows filled in (`LookupWithAuthor`), so that a
+  person can add the author or confirm that there is none. The API has no
+  form, so its lookup stores the book without an author.
 - **Open Library data is trimmed to fit** rather than rejected. The year
   is the first four-digit number in `publish_date`. A title has its
   subtitle appended. Over-long text is shortened, and an out-of-range year
@@ -297,8 +302,8 @@ The code is `internal/books`.
 - **Covers** are linked, not downloaded: `cover_url` is the medium image
   Open Library reports (`covers.openlibrary.org/b/id/…`), and empty when it
   has none. A stored cover URL must be on `https://covers.openlibrary.org/`,
-  so manual entry can't add arbitrary image links (the API doesn't accept
-  one).
+  so manual entry can't add arbitrary image links. The add-book form has a
+  hidden field for one, and the API doesn't accept one.
 - **Requests** send `User-Agent: BiblioBud
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see
@@ -637,7 +642,10 @@ Book pages:
   offers the add-book form prefilled with the ISBN. The redirect adds
   `?from=scan`, for "Scan another"; search results link with `&from=search`,
   which leaves it out.
-- `/books/new` (form) and `POST /books` add a book by hand.
+- `/books/new` (form) and `POST /books` add a book by hand. The query can fill
+  in every field. With `source=openlibrary` the page starts with the cover and
+  the answer box, because someone who scans a book in a shop needs to know
+  whether they own it, not a form. "Same book" follows on the book's page.
 - `/books/{id}` is the book detail page: the book's facts, and the
   library controls (see the library pages below). After the add-book
   form, `?notice=added` or `?notice=exists` shows a banner; so does
@@ -649,7 +657,8 @@ Book pages:
   `internal/web/editions.go`).
 - `/search?q=` searches local books, with a "Search Open Library" button
   (`&source=openlibrary`). Each Open Library result links to
-  `/scan?isbn=…&from=search`.
+  `/scan?isbn=…&author=…&from=search`. The authors are for
+  the add-book form, in case the lookup finds none.
 
 Scanning uses the browser's `BarcodeDetector` API with the camera
 (`static/scan.js`, EAN-13 codes starting 978 or 979). Browsers without

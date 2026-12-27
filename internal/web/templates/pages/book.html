@@ -31,6 +31,8 @@
       <h1>{{$b.Title}}</h1>
       {{- with $b.Authors}}
       <p class="book-authors">by {{authors .}}</p>
+      {{- else}}
+      <p class="book-authors">No author listed</p>
       {{- end}}
       <dl class="book-facts">
         {{- with $b.Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
@@ -76,12 +78,7 @@
 {{- $d := .Data}}{{$id := $d.Book.ID}}{{$a := $d.Answer}}{{$from := ""}}{{if $d.Scanned}}{{$from = "?from=scan"}}{{end}}
 {{- $link := and $d.MayLink $d.Matches}}{{$one := eq (len $d.Matches) 1}}
 <section id="answer" class="answer">
-  <div class="answer-box{{if $a.Owned}} owned{{end}}">
-    {{/* The pressed button can be gone after a save, so the focus goes here. */}}
-    <h2 tabindex="-1">{{$a.Heading}}</h2>
-    {{- with $a.Text}}<p>{{.}}</p>{{end}}
-    {{- with $a.Lead}}<p>{{.}} <cite>{{$a.Match}}</cite>{{with $a.Detail}}: {{.}}{{end}}</p>{{end}}
-  </div>
+  {{template "answer-box" $a}}
   <p class="form-status"></p>
   {{- if or $a.Buy $a.Add $link}}
   <div class="answer-actions">
