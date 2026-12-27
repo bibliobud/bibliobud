@@ -15,6 +15,7 @@ that made them; everything needed to resume is here and in the other
 | Overview session | Keeps the issues and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
 | Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
 | Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
+| Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues | Merges; fixes the pages itself |
 
 ## Task lifecycle
 
@@ -46,8 +47,14 @@ that made them; everything needed to resume is here and in the other
    adds the `reviewed` label. The label covers the commit that was reviewed:
    whoever pushes to the PR afterwards removes it and asks for another look.
    Only the reviewer adds it (maintainer, 2026-12-26).
+
+   A PR that changes what people see or use also needs the design reviewer, who
+   comments on the PR and adds `design-reviewed`. The same rules apply to that
+   label. The PR's session answers and fixes the comments there. If a later push
+   doesn't touch the UI, `design-reviewed` can stay.
 8. **Merge.** The maintainer merges (merge queue) once the PR has the
-   `reviewed` label and its checks pass. After the merge the
+   `reviewed` label, `design-reviewed` too if it changes the UI, and its checks
+   pass. After the merge the
    overview pings the reviewer, updates `docs/planning/`, and starts any
    unblocked tasks.
 9. **Clean up.** Archive the finished session; remove its worktree and branch

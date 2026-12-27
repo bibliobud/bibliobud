@@ -17,7 +17,9 @@ largest change in the phase.
 1. **Shared works** [#84](https://github.com/bibliobud/bibliobud/issues/84): one library entry per book, with copies in several
    editions. Four PRs, each started once the one before is merged: tables and
    migration; grouping, API, export and import; adding editions in the browser;
-   the owner's pages.
+   the owner's pages. Between the second and third: **the new colors and phone
+   navigation** [#104](https://github.com/bibliobud/bibliobud/issues/104), once the style guide is approved, so that the new
+   pages are styled once.
 2. **Picking an edition in search** [#83](https://github.com/bibliobud/bibliobud/issues/83), which can then add an edition to
    a book already in the library.
 3. **Backup and restore** [#51](https://github.com/bibliobud/bibliobud/issues/51), after works, because works change the export
@@ -48,6 +50,8 @@ library tables.
 | Only the server's owner can regroup editions, with one exception: anyone can group an edition that is alone in its work and that nobody else has | Maintainer | 2026-12-26 |
 | When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
 | Imports never group editions; they list likely matches | Maintainer | 2026-12-26 |
+| API requests name a work by one of its editions, because an emptied work's id can be reused | Maintainer | 2026-12-26 |
+| UI changes follow a style guide, and a design reviewer checks each PR that changes the UI | Maintainer | 2026-12-26 |
 | The server has one owner, the first account; on an upgraded server, the oldest. The owner can always add users; with signups closed, nobody else can join. Moving the role is done in SQL ([self-hosting.md](../self-hosting.md)) | Maintainer | 2026-12-26 |
 | The owner types a new user's first password; the user is advised to change it, not forced to | Maintainer | 2026-12-26 |
 | `latest` is the newest stable release. No `edge` image: a dry run of the Release workflow builds and tests `main` without publishing | Maintainer | 2026-12-26 |
