@@ -26,12 +26,12 @@ wrong. See [`CLAUDE.md`](../../CLAUDE.md).
 | [phase-1-bootstrap.md](phase-1-bootstrap.md) | Done | Phase 1: skeleton to self-hostable v1. Outcomes, decisions, process, lessons. |
 | [phase-2-hardening.md](phase-2-hardening.md) | Active | Phase 2: readability, hardening and operations. Order, reasons, decisions. |
 | [workflow.md](workflow.md) | Living | How the work runs: overview, sub-sessions, reviewer, standing rules, resuming on another computer. |
-| [next.md](next.md) | Living | Next phase: goals, order and reasons, open questions. The tasks are GitHub issues. |
+| [next.md](next.md) | Living | Phases 3 (redesign) and 4 (deployment): goals, order and reasons, open questions. The tasks are GitHub issues. |
 
 ## Tasks are GitHub issues
 
 Maintainer, 2026-12-26. [Every task is an issue](https://github.com/bibliobud/bibliobud/issues), grouped by
-[milestone](https://github.com/bibliobud/bibliobud/milestones): the next release, the next phase, and *Later*.
+[milestone](https://github.com/bibliobud/bibliobud/milestones): the active phase, each planned phase, and *Later*.
 These docs don't repeat task lists or status. They hold what an issue can't:
 decisions, order and the reasons.
 
@@ -40,10 +40,19 @@ decisions, order and the reasons.
   shelves and tags".
 - **Body:** scope, dependencies ("Waits for #42"), trade-offs, and **Done
   when**. State the severity of a bug or risk: high, medium or low.
-- **Milestone:** every new issue starts in *Later*, however severe, so the
-  active milestone doesn't keep growing. Only the maintainer moves one into the
-  active milestone, or says to. Whoever finds something urgent (data loss,
-  security, a release blocker) tells them right away (maintainer, 2026-12-26).
+- **Milestone:** a new issue goes in the planned phase whose goal it fits, or in
+  *Later* if none does. It never goes in the active milestone, however severe, so
+  that one doesn't keep growing. Only the maintainer moves an issue into the active
+  milestone, or says to. Whoever finds something urgent (data loss, security, a
+  release blocker) tells them right away (maintainer, 2026-12-26 and 2026-12-27).
+
+  | Milestone | New issues about |
+  |---|---|
+  | Phase 2, active | None |
+  | Phase 3, redesign | How pages look, read and behave: layout, wording, messages, forms, accessibility |
+  | Phase 4, deployment | Running it for real: hosting, backups, updates, monitoring, security of a public server, scanning on phones |
+  | Later | Everything else, such as new features and gaps in tests |
+
 - **Labels:** the kind of work, plus `needs-maintainer` when the maintainer has
   to decide or do something.
 - **Closing:** the PR body says `Closes #N`, so merging it closes the issue.
@@ -54,16 +63,16 @@ N, H and C for review findings). They are history; don't add more.
 
 ## Lifecycle
 
-1. **Collect.** New work becomes an issue in *Later* as it comes up: review
-   findings, deferred items, ideas, maintainer requests. Don't leave it in
-   session notes.
+1. **Collect.** New work becomes an issue as it comes up, in the milestone the
+   table above gives: review findings, deferred items, ideas, maintainer
+   requests. Don't leave it in session notes.
 2. **Review.** When a phase closes, the maintainer and agents review the open
    issues: close, order and move them between milestones, and answer the open
    questions in `next.md`.
-3. **Promote.** Rename `next.md` to `phase-N-<name>.md` (e.g.
-   `phase-2-hardening.md`) and set its status to Active. Phase 1 is
-   `phase-1-bootstrap.md`.
-4. **Reset.** Start a fresh `next.md` and update the table above.
+3. **Promote.** Move the next phase from `next.md` to its own
+   `phase-N-<name>.md` (e.g. `phase-2-hardening.md`) and set its status to
+   Active. Later phases stay in `next.md`.
+4. **Update** the tables of documents and milestones above.
 
 The active phase doc is the plan of record for current work.
 

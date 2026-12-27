@@ -38,7 +38,7 @@ no such clients yet.
 | Hardening and operations come before product features | Maintainer | 2026-12-26 |
 | Release images go to GHCR (free for public packages); GitHub release notes are the changelog | Maintainer | 2026-12-26 |
 | Hardcover stays CSV import only for now; no OAuth app | Maintainer | 2026-12-26 |
-| Reading history and half-star ratings come first among the product features, after this phase | Maintainer | 2026-12-26 |
+| Reading history and half-star ratings come first among the product features | Maintainer | 2026-12-26 |
 | Phase 3 is a site redesign and uniformity; phase 4 is deployment and monitoring, once there is a fairly stable version to host | Maintainer | 2026-12-27 |
 | No OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53): more than a family server needs | Maintainer | 2026-12-27 |
 | PostgreSQL and a hosted version are deferred; SQL stays portable | Maintainer | 2026-12-26 |

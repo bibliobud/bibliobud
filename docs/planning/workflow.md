@@ -15,7 +15,7 @@ that made them; everything needed to resume is here and in the other
 | Overview session | Keeps the issues and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
 | Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
 | Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
-| Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues | Merges; fixes the pages itself |
+| Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues, in the same way as the continuous reviewer | Merges; fixes the pages itself |
 
 ## Task lifecycle
 
@@ -66,8 +66,8 @@ that made them; everything needed to resume is here and in the other
 - After each merge it reviews the new range on `main`. It checks structure,
   dependency direction, SOLID as it fits Go, clarity, comments, duplication,
   drift from `design.md`, the quality focus below, and the return test.
-- It files each finding as a GitHub issue, with its severity, in the *Later*
-  milestone ([why](README.md#tasks-are-github-issues)). Urgent ones also go at the
+- It files each finding as a GitHub issue, with its severity, in the milestone it
+  fits, never the active one ([which](README.md#tasks-are-github-issues)). Urgent ones also go at the
   top of its report. Findings that share code go in one issue. It checks for an
   existing issue first.
 - It runs fix sessions for findings the maintainer has moved into the active
