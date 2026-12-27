@@ -158,7 +158,7 @@ func TestTemplatesRender(t *testing.T) {
 		"settings": settingsData{Errors: errs, PasswordChanged: true},
 		"library":  sampleLibrary(),
 		"book":     sampleBook(),
-		"collections": collectionsData{Kind: s.shelfKind(), NewName: "x", NewError: "bad",
+		"shelves_tags": collectionsData{Kind: s.shelfKind(), NewName: "x", NewError: "bad",
 			Rows: []collectionRow{{collectionItem: collectionItem{ID: 1, Name: "SF", BookCount: 1}, Form: "S", Error: "bad"}}},
 		"scan":     scanData{ISBN: "123", Errors: fieldErrors{"isbn": "bad"}, NotFound: true},
 		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},

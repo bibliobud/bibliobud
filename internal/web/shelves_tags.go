@@ -162,7 +162,7 @@ func (s *Web) collectionsPage(k *collectionKind) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		s.render(w, r, http.StatusOK, "collections", data)
+		s.render(w, r, http.StatusOK, "shelves_tags", data)
 	}
 }
 
@@ -182,7 +182,7 @@ func (s *Web) createCollection(k *collectionKind) http.HandlerFunc {
 				return
 			}
 			data.NewName, data.NewError = name, msg
-			s.render(w, r, http.StatusUnprocessableEntity, "collections", data)
+			s.render(w, r, http.StatusUnprocessableEntity, "shelves_tags", data)
 			return
 		}
 		if err != nil {
@@ -217,7 +217,7 @@ func (s *Web) renameCollection(k *collectionKind) http.HandlerFunc {
 					data.Rows[i].Form, data.Rows[i].Error = name, msg
 				}
 			}
-			s.render(w, r, http.StatusUnprocessableEntity, "collections", data)
+			s.render(w, r, http.StatusUnprocessableEntity, "shelves_tags", data)
 			return
 		}
 		if err != nil {

@@ -87,7 +87,7 @@ func (a *API) routes() []route {
 		{"PUT", "/library/{book_id}/tags/{tag_id}", a.addCollectionBook(tags)},
 		{"DELETE", "/library/{book_id}/tags/{tag_id}", a.removeCollectionBook(tags)},
 
-		// Portability
+		// Import and export
 		{"POST", "/import/{source}", a.importLibrary},
 		{"GET", "/export", a.export},
 	}
