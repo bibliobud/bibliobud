@@ -80,11 +80,11 @@ func TestLibraryPaging(t *testing.T) {
 		}
 	}
 	body := wantHTML(t, get(t, e.mux, "/library", e.cookie()), http.StatusOK)
-	i := strings.Index(body, `<p class="pager"><a href="`)
+	i := strings.Index(body, `<p class="pager"><a class="lone-link" href="`)
 	if i < 0 {
 		t.Fatal("no Older link on a full page")
 	}
-	href := body[i+len(`<p class="pager"><a href="`):]
+	href := body[i+len(`<p class="pager"><a class="lone-link" href="`):]
 	href = strings.ReplaceAll(href[:strings.Index(href, `"`)], "&amp;", "&")
 	body = wantHTML(t, get(t, e.mux, href, e.cookie()), http.StatusOK)
 	wantContains(t, body, "Book 000")

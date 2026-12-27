@@ -582,6 +582,13 @@ book, search, shelves, tags, import, settings, add a user, login and signup.
 How pages look, behave and are worded is in [style-guide.md](style-guide.md).
 Read it before changing one.
 
+Navigation is one block in `templates/layout.html` ("site-nav"), laid out by
+`static/app.css` without scripts. From 60rem wide it is a row at the top with
+a search field. Narrower, Library, Scan and Search are a bar fixed to the
+bottom, and the rest is in Menu, a `<details>`. On screens lower than 30rem
+nothing is fixed. While the bar is fixed, `<html class="signed-in">` makes the
+page keep room for it, so it never covers what has the focus.
+
 Book pages:
 
 - `/scan` scans a barcode or takes a typed ISBN. `/scan?isbn=…` looks the

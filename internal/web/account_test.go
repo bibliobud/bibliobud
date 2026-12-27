@@ -108,7 +108,7 @@ func TestLogin(t *testing.T) {
 	body := wantHTML(t, get(t, e.mux, "/login?next=/settings", nil), http.StatusOK)
 	wantContains(t, body, `<form class="stack" method="post" action="/login">`,
 		`name="next" value="/settings"`, `href="/signup"`, `<a href="/login" aria-current="page">Log in</a>`)
-	wantNotContains(t, body, "Signed in as")
+	wantNotContains(t, body, "Logged in as")
 
 	t.Run("wrong password", func(t *testing.T) {
 		rec := post(t, e.mux, "/login", url.Values{"login": {e.user.Username}, "password": {"wrong password"}}, nil)
@@ -150,7 +150,7 @@ func TestLogin(t *testing.T) {
 			t.Fatalf("cookie = %+v, want Secure", c)
 		}
 		body := wantHTML(t, get(t, e.mux, "/library", cookieHeader(c.Value)), http.StatusOK)
-		wantContains(t, body, "Signed in as <strong>"+e.user.Username)
+		wantContains(t, body, "Logged in as <strong>"+e.user.Username)
 	})
 
 	t.Run("signed in users skip the form", func(t *testing.T) {
@@ -198,7 +198,7 @@ func TestSignup(t *testing.T) {
 	if c == nil {
 		t.Fatal("signup did not sign in")
 	}
-	wantContains(t, wantHTML(t, get(t, e.mux, "/library", cookieHeader(c.Value)), http.StatusOK), "Signed in as <strong>ada</strong>")
+	wantContains(t, wantHTML(t, get(t, e.mux, "/library", cookieHeader(c.Value)), http.StatusOK), "Logged in as <strong>ada</strong>")
 
 	// Now closed.
 	wantContains(t, wantHTML(t, get(t, e.mux, "/signup", nil), http.StatusForbidden), "Signups are closed")

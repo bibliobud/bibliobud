@@ -10,7 +10,7 @@
     {{- range $row := $d.Rows}}
     <li class="collection">
       <p class="collection-head">
-        <a href="{{.LibraryHref}}">{{.Name}}</a>
+        <a class="lone-link" href="{{.LibraryHref}}">{{.Name}}</a>
         <span class="badge">{{.BookCount}} {{if eq .BookCount 1}}book{{else}}books{{end}}</span>
       </p>
       <form method="post" action="{{$t.Path}}/{{.ID}}" class="inline-form">

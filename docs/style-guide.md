@@ -33,7 +33,8 @@ see [Not built yet](#not-built-yet).
 ## Colour
 
 Colours are CSS custom properties at the top of `internal/web/static/app.css`.
-Never write a colour anywhere else. Dark mode only gives the same names other
+Never write a colour anywhere else, except in `favicon.svg`: it can't read them, so it
+repeats `--accent`. Dark mode only gives the same names other
 values, and it follows the device: there is no switch.
 
 | Property | Light | Dark | Use for |
@@ -47,15 +48,17 @@ values, and it follows the device: there is no switch.
 | `--accent` | `#23479e` | `#8fb0ff` | Links, main buttons, what is selected |
 | `--accent-hover` | `#1b377c` | `#abc4ff` | The same, under the pointer |
 | `--accent-text` | `#ffffff` | `#0c1630` | Text on `--accent` |
-| `--header` | `#1b2f6b` | `#17254f` | The top bar. Its text is white |
+| `--header` | `#1b2f6b` | `#17254f` | The top bar |
+| `--header-text` | `#ffffff` | `#ffffff` | Text in the top bar |
+| `--header-focus` | `#ffd84a` | `#ffd84a` | The focus ring in the top bar |
 | `--owned` | `#ffd84a` | `#ffd84a` | **Only "you own this book"**, in any edition |
 | `--owned-text` | `#2b2300` | `#2b2300` | Text on `--owned` |
 | `--done` | `#1b6b45` | `#6fd0a0` | "Saved" and other good news |
 | `--danger` | `#b3261e` | `#f2817a` | Errors, and buttons that delete |
-| `--focus` | `#141b2d` | `#ffd84a` | The keyboard focus ring. In the top bar it is `#ffd84a` in both |
+| `--focus` | `#141b2d` | `#ffd84a` | The keyboard focus ring, except in the top bar |
 
-- **Yellow means you own the book, in any edition, and nothing else.** That is why it
-  can be spotted at a glance. Rating stars are `--text`, so they don't compete.
+- **Yellow means you own the book, in any edition, and nothing else,** apart from
+  the thin focus ring. That is why it can be spotted at a glance. Rating stars are `--text`, so they don't compete.
 - **Colour never carries a meaning alone.** "Owned" is also a word, an error is
   also a message, a chosen button also has `aria-pressed`.
 - **Contrast:** at least 4.5 to 1 for text, and 3 to 1 for field edges, the focus
@@ -97,15 +100,24 @@ values, and it follows the device: there is no switch.
 - The bar must never hide what has focus: give the page the bar's height as
   `padding-bottom` and `scroll-padding-bottom`.
 - Fix the bar in place only when the screen is at least 30rem high. Lower than
-  that (zoomed in, or a phone held sideways) it would cover too much, so it sits at
-  the end of the page.
+  that (zoomed in, or a phone held sideways) it would cover too much, so its links sit in
+  the top row, or right under it when they don't fit. Not at the end of the page: Tab
+  would jump there and back, and Scan would come after every book in the library.
 
 **From 60rem** one row at the top: Library, Shelves, Tags, Scan, Settings, a search field,
 and Menu for the rest (Add a book by hand, who is logged in, Log out). Everything at once
 doesn't fit in 60rem. Links in the row have `--space-2` at the sides. Shelves, Tags and
-Settings are in the HTML twice, in the row and in Menu, and CSS shows one of each.
+Settings are in the HTML twice, in the row and in Menu, and CSS shows one of each. Search
+is too: a link in the bar, a field in the row.
 
-The current page has `aria-current="page"`. "Skip to content" stays the first link.
+**On every width**
+
+- The order in the HTML is logo, links, Menu, so that Tab follows the wide row.
+- Menu pushes the page down when it opens. If it covered the page, it could hide what has
+  focus, and closing it with Escape would need a script.
+- The current page has `aria-current="page"` and is underlined. "Skip to content" stays the
+  first link.
+- Logged out, there is only the logo and "Log in".
 
 ## Wide screens
 
@@ -124,7 +136,7 @@ From 60rem wide:
 | Book page | One column | Cover and facts, then the answer and reading, then shelves, tags and copies, side by side |
 
 - **One set of HTML, laid out twice by CSS.** Don't send a list and a table and hide one.
-  The three links that move out of Menu are the only exception.
+  The navigation is the only exception ([Getting around](#getting-around)).
   Three things need care:
   - *The table* is a `<table>` with explicit roles: `table`, `rowgroup`, `row`,
     `columnheader`, `cell`. Without them, `display: block` on a phone makes screen
@@ -135,7 +147,7 @@ From 60rem wide:
     `details::details-content { content-visibility: visible }`. Hide its `<summary>` only
     inside `@supports selector(::details-content)`, so older browsers keep a fold that
     works.
-- **The order in the HTML is the phone's order.** Columns must not make Tab jump around.
+- **The order in the HTML is the phone's order,** except in the navigation. Columns must not make Tab jump around.
 - **Tools for many books are quiet until needed.** Someone with one book to add should
   not have to look past them.
 
@@ -338,9 +350,7 @@ change is large, and say in the PR what you didn't check.
 
 The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it lands.
 
-- The colours: the app is still green, with yellow stars. `--control`, `--header`, `--owned`,
-  `--owned-text` and `--done` don't exist yet.
-- The bottom bar and the Menu, and the folded shelf and tag filter.
+- The folded shelf and tag filter.
 - Everything under [Wide screens](#wide-screens). Sorting and the table
   ([#100](https://github.com/bibliobud/bibliobud/issues/100)) and
   changing several books at once ([#101](https://github.com/bibliobud/bibliobud/issues/101))
@@ -348,8 +358,7 @@ The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it l
 - The answer box with "Scan another", one-line copies, star buttons and letter tiles.
 - Search results that say which books you own, in the same row as the library's.
 - Book facts on one line, "No author listed", and the texts for empty pages.
-- Sizes: covers, page widths, badges (0.8125rem), and 44 px for the status filters and
-  "Add a copy".
+- Sizes: covers and page widths.
 - Notices shown once: they come back on reload.
 - Deleting in a fold: it is still a browser pop-up.
 - `autofocus` on the first error, and hints linked to their fields.

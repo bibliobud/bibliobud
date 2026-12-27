@@ -27,7 +27,8 @@ largest change in the phase.
 4. **Trim `design.md`** [#54](https://github.com/bibliobud/bibliobud/issues/54), last, so it describes the finished code.
 
 Done: saving library entries [#42](https://github.com/bibliobud/bibliobud/issues/42), shelves and tags [#43](https://github.com/bibliobud/bibliobud/issues/43), the owner
-role [#44](https://github.com/bibliobud/bibliobud/issues/44), and login limits [#45](https://github.com/bibliobud/bibliobud/issues/45).
+role [#44](https://github.com/bibliobud/bibliobud/issues/44), login limits [#45](https://github.com/bibliobud/bibliobud/issues/45), and the new
+colors and phone navigation [#104](https://github.com/bibliobud/bibliobud/issues/104).
 
 In between, in any order: the small fixes [#46](https://github.com/bibliobud/bibliobud/issues/46), [#47](https://github.com/bibliobud/bibliobud/issues/47), [#48](https://github.com/bibliobud/bibliobud/issues/48) and
 [#50](https://github.com/bibliobud/bibliobud/issues/50) (not alongside [#83](https://github.com/bibliobud/bibliobud/issues/83) or the third PR of [#84](https://github.com/bibliobud/bibliobud/issues/84): they change the same Open Library code); and scanning on iPhones [#64](https://github.com/bibliobud/bibliobud/issues/64), once the maintainer approves a scanning
