@@ -1,9 +1,12 @@
 package api
 
 import (
+	"database/sql"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -220,5 +223,176 @@ func TestShelfTagRoutesNeedSignIn(t *testing.T) {
 		{"DELETE", "/library/1/tags/2"},
 	} {
 		wantUnauthorized(t, request(t, srv, rt.method, Prefix+rt.path, "", ""))
+	}
+}
+
+// wantBody checks a response's status and its exact body.
+func wantBody(t *testing.T, resp *http.Response, status int, want string) {
+	t.Helper()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(b)); resp.StatusCode != status || got != want {
+		t.Errorf("got %d %s\nwant %d %s", resp.StatusCode, got, status, want)
+	}
+}
+
+// links lists the rows of shelf_books and book_tags, like
+// "shelf 1 book 3, tag 2 book 3".
+func links(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(),
+		`SELECT 'shelf', shelf_id, book_id FROM shelf_books UNION ALL
+		 SELECT 'tag', tag_id, book_id FROM book_tags ORDER BY 1, 2, 3`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var kind string
+		var id, bookID int64
+		if err := rows.Scan(&kind, &id, &bookID); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%s %d book %d", kind, id, bookID))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(out, ", ")
+}
+
+// Clients see these exact bodies: a shelf always has a position, even 0,
+// and a tag never does.
+func TestShelfTagJSON(t *testing.T) {
+	srv := newServer(t)
+	send := func(method, path, body string) *http.Response {
+		t.Helper()
+		return request(t, srv, method, Prefix+path, srv.token, body)
+	}
+	wantBody(t, send("GET", "/shelves", ""), 200, `{"items":[],"next_cursor":null}`)
+	wantBody(t, send("GET", "/tags", ""), 200, `{"items":[],"next_cursor":null}`)
+	wantBody(t, send("POST", "/shelves", `{"name":"SF"}`), 201, `{"id":1,"name":"SF","position":0,"book_count":0}`)
+	wantBody(t, send("POST", "/tags", `{"name":"fav"}`), 201, `{"id":1,"name":"fav","book_count":0}`)
+	wantBody(t, send("PATCH", "/shelves/1", `{"name":"Sci-Fi","position":3}`), 200, `{"id":1,"name":"Sci-Fi","position":3,"book_count":0}`)
+	wantBody(t, send("PATCH", "/shelves/1", `{}`), 200, `{"id":1,"name":"Sci-Fi","position":3,"book_count":0}`)
+	wantBody(t, send("PATCH", "/tags/1", `{"name":"Fav"}`), 200, `{"id":1,"name":"Fav","book_count":0}`)
+	wantBody(t, send("GET", "/shelves", ""), 200, `{"items":[{"id":1,"name":"Sci-Fi","position":3,"book_count":0}],"next_cursor":null}`)
+	wantBody(t, send("GET", "/tags", ""), 200, `{"items":[{"id":1,"name":"Fav","book_count":0}],"next_cursor":null}`)
+
+	// A tag has no position to set.
+	wantBody(t, send("PATCH", "/tags/1", `{"position":1}`), 400, `{"error":{"code":"invalid_json","message":"unknown field \"position\""}}`)
+	wantError(t, send("POST", "/tags", `{"name":"x","position":1}`), 400, "invalid_json")
+
+	// Taken and blank names, on create and rename.
+	send("POST", "/tags", `{"name":"other"}`)
+	wantBody(t, send("PATCH", "/tags/1", `{"name":"OTHER"}`), 409, `{"error":{"code":"tag_exists","message":"you already have a tag with this name (ignoring case)"}}`)
+	wantBody(t, send("PATCH", "/tags/1", `{}`), 422, `{"error":{"code":"invalid_field","message":"name must not be blank"}}`)
+	wantBody(t, send("POST", "/shelves", `{"name":"sci-fi"}`), 409, `{"error":{"code":"shelf_exists","message":"you already have a shelf with this name (ignoring case)"}}`)
+	wantBody(t, send("POST", "/shelves", `{"name":"x","position":1000001}`), 422, `{"error":{"code":"invalid_field","message":"position must be a whole number from 0 to 1000000"}}`)
+
+	// The export lists them in the same shape.
+	b, err := io.ReadAll(send("GET", "/export", "").Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"shelves":[{"id":1,"name":"Sci-Fi","position":3,"book_count":0}],` +
+		`"tags":[{"id":1,"name":"Fav","book_count":0},{"id":2,"name":"other","book_count":0}]`
+	if !strings.Contains(string(b), want) {
+		t.Errorf("export = %s\nwant it to contain %s", b, want)
+	}
+}
+
+// Shelf, tag and book ids are all numbers, so a handler that swaps two of
+// them would still find rows here: every id from 1 to 3 is a book, a
+// shelf and a tag.
+func TestShelfTagLinkIDs(t *testing.T) {
+	srv := newServer(t)
+	for i := 1; i <= 3; i++ {
+		insertBook(t, srv.db, fmt.Sprintf("Book %d", i))
+		for _, path := range []string{"/shelves", "/tags"} {
+			decode(t, request(t, srv, "POST", Prefix+path, srv.token, fmt.Sprintf(`{"name":"n%d"}`, i)), 201, nil)
+		}
+	}
+	for _, step := range []struct{ method, path, links string }{
+		{"PUT", "/shelves/1/books/3", "shelf 1 book 3"},
+		{"PUT", "/library/3/tags/2", "shelf 1 book 3, tag 2 book 3"},
+		{"PUT", "/shelves/3/books/1", "shelf 1 book 3, shelf 3 book 1, tag 2 book 3"},
+		{"PUT", "/library/2/tags/3", "shelf 1 book 3, shelf 3 book 1, tag 2 book 3, tag 3 book 2"},
+		{"DELETE", "/shelves/1/books/3", "shelf 3 book 1, tag 2 book 3, tag 3 book 2"},
+		{"DELETE", "/library/3/tags/2", "shelf 3 book 1, tag 3 book 2"},
+	} {
+		decode(t, request(t, srv, step.method, Prefix+step.path, srv.token, ""), 204, nil)
+		if got := links(t, srv.db); got != step.links {
+			t.Fatalf("after %s %s: %s; want %s", step.method, step.path, got, step.links)
+		}
+	}
+
+	for _, tc := range []struct{ path, code, message string }{
+		// The first bad id in the path is the one named.
+		{"/shelves/x/books/y", "invalid_id", "id must be a positive integer"},
+		{"/shelves/1/books/y", "invalid_id", "book_id must be a positive integer"},
+		{"/library/x/tags/y", "invalid_id", "book_id must be a positive integer"},
+		{"/library/1/tags/y", "invalid_id", "tag_id must be a positive integer"},
+	} {
+		for _, method := range []string{"PUT", "DELETE"} {
+			wantBody(t, request(t, srv, method, Prefix+tc.path, srv.token, ""), 400,
+				fmt.Sprintf(`{"error":{"code":%q,"message":%q}}`, tc.code, tc.message))
+		}
+	}
+	// With both ids unknown, the shelf or tag is the one reported.
+	wantError(t, request(t, srv, "PUT", Prefix+"/shelves/99/books/98", srv.token, ""), 404, "shelf_not_found")
+	wantError(t, request(t, srv, "PUT", Prefix+"/library/98/tags/99", srv.token, ""), 404, "tag_not_found")
+	// Removing a book that doesn't exist from a shelf that does is fine.
+	decode(t, request(t, srv, "DELETE", Prefix+"/shelves/1/books/98", srv.token, ""), 204, nil)
+	decode(t, request(t, srv, "DELETE", Prefix+"/library/98/tags/1", srv.token, ""), 204, nil)
+}
+
+func TestOtherUsersShelfTag(t *testing.T) {
+	srv := newServer(t)
+	bid := insertBook(t, srv.db, "Dune")
+	decode(t, request(t, srv, "POST", Prefix+"/shelves", srv.token, `{"name":"SF"}`), 201, nil)
+	decode(t, request(t, srv, "POST", Prefix+"/tags", srv.token, `{"name":"fav"}`), 201, nil)
+	decode(t, request(t, srv, "PUT", fmt.Sprintf("%s/shelves/1/books/%d", Prefix, bid), srv.token, ""), 204, nil)
+	decode(t, request(t, srv, "PUT", fmt.Sprintf("%s/library/%d/tags/1", Prefix, bid), srv.token, ""), 204, nil)
+
+	_, other := authtest.Login(t, srv.db)
+	for _, tc := range []struct{ method, path, body, code string }{
+		{"PATCH", "/shelves/1", `{"name":"Mine","position":2}`, "shelf_not_found"},
+		{"DELETE", "/shelves/1", "", "shelf_not_found"},
+		{"PUT", fmt.Sprintf("/shelves/1/books/%d", bid), "", "shelf_not_found"},
+		{"DELETE", fmt.Sprintf("/shelves/1/books/%d", bid), "", "shelf_not_found"},
+		{"PATCH", "/tags/1", `{"name":"Mine"}`, "tag_not_found"},
+		{"DELETE", "/tags/1", "", "tag_not_found"},
+		{"PUT", fmt.Sprintf("/library/%d/tags/1", bid), "", "tag_not_found"},
+		{"DELETE", fmt.Sprintf("/library/%d/tags/1", bid), "", "tag_not_found"},
+		{"GET", "/library?tag=1", "", "tag_not_found"},
+	} {
+		wantError(t, request(t, srv, tc.method, Prefix+tc.path, other, tc.body), 404, tc.code)
+	}
+	wantBody(t, request(t, srv, "GET", Prefix+"/tags", other, ""), 200, `{"items":[],"next_cursor":null}`)
+	wantBody(t, request(t, srv, "GET", Prefix+"/library", other, ""), 200, `{"items":[],"next_cursor":null}`)
+
+	// Nothing of the owner's changed.
+	wantBody(t, request(t, srv, "GET", Prefix+"/shelves", srv.token, ""), 200, `{"items":[{"id":1,"name":"SF","position":0,"book_count":1}],"next_cursor":null}`)
+	wantBody(t, request(t, srv, "GET", Prefix+"/tags", srv.token, ""), 200, `{"items":[{"id":1,"name":"fav","book_count":1}],"next_cursor":null}`)
+}
+
+func TestShelfTagAllow(t *testing.T) {
+	srv := newServer(t)
+	for path, allow := range map[string]string{
+		"/shelves":           "GET, HEAD, POST",
+		"/shelves/1":         "PATCH, DELETE",
+		"/shelves/1/books/2": "PUT, DELETE",
+		"/tags":              "GET, HEAD, POST",
+		"/tags/1":            "PATCH, DELETE",
+		"/library/1/tags/2":  "PUT, DELETE",
+	} {
+		resp, _ := do(t, srv, "OPTIONS", Prefix+path)
+		if got := resp.Header.Get("Allow"); resp.StatusCode != 405 || got != allow {
+			t.Errorf("%s: %d, Allow %q; want 405, %q", path, resp.StatusCode, got, allow)
+		}
 	}
 }

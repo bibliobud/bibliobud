@@ -1,9 +1,12 @@
 package web
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/auth/authtest"
@@ -147,4 +150,122 @@ func TestLibraryShelfTagFilter(t *testing.T) {
 
 	wantHTML(t, get(t, e.mux, "/library?shelf=abc", e.cookie()), http.StatusBadRequest)
 	wantHTML(t, get(t, e.mux, "/library?tag=9999", e.cookie()), http.StatusNotFound)
+}
+
+// links lists the rows of shelf_books and book_tags, like
+// "shelf 1 book 3, tag 2 book 3".
+func links(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(),
+		`SELECT 'shelf', shelf_id, book_id FROM shelf_books UNION ALL
+		 SELECT 'tag', tag_id, book_id FROM book_tags ORDER BY 1, 2, 3`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var kind string
+		var id, bookID int64
+		if err := rows.Scan(&kind, &id, &bookID); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%s %d book %d", kind, id, bookID))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(out, ", ")
+}
+
+// Shelf, tag and book ids are all numbers, so a handler that swaps two of
+// them would still find rows here: every id from 1 to 3 is a book, a
+// shelf and a tag.
+func TestShelfTagToggleIDs(t *testing.T) {
+	e := newTestEnv(t)
+	for i := 1; i <= 3; i++ {
+		e.insertBook(t, fmt.Sprintf("Book %d", i))
+		for _, base := range []string{"/shelves", "/tags"} {
+			wantRedirect(t, post(t, e.mux, base, name(fmt.Sprintf("n%d", i)), e.cookie()), base)
+		}
+	}
+	for _, step := range []struct{ path, on, links string }{
+		{"/books/3/shelves/1", "1", "shelf 1 book 3"},
+		{"/books/3/tags/2", "1", "shelf 1 book 3, tag 2 book 3"},
+		{"/books/1/shelves/3", "1", "shelf 1 book 3, shelf 3 book 1, tag 2 book 3"},
+		{"/books/2/tags/3", "1", "shelf 1 book 3, shelf 3 book 1, tag 2 book 3, tag 3 book 2"},
+		{"/books/3/shelves/1", "0", "shelf 3 book 1, tag 2 book 3, tag 3 book 2"},
+		{"/books/3/tags/2", "0", "shelf 3 book 1, tag 3 book 2"},
+	} {
+		page, _, _ := strings.Cut(strings.TrimPrefix(step.path, "/books/"), "/")
+		wantRedirect(t, post(t, e.mux, step.path, url.Values{"on": {step.on}}, e.cookie()), "/books/"+page+"?notice=saved")
+		if got := links(t, e.db); got != step.links {
+			t.Fatalf("after %s on=%s: %s; want %s", step.path, step.on, got, step.links)
+		}
+	}
+
+	// Adding by name uses the shelf or tag of that name, ignoring case.
+	wantRedirect(t, post(t, e.mux, "/books/2/shelves", name("N1"), e.cookie()), "/books/2?notice=saved")
+	wantRedirect(t, post(t, e.mux, "/books/1/tags", name("N2"), e.cookie()), "/books/1?notice=saved")
+	want := "shelf 1 book 2, shelf 3 book 1, tag 2 book 1, tag 3 book 2"
+	if got := links(t, e.db); got != want {
+		t.Fatalf("after adding by name: %s; want %s", got, want)
+	}
+
+	for _, path := range []string{
+		"/books/1/shelves/99", "/books/1/tags/99", "/books/99/shelves/1", "/books/99/tags/1",
+		"/books/x/shelves/1", "/books/1/shelves/x", "/books/x/tags/1", "/books/1/tags/x",
+	} {
+		wantHTML(t, post(t, e.mux, path, url.Values{"on": {"1"}}, e.cookie()), http.StatusNotFound)
+	}
+	for _, path := range []string{"/shelves/99", "/tags/99", "/shelves/99/delete", "/tags/99/delete"} {
+		wantHTML(t, post(t, e.mux, path, name("x"), e.cookie()), http.StatusNotFound)
+	}
+
+	// Another user can't use or change any of them.
+	_, token := authtest.Login(t, e.db)
+	for _, path := range []string{
+		"/books/3/shelves/1", "/books/3/tags/1", "/shelves/1", "/tags/1", "/shelves/1/delete", "/tags/1/delete",
+	} {
+		for _, on := range []string{"0", "1"} {
+			form := url.Values{"on": {on}, "name": {"Mine"}}
+			wantHTML(t, post(t, e.mux, path, form, cookieHeader(token)), http.StatusNotFound)
+		}
+	}
+	wantContains(t, wantHTML(t, get(t, e.mux, "/shelves", cookieHeader(token)), http.StatusOK), "You have no shelves yet.")
+	wantContains(t, wantHTML(t, get(t, e.mux, "/tags", cookieHeader(token)), http.StatusOK), "You have no tags yet.")
+	if got := links(t, e.db); got != want {
+		t.Fatalf("another user changed the links: %s; want %s", got, want)
+	}
+}
+
+// The words on the page and in its messages are the kind's own.
+func TestShelfTagWords(t *testing.T) {
+	e := newTestEnv(t)
+	for _, tc := range []struct{ base, title, singular string }{
+		{"/shelves", "Shelves", "shelf"}, {"/tags", "Tags", "tag"},
+	} {
+		wantRedirect(t, post(t, e.mux, tc.base, name("SF"), e.cookie()), tc.base)
+		taken := "You already have a " + tc.singular + " called “sf”."
+		body := wantHTML(t, post(t, e.mux, tc.base, name(" sf "), e.cookie()), http.StatusUnprocessableEntity)
+		wantContains(t, body, "<title>"+tc.title+" · BiblioBud</title>", "<h1>"+tc.title+"</h1>", taken,
+			"<h2>New "+tc.singular+"</h2>", `id="new-`+tc.singular+`-error"`, `id="`+tc.singular+`-1-name"`,
+			`id="delete-`+tc.singular+`-1" method="post" action="`+tc.base+`/1/delete"`,
+			"Delete the "+tc.singular+" “SF”? Its books stay in your library.")
+		wantRedirect(t, post(t, e.mux, tc.base, name("Other"), e.cookie()), tc.base)
+		body = wantHTML(t, post(t, e.mux, tc.base+"/2", name(" sf "), e.cookie()), http.StatusUnprocessableEntity)
+		wantContains(t, body, taken, `id="`+tc.singular+`-2-error"`)
+
+		for path, allow := range map[string]string{
+			tc.base: "GET, HEAD, POST", tc.base + "/1": "POST", tc.base + "/1/delete": "POST",
+			"/books/1" + tc.base: "POST", "/books/1" + tc.base + "/1": "POST",
+		} {
+			req := httptest.NewRequest(http.MethodPut, path, nil)
+			rec := httptest.NewRecorder()
+			e.mux.ServeHTTP(rec, req)
+			if got := rec.Header().Get("Allow"); rec.Code != http.StatusMethodNotAllowed || got != allow {
+				t.Errorf("PUT %s: %d, Allow %q; want 405, %q", path, rec.Code, got, allow)
+			}
+		}
+	}
 }
