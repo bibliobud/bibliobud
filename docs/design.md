@@ -309,8 +309,8 @@ The code is `internal/books`.
   names the project and not the person running it unless they opt in (see
   below). It carries no version: Open Library doesn't ask for one, and it
   would tell a third party which release each server runs. A request may
-  take 12 s: some lookups take 8 s, and an overloaded Open Library takes 10 s
-  to answer a search with a 503. The response
+  take 12 s: some lookups take 10 s, and so does an overloaded Open Library to
+  answer a search with a 503. The response
   cap is 1 MiB. A transport error, a timeout, rate limiting or a non-404 error
   status means Open Library is unavailable (`ErrUnavailable`), and the user can
   still enter the book by hand. Rate limiting and a 503 are `ErrBusy`, a kind
