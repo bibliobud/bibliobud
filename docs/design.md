@@ -715,9 +715,9 @@ part out of that section (`hx-target` and `hx-select` name the same id), so
 unsaved edits in the other forms stay. Counts and toggles that hold no typed
 text are updated with `hx-select-oob`. So is the answer box, by everything
 that can change it. Adding or deleting a copy also updates `#editions`, because
-the likely matches, and "Link another edition" with them, depend on whether you own
-the book. Saving a copy updates the text that names it in its delete fold. Adding a copy also sends the new copy
-by itself, for the end of the list. Buttons have ids, so HTMX puts the focus
+the likely matches, and "Link another edition" with them, depend on whether you
+own the book. Saving a copy also updates its delete fold, which names the copy.
+Adding a copy also sends the new copy by itself, for the end of the list. Buttons have ids, so HTMX puts the focus
 back on the one that was pressed. If that button is gone, `feedback.js`
 moves the focus to the section's heading.
 

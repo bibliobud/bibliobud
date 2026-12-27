@@ -355,7 +355,7 @@
     </div>
   </form>
   <details id="{{.Prefix}}-delete" class="fold">
-    <summary>Delete copy…<span class="visually-hidden"> {{.Name}}</span></summary>
+    <summary id="{{.Prefix}}-delete-summary">Delete copy…<span class="visually-hidden"> {{.Name}}</span></summary>
     <p>This deletes this copy ({{.Name}}) and what you recorded about it: its condition, date and notes, and whether it is signed. This can't be undone. The book stays in your library.</p>
     <form id="{{.Prefix}}-delete-form" class="form-actions" method="post" action="/books/{{.BookID}}/copies/{{.ID}}/delete"
           hx-post="/books/{{.BookID}}/copies/{{.ID}}/delete" hx-target="#{{.Prefix}}" hx-swap="delete"
