@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -57,7 +58,11 @@ func main() {
 		os.Exit(2)
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(logger, cfg); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// After the first signal, restore default handling, so that a second
+	// Ctrl+C kills the process.
+	context.AfterFunc(ctx, stop)
+	if err := run(ctx, logger, cfg); err != nil {
 		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -105,7 +110,9 @@ func newHandler(logger *slog.Logger, svc services, proxies realip.Proxies, limit
 	return withMiddleware(logger, proxies, limits, a, ui, mux), nil
 }
 
-func run(logger *slog.Logger, cfg config) error {
+// run starts the server and serves until ctx ends. It then lets requests in
+// progress finish, for up to shutdownTimeout, and closes the database.
+func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	logger.Info("starting", "version", versionString())
 	for _, name := range cfg.UnknownEnv {
 		logger.Warn("ignoring unknown environment variable; no setting has that name", "name", name)
@@ -120,9 +127,6 @@ func run(logger *slog.Logger, cfg config) error {
 		logger.Warn("serving plain HTTP on a network address: passwords and session tokens cross the network unencrypted unless a TLS proxy is in front; see --tls-cert",
 			"addr", cfg.Addr)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	conn, err := db.Open(ctx, cfg.DB)
 	if err != nil {
 		return err
@@ -148,19 +152,25 @@ func run(logger *slog.Logger, cfg config) error {
 		return err
 	}
 
-	srv := newServer(logger, cfg.Addr, handler, tlsConfig)
+	srv := newServer(logger, handler, tlsConfig)
+
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return err
+	}
+	// Not cfg.Addr: with port 0 the system picks one.
+	logger.Info("listening", "addr", ln.Addr().String(), "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime,
+		"openlibrary_contact", cfg.OpenLibraryContact != "", "tls", tlsConfig != nil, "trusted_proxies", cfg.Proxies.String())
 
 	go logOpenLibraryStats(ctx, logger, svc.books)
 
 	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.Addr, "db", cfg.DB, "signup", cfg.Signup, "session_lifetime", cfg.SessionLifetime,
-			"openlibrary_contact", cfg.OpenLibraryContact != "", "tls", tlsConfig != nil, "trusted_proxies", cfg.Proxies.String())
 		if tlsConfig != nil {
-			errc <- srv.ListenAndServeTLS("", "") // certificate is in TLSConfig
+			errc <- srv.ServeTLS(ln, "", "") // certificate is in TLSConfig
 			return
 		}
-		errc <- srv.ListenAndServe()
+		errc <- srv.Serve(ln)
 	}()
 
 	select {
@@ -171,9 +181,6 @@ func run(logger *slog.Logger, cfg config) error {
 		return nil
 	case <-ctx.Done():
 	}
-
-	// Restore default signal handling so a second Ctrl+C kills the process.
-	stop()
 
 	logger.Info("shutting down", "timeout", shutdownTimeout)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -193,9 +200,8 @@ func run(logger *slog.Logger, cfg config) error {
 // deadlines from internal/deadline, installed by newHandler, which lets
 // imports and the export have longer ones. WriteTimeout would also count
 // the time a handler works, cutting off a long import.
-func newServer(logger *slog.Logger, addr string, handler http.Handler, tlsConfig *tls.Config) *http.Server {
+func newServer(logger *slog.Logger, handler http.Handler, tlsConfig *tls.Config) *http.Server {
 	return &http.Server{
-		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
