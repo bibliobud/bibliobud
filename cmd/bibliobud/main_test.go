@@ -152,8 +152,8 @@ func TestHandlerSharesOpenLibrary(t *testing.T) {
 	authtest.Authorize(req, token)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadGateway {
-		t.Errorf("API search during the web's backoff: status %d, want 502", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("API search during the web's backoff: status %d, want 503", rec.Code)
 	}
 	if n := ol.Requests.Load(); n != 1 {
 		t.Errorf("upstream requests = %d; the API ignored the web's backoff", n)

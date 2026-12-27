@@ -43,7 +43,7 @@ func TestLookupISBN(t *testing.T) {
 	srv := newServer(t)
 	srv.ol.AddEdition("9780140328721", bookstest.Edition{
 		Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"}, Publisher: "Puffin",
-		PublishDate: "October 1, 1988", Pages: 96, Cover: "https://covers.openlibrary.org/b/id/1-M.jpg",
+		PublishDate: "October 1, 1988", Pages: 96, CoverID: 1,
 	})
 
 	resp := request(t, srv, "GET", Prefix+"/books/isbn/0-14-032872-6", srv.token, "")
@@ -180,6 +180,9 @@ func TestSearchBooks(t *testing.T) {
 		t.Errorf("openlibrary result = %v", r)
 	}
 
+	srv.ol.FailWith(http.StatusServiceUnavailable)
+	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=openlibrary", srv.token, ""), 503, "upstream_busy")
+	wantError(t, request(t, srv, "GET", Prefix+"/books/isbn/9780306406157", srv.token, ""), 503, "upstream_busy")
 	srv.ol.FailWith(http.StatusBadGateway)
 	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=openlibrary", srv.token, ""), 502, "upstream_unavailable")
 	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=amazon", srv.token, ""), 400, "invalid_source")

@@ -2,7 +2,6 @@ package books
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -38,10 +37,6 @@ func intervalFor(contact string) time.Duration {
 	return anonymousInterval
 }
 
-// errRateLimited means a request was not sent: its turn was too far off,
-// or Open Library asked us to back off. It is an ErrUnavailable.
-var errRateLimited = fmt.Errorf("%w: rate limited", ErrUnavailable)
-
 // limiter spaces requests at least interval apart (a token bucket with a
 // burst of one) and honours backoffs that Open Library asks for.
 type limiter struct {
@@ -60,7 +55,7 @@ func newLimiter(interval time.Duration, now func() time.Time, sleep func(context
 }
 
 // acquire waits for the caller's turn and returns how long it waited. It
-// fails with errRateLimited, without waiting, during a backoff or when the
+// fails with ErrBusy, without waiting, during a backoff or when the
 // turn is more than maxWait away, and with ErrUnavailable if ctx ends
 // while it waits.
 func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
@@ -69,7 +64,7 @@ func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
 	if now.Before(l.blockedUntil) {
 		until := l.blockedUntil
 		l.mu.Unlock()
-		return 0, fmt.Errorf("%w: backing off until %s", errRateLimited, until.Format(time.RFC3339))
+		return 0, fmt.Errorf("%w: backing off until %s", ErrBusy, until.Format(time.RFC3339))
 	}
 	slot := l.next
 	if slot.Before(now) {
@@ -78,7 +73,7 @@ func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
 	wait := slot.Sub(now)
 	if wait > l.maxWait {
 		l.mu.Unlock()
-		return 0, fmt.Errorf("%w: next request slot is %s away", errRateLimited, wait.Round(time.Millisecond))
+		return 0, fmt.Errorf("%w: next request slot is %s away", ErrBusy, wait.Round(time.Millisecond))
 	}
 	reserved := slot.Add(l.interval)
 	l.next = reserved
@@ -144,7 +139,3 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 		return context.Cause(ctx)
 	}
 }
-
-// isRateLimited reports whether err is a request we didn't send or that
-// Open Library refused with 429.
-func isRateLimited(err error) bool { return errors.Is(err, errRateLimited) }
