@@ -223,7 +223,10 @@ to the SQLite driver and `x/crypto`.
 **Connections.** WAL journaling, `foreign_keys` on, a 5 s busy timeout, and
 a pool of 8 connections. Transactions begin `IMMEDIATE`, so writers queue
 for the lock instead of failing when a read turns into a write. Keep
-read-only queries outside transactions.
+read-only queries outside transactions. Editing a library entry or a copy
+relies on this: it reads the row, changes the set fields and writes them all
+back, so an edit made in between would be lost. A PostgreSQL port needs
+`SELECT … FOR UPDATE` for those reads.
 
 ## Book metadata
 

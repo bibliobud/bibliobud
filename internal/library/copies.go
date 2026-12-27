@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 )
 
 const copyColumns = `id, book_id, format, condition, signed, acquired_on, notes`
@@ -101,7 +99,12 @@ func (s *Service) AddCopy(ctx context.Context, userID, bookID int64, in CopyInpu
 // Copy returns one of the user's copies. It returns ErrCopyNotFound if
 // the user has no copy with that id.
 func (s *Service) Copy(ctx context.Context, userID, copyID int64) (Copy, error) {
-	c, err := scanCopy(s.db.QueryRowContext(ctx,
+	return s.getCopy(ctx, s.db, userID, copyID)
+}
+
+// getCopy is Copy reading from q: the database, or a transaction.
+func (s *Service) getCopy(ctx context.Context, q queryer, userID, copyID int64) (Copy, error) {
+	c, err := scanCopy(q.QueryRowContext(ctx,
 		`SELECT `+copyColumns+` FROM copies WHERE id = $1 AND user_id = $2`, copyID, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Copy{}, ErrCopyNotFound
@@ -142,41 +145,40 @@ func (s *Service) UpdateCopy(ctx context.Context, userID, copyID int64, p CopyPa
 	if err := p.Validate(); err != nil {
 		return Copy{}, err
 	}
-	var sets []string
-	var args []any
-	set := func(col string, v any) {
-		args = append(args, v)
-		sets = append(sets, col+" = $"+strconv.Itoa(len(args)))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Copy{}, fmt.Errorf("library: begin update copy: %w", err)
+	}
+	defer tx.Rollback()
+	// Read inside tx, which holds the write lock, so another request can't
+	// change the copy in between.
+	c, err := s.getCopy(ctx, tx, userID, copyID)
+	if err != nil {
+		return Copy{}, err
 	}
 	if p.Format != nil {
-		set("format", *p.Format)
+		c.Format = *p.Format
 	}
 	if p.Condition != nil {
-		set("condition", *p.Condition)
+		c.Condition = *p.Condition
 	}
 	if p.Signed != nil {
-		set("signed", *p.Signed)
+		c.Signed = *p.Signed
 	}
 	if p.AcquiredOn != nil {
-		set("acquired_on", nullDate(*p.AcquiredOn))
+		c.AcquiredOn = *p.AcquiredOn
 	}
 	if p.Notes != nil {
-		set("notes", *p.Notes)
+		c.Notes = *p.Notes
 	}
-	if len(sets) == 0 {
-		return s.Copy(ctx, userID, copyID)
-	}
-	n := len(args)
-	args = append(args, copyID, userID)
-	c, err := scanCopy(s.db.QueryRowContext(ctx,
-		`UPDATE copies SET `+strings.Join(sets, ", ")+
-			` WHERE id = $`+strconv.Itoa(n+1)+` AND user_id = $`+strconv.Itoa(n+2)+
-			` RETURNING `+copyColumns, args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Copy{}, ErrCopyNotFound
-	}
-	if err != nil {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE copies SET format = $1, condition = $2, signed = $3, acquired_on = $4, notes = $5
+		 WHERE id = $6 AND user_id = $7`,
+		c.Format, c.Condition, c.Signed, nullDate(c.AcquiredOn), c.Notes, copyID, userID); err != nil {
 		return Copy{}, fmt.Errorf("library: update copy: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Copy{}, fmt.Errorf("library: commit update copy: %w", err)
 	}
 	return c, nil
 }
