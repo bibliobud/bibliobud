@@ -1,7 +1,7 @@
 # Agent workflow
 
 How BiblioBud work is run with Claude Code: an overview session, task
-sub-sessions, and a continuous reviewer. This file is the portable copy of that
+sub-sessions, a continuous reviewer and a design reviewer. This file is the portable copy of that
 process. Claude Code sessions, local memory and plan files stay on the machine
 that made them; everything needed to resume is here and in the other
 `docs/planning/` files. Tasks are GitHub issues
@@ -123,6 +123,11 @@ pieces is not simpler by itself.
   Defender's ML heuristic flagged a fresh Go binary built in `%TEMP%`. Never
   weaken antivirus settings; stop and tell the maintainer instead.
 
+- **Stay in the sandbox.** Commands run in Claude Code's sandbox. The maintainer's
+  settings let only `gh`, `git fetch`, `git push` and `git commit` run outside
+  it, each as a command of its own. If something else is blocked, say what and
+  why; don't look for a way around it (maintainer, 2026-12-26).
+
 ## Repo and GitHub facts
 
 - `main` is protected: `CI / test` and `CI / docker` (image build and the smoke
@@ -171,6 +176,11 @@ pieces is not simpler by itself.
 4. Start a reviewer session on `main` when work resumes. Suggested brief:
    "Continuous reviewer per `docs/planning/workflow.md`. Baseline: review
    `main` at its current commit; then review each merge."
+
+5. Start a design reviewer session the same way. Suggested brief: "Design
+   reviewer per `docs/planning/workflow.md`. Read `docs/style-guide.md` and the
+   open issues about the UI; then review each PR the overview sends you against
+   the guide."
 
 Local-only history (old session transcripts, the original plan file and
 handover notes) stays on the first machine. It is archive only; nothing in it
