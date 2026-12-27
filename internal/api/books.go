@@ -12,8 +12,8 @@ import (
 )
 
 // bookJSON is a book as the API shows it. Unknown values are null: an
-// ISBN, year or page count. id and work_id are null only for Open Library
-// search results, which are not stored.
+// ISBN, year or page count. id, work_id and created_at are null only for Open
+// Library search results, which are not stored.
 type bookJSON struct {
 	ID            *int64   `json:"id"`
 	WorkID        *int64   `json:"work_id"`
@@ -46,6 +46,7 @@ func newResultJSON(r books.Result) bookJSON {
 	j := bookJSON{
 		ISBN13: orNull(r.ISBN13), Title: r.Title, Authors: r.Authors, Publisher: r.Publisher,
 		PublishedYear: orNull(r.PublishedYear), CoverURL: r.CoverURL, Source: books.SourceOpenLibrary,
+		OpenLibraryWork: orNull(r.Work),
 	}
 	if j.Authors == nil {
 		j.Authors = []string{}

@@ -28,6 +28,21 @@ type Match struct {
 // their library, then the others, each oldest first, at most MaxMatches.
 // It returns ErrBookNotFound if the book doesn't exist.
 func (s *Service) Matches(ctx context.Context, userID, bookID int64) ([]Match, error) {
+	out, err := s.matches(ctx, userID, func(tx *sql.Tx) ([]int64, error) { return books.Matches(ctx, tx, bookID) })
+	if errors.Is(err, books.ErrNotFound) {
+		return nil, ErrBookNotFound
+	}
+	return out, err
+}
+
+// MatchesFor is Matches for a book that isn't stored yet.
+func (s *Service) MatchesFor(ctx context.Context, userID int64, b books.Book) ([]Match, error) {
+	return s.matches(ctx, userID, func(tx *sql.Tx) ([]int64, error) { return books.MatchesFor(ctx, tx, b) })
+}
+
+// matches describes the works that find returns, sorted and cut as Matches
+// says.
+func (s *Service) matches(ctx context.Context, userID int64, find func(*sql.Tx) ([]int64, error)) ([]Match, error) {
 	// One snapshot, so that a work regrouped meanwhile is listed whole or
 	// not at all.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -35,10 +50,7 @@ func (s *Service) Matches(ctx context.Context, userID, bookID int64) ([]Match, e
 		return nil, fmt.Errorf("library: begin matches: %w", err)
 	}
 	defer tx.Rollback()
-	workIDs, err := books.Matches(ctx, tx, bookID)
-	if errors.Is(err, books.ErrNotFound) {
-		return nil, ErrBookNotFound
-	}
+	workIDs, err := find(tx)
 	if err != nil {
 		return nil, err
 	}

@@ -284,11 +284,15 @@ The code is `internal/books`.
 - **Only an edition without an author needs a second request,**
   `/search.json?q=isbn:<13>`: many editions name their authors only on the
   work. In a sample of 109 books, 22 did. The request gives way to other
-  people's (see "Rate limit" below) and may take 3 s in all; the edition is
-  stored without authors if it fails. The other form of the first request
+  people's (see "Rate limit" below) and may take 3 s in all. The other form of the first request
   (`jscmd=data`) has the work's authors but no work id, so every lookup
   would need a second request. Its authors are sometimes better (a co-author
   that is only on the work) and sometimes worse (a narrator).
+- **If no author is found,** the web UI stores nothing yet: a stored book can't
+  be edited, and everyone on the server shares it. It opens the add-book form
+  with all that Open Library knows filled in (`LookupWithAuthor`), so that a
+  person can add the author or confirm that there is none. The API has no
+  form, so its lookup stores the book without an author.
 - **Open Library data is trimmed to fit** rather than rejected. The year
   is the first four-digit number in `publish_date`. A title has its
   subtitle appended. Over-long text is shortened, and an out-of-range year
@@ -296,8 +300,8 @@ The code is `internal/books`.
 - **Covers** are linked, not downloaded: `cover_url` is the medium image
   Open Library reports (`covers.openlibrary.org/b/id/…`), and empty when it
   has none. A stored cover URL must be on `https://covers.openlibrary.org/`,
-  so manual entry can't add arbitrary image links (the API doesn't accept
-  one).
+  so manual entry can't add arbitrary image links. The add-book form has a
+  hidden field for one, and the API doesn't accept one.
 - **Requests** send `User-Agent: BiblioBud
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see
@@ -325,7 +329,7 @@ The code is `internal/books`.
   editions. It shows the edition the user's library shows, or else the oldest
   that matches; an ISBN always shows its own edition. The API lists every
   edition. A button then searches Open Library
-  (`/search.json`, asking for each work's best-matching edition). Those
+  (`/search.json`, asking for each work's best-matching edition). Its
   results are not stored: each shows one edition with its ISBN, and
   picking it runs the ISBN lookup, which stores it. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
@@ -335,6 +339,11 @@ The code is `internal/books`.
   has under two works is listed once, so a search can still return a few
   results fewer than `limit`. Works without any ISBN are left out; add those by
   hand.
+- **Other editions** of a result come from Open Library's
+  `/works/<id>/editions.json`, 50 at a time and only when someone asks for
+  them, because *Pride and Prejudice* has 4000. The list has no author names,
+  so the page's address carries those of the search result. An edition
+  without an ISBN can't be looked up; it opens the filled-in add-book form.
 
 ### Open Library etiquette
 
@@ -360,7 +369,7 @@ Every request goes through `openLibrary.get`:
     at most two intervals away. It can still make the next people wait up to
     three turns longer, which is why the limit above has those three turns:
     nobody is refused because of it. When several people scan at once it is
-    sometimes skipped, and the book then has no author.
+    sometimes skipped, and the book then counts as one without an author.
   - The limiter, negative cache and metrics belong to a `books.Service`.
     `main` builds one per process and hands it to both the web UI and the
     API, so they share one budget.
@@ -379,8 +388,8 @@ Every request goes through `openLibrary.get`:
 - **Metrics** are counted in memory and only logged: there's no admin role
   to serve them to. The server logs a summary every 15 min when there was
   traffic, and at shutdown. It has totals since start:
-  - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
-    `search`, and the outcome is `ok`, `not_found`, `unavailable`,
+  - requests by `<endpoint>.<outcome>`, where the endpoint is `books`,
+    `search` or `editions`, and the outcome is `ok`, `not_found`, `unavailable`,
     `busy` or `cached_not_found`;
   - average and maximum upstream latency by endpoint;
   - the longest wait in the limiter.
@@ -639,7 +648,10 @@ Book pages:
   offers the add-book form prefilled with the ISBN. The redirect adds
   `?from=scan`, for "Scan another"; search results link with `&from=search`,
   which leaves it out.
-- `/books/new` (form) and `POST /books` add a book by hand.
+- `/books/new` (form) and `POST /books` add a book by hand. The query can fill
+  in every field. With `from=openlibrary` the page starts with the cover and
+  the answer box, because someone who scans a book in a shop needs to know
+  whether they own it, not a form. "Same book" follows on the book's page.
 - `/books/{id}` is the book detail page: the book's facts, and the
   library controls (see the library pages below). After the add-book
   form, `?notice=added` or `?notice=exists` shows a banner; so does
@@ -651,7 +663,11 @@ Book pages:
   `internal/web/editions.go`).
 - `/search?q=` searches local books, with a "Search Open Library" button
   (`&source=openlibrary`). Each Open Library result links to
-  `/scan?isbn=…&from=search`.
+  `/scan?isbn=…&from=search`, and to its other editions if it has any.
+- `/search/editions/{work}` lists the editions of a work on Open Library
+  (`&offset=` for the next 50). Choosing one is the same link as in the search
+  results, so what follows is too: the book page says if you may own another
+  edition, and nothing is grouped by itself.
 
 Scanning uses the browser's `BarcodeDetector` API with the camera
 (`static/scan.js`, EAN-13 codes starting 978 or 979). Browsers without
@@ -887,7 +903,7 @@ GET    /export                       full JSON export
   - `GET /books/search` has `source` `local` (the default) or
     `openlibrary`, and `limit` 1–50 (default 20). Results come as one page,
     so `next_cursor` is null. Open Library results have `null` for `id`,
-    `work_id`, `openlibrary_work` and `created_at` and are not stored; look one up by `isbn13` to
+    `work_id` and `created_at` and are not stored; look one up by `isbn13` to
     store it. Errors: `400` `missing_query`, `invalid_source` or
     `invalid_limit`; `502 upstream_unavailable`; `503 upstream_busy`.
   - `POST /books` takes `{"isbn", "title", "authors", "publisher",
@@ -1300,7 +1316,7 @@ session and returns `(auth.User, token)`, and `authtest.Authorize(req,
 token)` or `authtest.AddCookie(req, token)` attaches the token as an API
 client or a browser would. `internal/books/bookstest` is the fake Open
 Library: `bookstest.NewService(t, db)` returns a books service backed by
-an `httptest.Server`. Its `AddEdition`, `SetSearch` and `FailWith` set
+an `httptest.Server`. Its `AddEdition`, `SetSearch`, `SetWorkEditions` and `FailWith` set
 what it answers, and it counts requests. The api and web test helpers
 use it, so no test reaches the real network. Import tests use synthetic
 exports in `internal/importer/*/testdata`, with the real header and

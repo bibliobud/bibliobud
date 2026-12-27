@@ -169,7 +169,7 @@ func TestTemplatesRender(t *testing.T) {
 		"shelves_tags": collectionsData{Text: kindTexts[library.Shelf], NewName: "x", NewError: "bad",
 			Rows: []collectionRow{{Collection: library.Collection{Kind: library.Shelf, ID: 1, Name: "SF", BookCount: 1}, Form: "S", Error: "bad"}}},
 		"scan":     scanData{ISBN: "123", Errors: fieldErrors{"isbn": "bad"}, NotFound: true},
-		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
+		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB", From: "openlibrary", OpenLibraryWork: "OL1W"}, Answer: &answer{Heading: "H", Lead: "L", Match: "M"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
 		"match": matchData{Book: books.Book{ID: 1, Title: "T"}, Q: "q", MayLink: true, Error: "e", More: true,
 			Rows: []matchView{{Book: books.Book{ID: 2, Title: "R"}, Detail: "d", Editions: 2, JoinsEntries: true}}},
 		"join": joinData{Error: "e", JoinPreview: library.JoinPreview{Both: 1,
@@ -177,7 +177,9 @@ func TestTemplatesRender(t *testing.T) {
 		"separate":   separateData{Error: "e", SeparatePreview: library.SeparatePreview{Have: 2, Split: 1, Work: books.Work{Editions: []books.Book{{ID: 1}, {ID: 2}}}}},
 		"duplicates": duplicatesData{Joined: true, Rows: []library.Duplicate{{Book: books.Book{ID: 2, Title: "T"}, Other: books.Book{ID: 1, Title: "T"}}}},
 		"search": searchData{Q: "q", Local: []library.Found{{Book: books.Book{ID: 1, Title: "T"}, Editions: 2}}, More: true, OpenLibrary: true,
-			Remote: []books.Result{{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}}}},
+			Remote: []books.Result{{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}, Work: "OL1W", Editions: 2}}},
+		"pick_edition": pickEditionData{Title: "T", Authors: []string{"A"}, Q: "q", More: "/x",
+			Rows: []editionRow{newEditionRow(books.Result{Title: "R", Format: "paperback"}, "T", nil)}},
 	}
 	if len(s.pages) == 0 {
 		t.Fatal("no pages parsed")

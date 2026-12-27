@@ -161,8 +161,10 @@ The first item must be visible on a 390 by 844 px screen without scrolling.
 | Book | Cover, title, author, [the answer](#the-answer) | Reading, shelves and tags, copies, remove |
 | Scan | Start camera | ISBN field, then "Add a book by hand" |
 | Search | The search field | Results, saying which ones you own |
+| Choose your edition | The editions, each with "Choose this edition" | More editions, back to the results |
 | Shelves, Tags | Names with book counts, each a link | Rename and delete, folded |
 | Forms | The first field | One main button at the end |
+| Add a book, filled in by Open Library | Cover and [the answer](#the-answer) | The form |
 
 ## Books
 
@@ -358,7 +360,7 @@ The larger things the app doesn't do yet, on 2026-12-26. Delete a line when it l
   are features of their own.
 - One-line copies, star buttons and letter tiles.
 - Search results that say which books you own, in the same row as the library's.
-- Book facts on one line, "No author listed", and the texts for empty pages.
+- Book facts on one line, and the texts for empty pages.
 - Sizes: covers and page widths.
 - Notices shown once: they come back on reload.
 - Deleting in a fold: it is still a browser pop-up.

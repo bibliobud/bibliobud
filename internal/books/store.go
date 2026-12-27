@@ -204,7 +204,7 @@ func (s *Service) validate(nb NewBook) (Book, error) {
 	if b.PageCount < 0 || b.PageCount > MaxPageCount {
 		return Book{}, &ValidationError{"page_count", fmt.Sprintf("must be from 1 to %d", MaxPageCount)}
 	}
-	if b.CoverURL != "" && !strings.HasPrefix(b.CoverURL, coverPrefix) {
+	if b.CoverURL != "" && !IsCover(b.CoverURL) {
 		return Book{}, &ValidationError{"cover_url", "must be an Open Library cover"}
 	}
 	switch b.Source {
@@ -233,6 +233,18 @@ func encodeAuthors(authors []string) (string, error) {
 // ErrNotFound (Open Library doesn't know it either) and ErrUnavailable,
 // which can be ErrBusy.
 func (s *Service) Lookup(ctx context.Context, isbn string) (b Book, created bool, err error) {
+	return s.lookup(ctx, isbn, false)
+}
+
+// LookupWithAuthor is Lookup for someone who can fill in what is missing: if
+// no author is found for a new book, it stores nothing and returns a
+// *NoAuthorError.
+func (s *Service) LookupWithAuthor(ctx context.Context, isbn string) (Book, error) {
+	b, _, err := s.lookup(ctx, isbn, true)
+	return b, err
+}
+
+func (s *Service) lookup(ctx context.Context, isbn string, needAuthor bool) (b Book, created bool, err error) {
 	isbn13, err := NormalizeISBN(isbn)
 	if err != nil {
 		return Book{}, false, err
@@ -244,6 +256,9 @@ func (s *Service) Lookup(ctx context.Context, isbn string) (b Book, created bool
 	nb, err := s.ol.edition(ctx, isbn13)
 	if err != nil {
 		return Book{}, false, err
+	}
+	if needAuthor && len(nb.Authors) == 0 {
+		return Book{}, false, &NoAuthorError{Book: nb}
 	}
 	b, err = s.Add(ctx, nb)
 	var exists *ExistsError
@@ -333,6 +348,18 @@ func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([
 		return []Result{}, nil
 	}
 	return s.ol.search(ctx, q, clampLimit(limit))
+}
+
+// OpenLibraryEditions lists the editions that Open Library has of a work,
+// such as "OL27413855W", from offset on: at most EditionsPageSize of them, in
+// its own order. They have no authors, and some have no ISBN. more reports
+// whether others follow. Errors are ErrNotFound and ErrUnavailable, which can
+// be ErrBusy.
+func (s *Service) OpenLibraryEditions(ctx context.Context, work string, offset int) (editions []Result, more bool, err error) {
+	if !workIDRE.MatchString(work) {
+		return nil, false, ErrNotFound
+	}
+	return s.ol.editions(ctx, work, offset)
 }
 
 func clampLimit(limit int) int {

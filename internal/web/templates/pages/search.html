@@ -43,7 +43,13 @@
       <div>
         <span class="book-title">{{.Title}}</span>
         {{template "bookbyline" .}}
-        <p class="book-isbn">ISBN {{.ISBN13}} · <a href="{{lookupURL .ISBN13}}">Add this edition</a></p>
+        <p class="book-isbn">ISBN {{.ISBN13}}</p>
+        <div class="edition-links">
+          <a class="lone-link" href="{{lookupURL .ISBN13}}">Choose this edition<span class="visually-hidden">: {{.Title}}, ISBN {{.ISBN13}}</span></a>
+          {{- if and .Work (gt .Editions 1)}}
+          <a class="lone-link" href="{{pickEditionURL . $.Data.Q}}">{{.Editions}} editions: choose yours<span class="visually-hidden">, {{.Title}}</span></a>
+          {{- end}}
+        </div>
       </div>
     </li>
     {{end}}

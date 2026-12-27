@@ -103,7 +103,8 @@ h3 {
 /* A very long word breaks instead of making the page scroll sideways. */
 h1,
 .book-item,
-.book-text {
+.book-text,
+.picked-book {
   overflow-wrap: anywhere;
 }
 
@@ -555,8 +556,9 @@ textarea[aria-invalid="true"] {
   order: 1;
 }
 
-/* Buttons with a .form-status beside them. */
-.form-actions {
+/* Buttons with a .form-status beside them, and the links that choose an edition. */
+.form-actions,
+.edition-links {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
@@ -683,6 +685,24 @@ textarea {
 
 .book-byline span + span::before {
   content: " · ";
+}
+
+/* The cover and the answer above the add-book form. */
+.book-draft {
+  margin-bottom: var(--space-3);
+}
+
+.book-draft > .answer-box {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+@media (min-width: 60rem) {
+  .edition-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .error-page {
@@ -1011,7 +1031,8 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
-.copy-fields + .form-actions {
+.copy-fields + .form-actions,
+.edition-links {
   margin-top: var(--space-3);
 }
 

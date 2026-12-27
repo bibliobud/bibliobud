@@ -45,15 +45,22 @@ func userAgentFor(contact string) string {
 // maxResponse bounds an Open Library response body.
 const maxResponse = 1 << 20
 
-// Result is one Open Library search hit: an edition that can be looked up
-// by its ISBN. Zero PublishedYear means unknown.
+// Result is an edition on Open Library that isn't stored here. Lookup on its
+// ISBN stores it. Zero PublishedYear or PageCount means unknown.
 type Result struct {
-	ISBN13        string
+	ISBN13        string // "" only in a list of editions
 	Title         string
-	Authors       []string
+	Authors       []string // nil in a list of editions
 	Publisher     string
 	PublishedYear int
 	CoverURL      string
+	Work          string // Open Library's id for the work, or ""
+
+	// Only in search results: how many editions the work has.
+	Editions int
+	// Only in a list of editions.
+	PageCount int
+	Format    string // as someone typed it, such as "Paperback"
 }
 
 // openLibrary is one Service's Open Library client, with its rate limiter,
@@ -285,7 +292,7 @@ func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook,
 			nb.Publisher = e.Publishers[0]
 		}
 		if len(e.Works) > 0 {
-			nb.OpenLibraryWork = strings.TrimPrefix(e.Works[0].Key, "/works/")
+			nb.OpenLibraryWork = workID(e.Works[0].Key)
 		}
 		sanitize(&nb, o.now().Year()+1)
 		if nb.Title == "" {
@@ -299,6 +306,8 @@ func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook,
 // olSearch is the part of a /search.json response we use.
 type olSearch struct {
 	Docs []struct {
+		Key              string   `json:"key"` // "/works/OL27413855W"
+		EditionCount     looseInt `json:"edition_count"`
 		Title            string   `json:"title"`
 		AuthorName       []string `json:"author_name"`
 		FirstPublishYear looseInt `json:"first_publish_year"`
@@ -316,7 +325,7 @@ type olSearch struct {
 
 // searchFields asks for each work's best-matching edition, so every
 // result comes with one edition's ISBN instead of the work's hundreds.
-const searchFields = "title,author_name,first_publish_year," +
+const searchFields = "key,edition_count,title,author_name,first_publish_year," +
 	"editions,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
 
 // openEndedRE matches searches that would change what a condition after them
@@ -352,13 +361,7 @@ func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Resu
 			continue
 		}
 		ed := d.Editions.Docs[0]
-		isbn := ""
-		for _, raw := range ed.ISBN {
-			if n, err := NormalizeISBN(raw); err == nil {
-				isbn = n
-				break
-			}
-		}
+		isbn := firstISBN(ed.ISBN)
 		if isbn == "" || seen[isbn] {
 			continue
 		}
@@ -384,6 +387,7 @@ func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Resu
 		out = append(out, Result{
 			ISBN13: isbn, Title: nb.Title, Authors: nb.Authors, Publisher: nb.Publisher,
 			PublishedYear: nb.PublishedYear, CoverURL: nb.CoverURL,
+			Work: workID(d.Key), Editions: int(d.EditionCount),
 		})
 		if len(out) == limit {
 			break
@@ -391,6 +395,69 @@ func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Resu
 	}
 	return out, nil
 }
+
+// EditionsPageSize is how many editions OpenLibraryEditions returns at most.
+const EditionsPageSize = 50
+
+// olEditions is the part of a /works/<id>/editions.json response we use.
+type olEditions struct {
+	Size    int `json:"size"` // of the whole list
+	Entries []struct {
+		Title         string     `json:"title"`
+		Subtitle      string     `json:"subtitle"`
+		ISBN13        []string   `json:"isbn_13"`
+		ISBN10        []string   `json:"isbn_10"`
+		Publishers    []string   `json:"publishers"`
+		PublishDate   string     `json:"publish_date"`
+		NumberOfPages looseInt   `json:"number_of_pages"`
+		Format        string     `json:"physical_format"`
+		Covers        []looseInt `json:"covers"`
+	} `json:"entries"`
+}
+
+// editions lists the editions of a work from offset on. more reports
+// whether there are others after them.
+func (o *openLibrary) editions(ctx context.Context, work string, offset int) (out []Result, more bool, err error) {
+	defer func() { o.metrics.count(endpointEditions, outcome(err)) }()
+	path := fmt.Sprintf("/works/%s/editions.json?limit=%d&offset=%d", work, EditionsPageSize, offset)
+	var resp olEditions
+	if err := o.get(ctx, request{endpointEditions, path, o.limiter.maxWait, lookupTimeout}, &resp); err != nil {
+		return nil, false, err
+	}
+	for _, e := range resp.Entries {
+		nb := NewBook{
+			Title:         joinTitle(e.Title, e.Subtitle),
+			PublishedYear: parseYear(e.PublishDate),
+			PageCount:     int(e.NumberOfPages),
+		}
+		if len(e.Publishers) > 0 {
+			nb.Publisher = e.Publishers[0]
+		}
+		sanitize(&nb, o.now().Year()+1)
+		out = append(out, Result{
+			ISBN13: firstISBN(append(e.ISBN13, e.ISBN10...)), Title: nb.Title, Publisher: nb.Publisher,
+			PublishedYear: nb.PublishedYear, PageCount: nb.PageCount, CoverURL: coverURL(e.Covers),
+			Format: truncate(strings.TrimSpace(e.Format), maxFormatLen), Work: work,
+		})
+	}
+	return out, offset+len(resp.Entries) < resp.Size && len(resp.Entries) > 0, nil
+}
+
+// maxFormatLen bounds Result.Format, in characters.
+const maxFormatLen = 50
+
+// firstISBN returns the first valid ISBN as an ISBN-13, or "".
+func firstISBN(isbns []string) string {
+	for _, raw := range isbns {
+		if n, err := NormalizeISBN(raw); err == nil {
+			return n
+		}
+	}
+	return ""
+}
+
+// workID takes the id out of a key such as "/works/OL27413855W".
+func workID(key string) string { return strings.TrimPrefix(key, "/works/") }
 
 // looseInt decodes a JSON number or numeric string as a whole number.
 // Open Library's data is hand-entered, so a field that is usually a

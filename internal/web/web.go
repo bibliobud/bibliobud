@@ -85,6 +85,7 @@ func (s *Web) routes() []route {
 		{"POST", "/logout", s.logout, public},
 		{"GET", "/scan", s.scanPage, signedIn},
 		{"GET", "/search", s.searchPage, signedIn},
+		{"GET", "/search/editions/{work}", s.pickEditionPage, signedIn},
 		{"POST", "/books", s.createBook, signedIn},
 		{"GET", "/books/new", s.newBookPage, signedIn},
 		{"GET", "/books/{id}", s.bookPage, signedIn},

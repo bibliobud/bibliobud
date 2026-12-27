@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +42,20 @@ type SearchDoc struct {
 	Publisher   string
 	PublishDate string
 	CoverID     int64
+	Work        string // without "/works/"
+	Editions    int    // how many the work has
+}
+
+// WorkEdition is an edition in a work's list of editions. The real list has
+// no author names either.
+type WorkEdition struct {
+	Title       string
+	ISBN        string // ISBN-10 or ISBN-13, or "" for none
+	Publisher   string
+	PublishDate string
+	Pages       int
+	Format      string
+	CoverID     int64
 }
 
 // OpenLibrary is a fake Open Library server.
@@ -49,8 +65,9 @@ type OpenLibrary struct {
 	mu       sync.Mutex
 	editions map[string]Edition // keyed "ISBN:<isbn>"
 	docs     []SearchDoc
-	status   int    // when non-zero, every request answers this status
-	retry    string // Retry-After sent with status, if any
+	works    map[string][]WorkEdition // keyed by path
+	status   int                      // when non-zero, every request answers this status
+	retry    string                   // Retry-After sent with status, if any
 
 	// Requests counts requests served, and LastUserAgent is the most
 	// recent User-Agent header.
@@ -63,7 +80,7 @@ type OpenLibrary struct {
 // NewOpenLibrary starts a fake Open Library, closed when t ends.
 func NewOpenLibrary(t testing.TB) *OpenLibrary {
 	t.Helper()
-	o := &OpenLibrary{editions: map[string]Edition{}}
+	o := &OpenLibrary{editions: map[string]Edition{}, works: map[string][]WorkEdition{}}
 	o.Server = httptest.NewServer(http.HandlerFunc(o.serve))
 	t.Cleanup(o.Close)
 	return o
@@ -96,6 +113,13 @@ func (o *OpenLibrary) SetSearch(docs ...SearchDoc) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.docs = docs
+}
+
+// SetWorkEditions sets the editions listed for a work.
+func (o *OpenLibrary) SetWorkEditions(work string, editions ...WorkEdition) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.works["/works/"+work+"/editions.json"] = editions
 }
 
 // FailWith makes every request answer status; 0 restores normal answers.
@@ -175,12 +199,45 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 				ed["cover_i"] = d.CoverID
 			}
 			docs = append(docs, map[string]any{
+				"key": "/works/" + d.Work, "edition_count": d.Editions,
 				"title": d.Title, "author_name": d.Authors,
 				"editions": map[string]any{"docs": []any{ed}},
 			})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
 	default:
-		http.NotFound(w, r)
+		all, ok := o.works[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": len(all), "entries": page(all, r.URL.Query())})
 	}
+}
+
+// page is the part of a work's editions that the limit and offset ask for.
+func page(all []WorkEdition, q url.Values) []map[string]any {
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	entries := []map[string]any{}
+	for i := offset; i < min(offset+limit, len(all)); i++ {
+		e := all[i]
+		entry := map[string]any{"title": e.Title, "publish_date": e.PublishDate, "physical_format": e.Format}
+		if e.Pages != 0 {
+			entry["number_of_pages"] = e.Pages
+		}
+		if e.Publisher != "" {
+			entry["publishers"] = []string{e.Publisher}
+		}
+		if e.CoverID != 0 {
+			entry["covers"] = []int64{e.CoverID}
+		}
+		if len(e.ISBN) == 10 {
+			entry["isbn_10"] = []string{e.ISBN}
+		} else if e.ISBN != "" {
+			entry["isbn_13"] = []string{e.ISBN}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
