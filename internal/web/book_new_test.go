@@ -101,3 +101,49 @@ func TestCompleteBookWithoutAuthor(t *testing.T) {
 		t.Errorf("stored %+v, %v", found, err)
 	}
 }
+
+// The cover and the hidden work id belong to the ISBN that was looked up.
+func TestCompleteBookWithAnotherISBN(t *testing.T) {
+	for _, tt := range []struct {
+		name, isbn string
+		keep       bool
+	}{
+		{"another book", "9780441013593", false},
+		{"no ISBN", "", false},
+		{"the same as ISBN-10", "0-306-40615-2", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			e.ol.AddEdition("9780306406157", bookstest.Edition{Title: "Weyward", Work: "OL2W", CoverID: 7})
+			rec := get(t, e.mux, "/scan?isbn=9780306406157", e.cookie())
+			form := inputs(wantHTML(t, get(t, e.mux, rec.Header().Get("Location"), e.cookie()), http.StatusOK))
+			form.Set("title", "Dune")
+			form.Set("isbn", tt.isbn)
+			// The rule also holds after the form comes back with a mistake.
+			form.Set("published_year", "soon")
+			form = inputs(wantHTML(t, post(t, e.mux, "/books", form, e.cookie()), http.StatusUnprocessableEntity))
+			form.Set("published_year", "")
+			post(t, e.mux, "/books", form, e.cookie())
+
+			found, err := e.web.books.Search(t.Context(), "dune", 1)
+			if err != nil || len(found) != 1 {
+				t.Fatalf("stored %+v, %v", found, err)
+			}
+			b := found[0]
+			if kept := b.CoverURL == weywardCover && b.OpenLibraryWork == "OL2W"; kept != tt.keep {
+				t.Errorf("kept the cover and work id = %v, want %v: %+v", kept, tt.keep, b)
+			}
+			if !tt.keep && (b.CoverURL != "" || b.OpenLibraryWork != "") {
+				t.Errorf("kept one of the two: %+v", b)
+			}
+		})
+	}
+}
+
+func TestCompleteBookWithLongTitle(t *testing.T) {
+	e := newTestEnv(t)
+	q := url.Values{"source": {"openlibrary"}, "title": {strings.Repeat("a", 55000)}}
+	wantHTML(t, get(t, e.mux, "/books/new?"+q.Encode(), e.cookie()), http.StatusOK)
+	body := wantHTML(t, post(t, e.mux, "/books", q, e.cookie()), http.StatusUnprocessableEntity)
+	wantContains(t, body, "Title must be at most 500 characters")
+}

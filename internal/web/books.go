@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/books"
@@ -20,11 +21,13 @@ type scanData struct {
 }
 
 // bookForm is the add-book form's values, as typed. Authors has one name per
-// line. The last four are hidden fields.
+// line. The last five are hidden fields.
 type bookForm struct {
 	ISBN, Title, Authors, Publisher, PublishedYear, PageCount string
 
 	CoverURL, OpenLibraryWork string
+	// CoverISBN is the ISBN that CoverURL and OpenLibraryWork belong to.
+	CoverISBN string
 	// Source is "openlibrary" if the values started out as Open Library's.
 	Source string
 	// From is "scan" if they came from a scan, for "Scan another".
@@ -103,7 +106,9 @@ func (s *Web) scanPage(w http.ResponseWriter, r *http.Request) {
 // fill in any of its fields: the ISBN when a lookup finds nothing, and all
 // that Open Library knows when it lacks an author or an ISBN.
 func (s *Web) newBookPage(w http.ResponseWriter, r *http.Request) {
-	s.showNewBook(w, r, http.StatusOK, readBookForm(r.URL.Query()), nil)
+	f := readBookForm(r.URL.Query())
+	f.CoverISBN = f.ISBN
+	s.showNewBook(w, r, http.StatusOK, f, nil)
 }
 
 // readBookForm reads the add-book form's fields, from a query or a posted
@@ -118,6 +123,7 @@ func readBookForm(v url.Values) bookForm {
 		PublishedYear:   strings.TrimSpace(v.Get("published_year")),
 		PageCount:       strings.TrimSpace(v.Get("page_count")),
 		OpenLibraryWork: v.Get("openlibrary_work"),
+		CoverISBN:       v.Get("cover_isbn"),
 		Source:          v.Get("source"),
 		From:            v.Get("from"),
 	}
@@ -129,10 +135,11 @@ func readBookForm(v url.Values) bookForm {
 
 // showNewBook renders the add-book form. For a book from Open Library it
 // answers "do I have this?" first, as the book page would: someone who
-// scans a book in a shop needs that, not a form.
+// scans a book in a shop needs that, not a form. A title too long to store is
+// too long to search for as well.
 func (s *Web) showNewBook(w http.ResponseWriter, r *http.Request, status int, f bookForm, errs fieldErrors) {
 	data := newBookData{Form: f, Errors: errs}
-	if f.Source == "openlibrary" {
+	if f.Source == "openlibrary" && utf8.RuneCountInString(f.Title) <= books.MaxTitleLen {
 		u, _ := auth.UserFrom(r.Context())
 		b := books.Book{Title: f.Title, Authors: splitAuthors(f.Authors), OpenLibraryWork: f.OpenLibraryWork}
 		matches, err := s.lib.MatchesFor(r.Context(), u.ID, b)
@@ -171,7 +178,9 @@ func (s *Web) createBook(w http.ResponseWriter, r *http.Request) {
 	nb := books.NewBook{
 		ISBN: f.ISBN, Title: f.Title, Publisher: f.Publisher,
 		Authors: splitAuthors(f.Authors), Source: books.SourceManual,
-		CoverURL: f.CoverURL, OpenLibraryWork: f.OpenLibraryWork,
+	}
+	if sameISBN(f.ISBN, f.CoverISBN) { // otherwise it became another book
+		nb.CoverURL, nb.OpenLibraryWork = f.CoverURL, f.OpenLibraryWork
 	}
 	var ok bool
 	if nb.PublishedYear, ok = optionalPositive(f.PublishedYear); !ok {
@@ -201,6 +210,13 @@ func (s *Web) createBook(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
+}
+
+// sameISBN reports whether a and b are one ISBN, however each is written.
+func sameISBN(a, b string) bool {
+	a13, errA := books.NormalizeISBN(a)
+	b13, errB := books.NormalizeISBN(b)
+	return a == b || errA == nil && errB == nil && a13 == b13
 }
 
 // optionalPositive parses a blank (0) or a whole number above zero.

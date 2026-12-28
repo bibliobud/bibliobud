@@ -476,7 +476,7 @@ func parseYear(s string) int {
 func coverURL(ids []looseInt) string {
 	for _, id := range ids {
 		if id > 0 {
-			return fmt.Sprintf("%sb/id/%d-M.jpg", coverPrefix, id)
+			return fmt.Sprintf("%s%d-M.jpg", coverPrefix, id)
 		}
 	}
 	return ""

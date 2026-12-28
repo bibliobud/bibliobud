@@ -35,6 +35,7 @@
     {{with .Source}}<input type="hidden" name="source" value="{{.}}">{{end}}
     {{with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
     {{with .CoverURL}}<input type="hidden" name="cover_url" value="{{.}}">{{end}}
+    {{with .CoverISBN}}<input type="hidden" name="cover_isbn" value="{{.}}">{{end}}
     {{with .OpenLibraryWork}}<input type="hidden" name="openlibrary_work" value="{{.}}">{{end}}
     {{- end}}
     <div><button type="submit">Add book</button></div>
