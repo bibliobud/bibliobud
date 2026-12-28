@@ -11,6 +11,7 @@ import (
 	"github.com/bibliobud/bibliobud/internal/auth"
 	"github.com/bibliobud/bibliobud/internal/deadline"
 	"github.com/bibliobud/bibliobud/internal/importer"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 type rowErrorJSON struct {
@@ -26,9 +27,17 @@ type importResultJSON struct {
 	Failed     int            `json:"failed"`
 	ErrorCount int            `json:"error_count"`
 	Errors     []rowErrorJSON `json:"errors"`
+	// ReplacedRatings are the ratings that the file's replaced.
+	ReplacedRatings []replacedRatingJSON `json:"replaced_ratings"`
 	// LikelyMatches are pairs of books in your library that may be editions
 	// of one book. PUT /books/{book.id}/work with same_as links them.
 	LikelyMatches []likelyMatchJSON `json:"likely_matches"`
+}
+
+type replacedRatingJSON struct {
+	Book bookJSON       `json:"book"`
+	Old  library.Rating `json:"old"`
+	New  library.Rating `json:"new"`
 }
 
 type likelyMatchJSON struct {
@@ -85,6 +94,10 @@ func (a *API) importLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, e := range res.Errors {
 		out.Errors = append(out.Errors, rowErrorJSON(e))
+	}
+	out.ReplacedRatings = make([]replacedRatingJSON, 0, len(res.Replaced))
+	for _, r := range res.Replaced {
+		out.ReplacedRatings = append(out.ReplacedRatings, replacedRatingJSON{newBookJSON(r.Book), r.Old, r.New})
 	}
 	out.LikelyMatches = make([]likelyMatchJSON, 0, len(res.Matches))
 	for _, m := range res.Matches {

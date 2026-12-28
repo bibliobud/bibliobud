@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 // Table reads a CSV export with a header row. Columns are found by name,
@@ -144,20 +145,18 @@ func SplitList(s, seps string) []string {
 	return out
 }
 
-// Rating turns a star rating into whole stars 1–5, rounding halves up
-// (4.5 is 5, 0.5 is 1). "" and 0 mean unrated and give 0.
-func Rating(s string) (int, error) {
+// Rating reads a star rating and keeps it as written, such as 4.5. "" and 0
+// mean unrated and give 0.
+func Rating(s string) (library.Rating, error) {
 	if s == "" {
 		return 0, nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil || math.IsNaN(f) || f < 0 || f > 5 {
+	r := library.Rating(f)
+	if err != nil || !r.Valid() {
 		return 0, fmt.Errorf("ignored rating %q: not a number from 0 to 5", s)
 	}
-	if f == 0 {
-		return 0, nil
-	}
-	return max(1, int(math.Floor(f+0.5))), nil
+	return r, nil
 }
 
 // Date parses s with the first matching layout and returns it as

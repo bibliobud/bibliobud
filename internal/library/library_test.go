@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -81,7 +82,7 @@ func TestUpdate(t *testing.T) {
 
 	// Update anchors the entry.
 	e, created, err := s.Update(t.Context(), uid, bid, Patch{
-		Status: ptr(StatusRead), Rating: ptr(4), StartedOn: ptr("2024-01-02"),
+		Status: ptr(StatusRead), Rating: ptr(Rating(4)), StartedOn: ptr("2024-01-02"),
 		FinishedOn: ptr("2024-02-29"), Notes: ptr("great"),
 	})
 	if err != nil || !created {
@@ -92,20 +93,34 @@ func TestUpdate(t *testing.T) {
 	}
 
 	// A partial patch leaves the other fields alone.
-	e, _, err = s.Update(t.Context(), uid, bid, Patch{Rating: ptr(5)})
+	e, _, err = s.Update(t.Context(), uid, bid, Patch{Rating: ptr(Rating(5))})
 	if err != nil || e.Rating != 5 || e.Status != StatusRead || e.Notes != "great" {
 		t.Fatalf("partial update = %+v, %v", e, err)
 	}
 
 	// Zero values clear.
 	e, created, err = s.Update(t.Context(), uid, bid, Patch{
-		Status: ptr(StatusNone), Rating: ptr(0), StartedOn: ptr(""), FinishedOn: ptr(""), Notes: ptr(""),
+		Status: ptr(StatusNone), Rating: ptr(Rating(0)), StartedOn: ptr(""), FinishedOn: ptr(""), Notes: ptr(""),
 	})
 	if err != nil || created {
 		t.Fatalf("clear = %v, created %v", err, created)
 	}
 	if e.Status != StatusNone || e.Rating != 0 || e.StartedOn != "" || e.FinishedOn != "" || e.Notes != "" {
 		t.Fatalf("cleared entry = %+v", e)
+	}
+}
+
+// TestRatingsAreExact checks that a rating comes back as it was given.
+func TestRatingsAreExact(t *testing.T) {
+	s, db, uid := newService(t)
+	bid := insertBook(t, db, "Dune")
+	for _, r := range []Rating{0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 3.7, 0.01} {
+		if _, _, err := s.Update(t.Context(), uid, bid, Patch{Rating: &r}); err != nil {
+			t.Fatalf("rating %v: %v", r, err)
+		}
+		if e, err := s.Get(t.Context(), uid, bid); err != nil || e.Rating != r {
+			t.Errorf("rating %v came back as %v, %v", r, e.Rating, err)
+		}
 	}
 }
 
@@ -117,8 +132,9 @@ func TestValidation(t *testing.T) {
 		p     Patch
 	}{
 		{"status", Patch{Status: ptr(Status("owned"))}},
-		{"rating", Patch{Rating: ptr(6)}},
-		{"rating", Patch{Rating: ptr(-1)}},
+		{"rating", Patch{Rating: ptr(Rating(5.01))}},
+		{"rating", Patch{Rating: ptr(Rating(math.NaN()))}},
+		{"rating", Patch{Rating: ptr(Rating(-1))}},
 		{"started_on", Patch{StartedOn: ptr("2024-02-30")}},
 		{"finished_on", Patch{FinishedOn: ptr("2024-1-2")}},
 		{"notes", Patch{Notes: ptr(strings.Repeat("x", MaxNotes+1))}},

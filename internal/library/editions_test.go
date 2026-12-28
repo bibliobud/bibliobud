@@ -32,7 +32,7 @@ func TestEditionsShareOneEntry(t *testing.T) {
 	if _, created, err := s.Update(ctx, uid, hardback, Patch{Status: ptr(StatusReading)}); err != nil || !created {
 		t.Fatalf("add by hardback: created %v, %v", created, err)
 	}
-	e, created, err := s.Update(ctx, uid, paperback, Patch{Rating: ptr(4)})
+	e, created, err := s.Update(ctx, uid, paperback, Patch{Rating: ptr(Rating(4))})
 	if err != nil || created {
 		t.Fatalf("update by paperback: created %v, %v; want the same entry", created, err)
 	}

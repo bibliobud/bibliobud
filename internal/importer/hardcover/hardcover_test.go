@@ -24,7 +24,7 @@ func TestParseFixture(t *testing.T) {
 		{
 			Row: 2, ISBN13: "9780000000019", ISBN10: "0000000019", Title: "Shared Shelf Story",
 			Authors: []string{"Gil Page"}, Publisher: "Invented Press", Year: 2010, Pages: 250,
-			Status: library.StatusRead, Rating: 5, StartedOn: "2022-12-01", FinishedOn: "2022-12-31",
+			Status: library.StatusRead, Rating: 4.5, StartedOn: "2022-12-01", FinishedOn: "2022-12-31",
 			AddedOn: "2022-11-02", Notes: "borrowed from Jo\n\nA fine read.",
 			Shelves: []string{"Favourites", "Sci-Fi"}, Tags: []string{"space", "classic"},
 			Owned: true, Format: "hardcover",
@@ -36,7 +36,7 @@ func TestParseFixture(t *testing.T) {
 		{
 			Row: 4, ISBN13: "9780000000033", ISBN10: "0000000035", Title: "The Clockmaker's Map",
 			Authors: []string{"Jon Folio"}, Year: 2018, Pages: 300, Status: library.StatusReading,
-			Rating: 1, StartedOn: "2023-04-10", AddedOn: "2023-04-01", Format: "paperback",
+			Rating: 0.5, StartedOn: "2023-04-10", AddedOn: "2023-04-01", Format: "paperback",
 		},
 		{
 			Row: 5, ISBN10: "0000000043", Title: "Half Way There", Authors: []string{"Kim Leaf"},
@@ -46,7 +46,7 @@ func TestParseFixture(t *testing.T) {
 		{
 			Row: 6, ISBN13: "9780000000057", ISBN10: "0000000051", Title: "Two Hands",
 			Authors: []string{"Ann Author", "Bo Writer"}, Publisher: "Invented Press", Year: 2001,
-			Pages: 320, Status: library.StatusDNF, Rating: 2, AddedOn: "2023-06-01",
+			Pages: 320, Status: library.StatusDNF, Rating: 1.5, AddedOn: "2023-06-01",
 		},
 		{
 			Row: 7, ISBN13: "9780000000088", Title: "Never Mind", Authors: []string{"Lou Spine"},

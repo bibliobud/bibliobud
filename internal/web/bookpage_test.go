@@ -29,7 +29,7 @@ func sampleBook() bookData {
 		Answer:   answer{Heading: "You don't own this", Lead: "It looks like", Match: "Dune", Detail: "ebook", Buy: true, Add: true},
 		Matches:  []matchView{{Book: books.Book{ID: 5, Title: "Dune"}, JoinsEntries: true}, {Book: books.Book{ID: 6, Title: "Dune"}, Detail: "ebook"}},
 		Editions: cv.Editions, MayLink: true, Scanned: true,
-		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
+		Statuses: library.Statuses, Ratings: ratingChoices(3),
 		EntryForm: entryForm{Rating: "3"}, EntryErrors: errs,
 		CopyViews: []copyView{cv}, NewCopy: newCopyView(1, 0, copyForm{}),
 		ShelfToggles: []collectionToggle{{ID: 2, Name: "SF", On: true}, {ID: 3, Name: "Later"}},
@@ -109,7 +109,7 @@ func TestUpdateEntry(t *testing.T) {
 
 	// Errors: 422 with the message, as a section or a whole page.
 	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"9"}}, e.hx()), http.StatusUnprocessableEntity)
-	wantContains(t, body, `<section id="entry"`, "Rating must be a whole number from 1 to 5.")
+	wantContains(t, body, `<section id="entry"`, "Rating must be a number above 0, up to 5.")
 	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"started_on": {"2024-02-30"}, "notes": {"kept"}}, e.cookie()), http.StatusUnprocessableEntity)
 	wantContains(t, body, "<!DOCTYPE html>", "Start date must be a date written YYYY-MM-DD.", ">kept</textarea>")
 	if d, _ := lib.Get(t.Context(), e.user.ID, id); d.Rating != 5 || d.Notes != "line 1\nline 2" {
@@ -123,6 +123,46 @@ func TestUpdateEntry(t *testing.T) {
 
 	wantHTML(t, post(t, e.mux, "/books/9999/entry", url.Values{"status": {"read"}}, e.cookie()), http.StatusNotFound)
 
+}
+
+// TestRatingChoices checks that the form offers every half, and keeps a
+// stored rating between two of them when only the notes change.
+func TestRatingChoices(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	lib := library.New(e.db)
+	set := func(r library.Rating) string {
+		if _, _, err := lib.Update(t.Context(), e.user.ID, id, library.Patch{Rating: &r}); err != nil {
+			t.Fatal(err)
+		}
+		return wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+	}
+
+	body := set(4.5)
+	wantContains(t, body, `<option value="0.5">0.5 stars</option>`, `<option value="1">1 star</option>`,
+		`<option value="4.5" selected>4.5 stars</option>`, `<option value="5">5 stars</option>`)
+	if n := strings.Count(body, " stars</option>"); n != 9 {
+		t.Errorf("%d options besides none and 1 star, want 9", n)
+	}
+
+	wantContains(t, set(3.7), `<option value="3.7" selected>3.7 stars</option>`)
+	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "notes": {"new"}}, e.cookie()), path+"?notice=saved")
+	if d, err := lib.Get(t.Context(), e.user.ID, id); err != nil || d.Rating != 3.7 || d.Notes != "new" {
+		t.Errorf("entry = %+v, %v", d.Entry, err)
+	}
+
+	// Many decimals are cut for people, not in what the form sends.
+	wantContains(t, set(3.6666666666666665), `<option value="3.6666666666666665" selected>3.67 stars</option>`)
+
+	// A rejected form keeps it too, even if the stored rating changed since.
+	set(4)
+	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "started_on": {"2024-02-30"}}, e.cookie()), http.StatusUnprocessableEntity)
+	wantContains(t, body, `<option value="3.7" selected>`)
+
+	for _, bad := range []string{"NaN", "five", "-1"} {
+		wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {bad}}, e.cookie()), http.StatusUnprocessableEntity)
+	}
 }
 
 // TestUpdateEntryRefill checks that a rejected details form shows every

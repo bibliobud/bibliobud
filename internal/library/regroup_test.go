@@ -62,7 +62,7 @@ func describe(t *testing.T, s *Service, uid, bookID int64) string {
 	for _, r := range d.Tags {
 		parts = append(parts, "tag "+r.Name)
 	}
-	return fmt.Sprintf("shows %d: %s %d %s %s %q; %s", d.Book.ID, d.Status, d.Rating, d.StartedOn, d.FinishedOn, d.Notes,
+	return fmt.Sprintf("shows %d: %s %v %s %s %q; %s", d.Book.ID, d.Status, d.Rating, d.StartedOn, d.FinishedOn, d.Notes,
 		strings.Join(parts, ", "))
 }
 
@@ -84,9 +84,9 @@ func TestJoinAndMoveBack(t *testing.T) {
 		u, _ := authtest.Login(t, db)
 		*id = u.ID
 	}
-	record(t, s, both, hard, "h", Patch{Status: ptr(StatusRead), Rating: ptr(4), Notes: ptr("loved it")})
-	record(t, s, both, paper, "p", Patch{Status: ptr(StatusWanted), Rating: ptr(3), StartedOn: ptr("2024-01-02"), Notes: ptr("for the train")})
-	record(t, s, onlyHard, hard, "h", Patch{Rating: ptr(5)})
+	record(t, s, both, hard, "h", Patch{Status: ptr(StatusRead), Rating: ptr(Rating(4)), Notes: ptr("loved it")})
+	record(t, s, both, paper, "p", Patch{Status: ptr(StatusWanted), Rating: ptr(Rating(3)), StartedOn: ptr("2024-01-02"), Notes: ptr("for the train")})
+	record(t, s, onlyHard, hard, "h", Patch{Rating: ptr(Rating(5))})
 	record(t, s, onlyPaper, paper, "p", Patch{Status: ptr(StatusReading), Notes: ptr("mine")})
 	if _, _, err := s.Update(ctx, tracks, paper, Patch{Status: ptr(StatusWanted)}); err != nil {
 		t.Fatal(err)
@@ -169,8 +169,8 @@ func TestMoveCopyToExistingEntry(t *testing.T) {
 	a := insertBook(t, db, "A")
 	a2 := addEdition(t, db, a, "A2")
 	b := insertBook(t, db, "B")
-	record(t, s, uid, a, "a", Patch{Rating: ptr(2)})
-	record(t, s, uid, b, "b", Patch{Rating: ptr(5)})
+	record(t, s, uid, a, "a", Patch{Rating: ptr(Rating(2))})
+	record(t, s, uid, b, "b", Patch{Rating: ptr(Rating(5))})
 	if _, err := s.AddCopy(ctx, uid, a2, CopyInput{}); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestMoveCopyToExistingEntry(t *testing.T) {
 
 func TestJoinEntries(t *testing.T) {
 	early, late := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	entry := func(id int64, st Status, rating int, started, finished, notes string, added time.Time) Entry {
+	entry := func(id int64, st Status, rating Rating, started, finished, notes string, added time.Time) Entry {
 		e := Entry{Status: st, Rating: rating, StartedOn: started, FinishedOn: finished, Notes: notes, AddedAt: added}
 		e.Book.ID, e.Book.Title = id, fmt.Sprintf("T%d", id)
 		if id == 2 {
@@ -204,9 +204,9 @@ func TestJoinEntries(t *testing.T) {
 			entry(2, StatusDNF, 4, "2024-03-01", "", "", late),
 			entry(2, StatusDNF, 4, "2024-03-01", "", "Joined on 2026-12-27 from T1: status reading, rating 2, started 2024-01-01.", early)},
 		{"a tie keeps the target's",
-			entry(1, StatusRead, 5, "", "2024-02-02", "same", early),
-			entry(2, StatusRead, 3, "", "2024-02-01", "same", late),
-			entry(1, StatusRead, 5, "", "2024-02-02", "same\n\nJoined on 2026-12-27 from T2 (ISBN 9781250288974): rating 3, finished 2024-02-01.", early)},
+			entry(1, StatusRead, 4.5, "", "2024-02-02", "same", early),
+			entry(2, StatusRead, 3.5, "", "2024-02-01", "same", late),
+			entry(1, StatusRead, 4.5, "", "2024-02-02", "same\n\nJoined on 2026-12-27 from T2 (ISBN 9781250288974): rating 3.5, finished 2024-02-01.", early)},
 		{"equal values leave no line",
 			entry(1, StatusRead, 5, "2024-01-01", "", "a", early),
 			entry(2, StatusRead, 5, "2024-01-01", "", "b", early),
@@ -254,8 +254,8 @@ func TestAddNotes(t *testing.T) {
 	}
 	// A form sends the notes back with a new rating: that has to work, and
 	// an edit still has to fit.
-	if e, _, err := s.Update(t.Context(), uid, a, Patch{Rating: ptr(3), Notes: &long}); err != nil || e.Rating != 3 || e.Notes != long {
-		t.Errorf("rating with unchanged long notes: rating %d, %v", e.Rating, err)
+	if e, _, err := s.Update(t.Context(), uid, a, Patch{Rating: ptr(Rating(3)), Notes: &long}); err != nil || e.Rating != 3 || e.Notes != long {
+		t.Errorf("rating with unchanged long notes: rating %v, %v", e.Rating, err)
 	}
 	var ve *ValidationError
 	if _, _, err := s.Update(t.Context(), uid, a, Patch{Notes: ptr(long + "!")}); !errors.As(err, &ve) {
@@ -275,8 +275,8 @@ func TestAddNotes(t *testing.T) {
 func TestRepeatedJoin(t *testing.T) {
 	s, db, uid := newRegroupService(t)
 	hard, paper := insertBook(t, db, "Weyward"), insertBook(t, db, "Weyward: A Novel")
-	record(t, s, uid, hard, "h", Patch{Rating: ptr(4)})
-	record(t, s, uid, paper, "p", Patch{Rating: ptr(3)})
+	record(t, s, uid, hard, "h", Patch{Rating: ptr(Rating(4))})
+	record(t, s, uid, paper, "p", Patch{Rating: ptr(Rating(3))})
 	gone := work(t, db, paper)
 	join := func() {
 		t.Helper()
@@ -290,7 +290,7 @@ func TestRepeatedJoin(t *testing.T) {
 	wantEntry(t, s, uid, hard, joined)
 
 	added := insertBook(t, db, "Emma")
-	record(t, s, uid, added, "e", Patch{Rating: ptr(5)})
+	record(t, s, uid, added, "e", Patch{Rating: ptr(Rating(5))})
 	if work(t, db, added) != gone {
 		t.Fatalf("the new book has work %d; this test needs it to reuse %d", work(t, db, added), gone)
 	}
@@ -307,11 +307,11 @@ func TestRepeatedJoin(t *testing.T) {
 func TestImportAfterJoin(t *testing.T) {
 	s, db, uid := newRegroupService(t)
 	hard, paper := insertBook(t, db, "H"), insertBook(t, db, "P")
-	row := ImportEntry{Patch: Patch{Rating: ptr(4), Notes: ptr("loved it")}}
+	row := ImportEntry{Patch: Patch{Rating: ptr(Rating(4)), Notes: ptr("loved it")}}
 	if _, err := s.Import(t.Context(), uid, hard, row); err != nil {
 		t.Fatal(err)
 	}
-	record(t, s, uid, paper, "p", Patch{Rating: ptr(3), Notes: ptr("for the train")})
+	record(t, s, uid, paper, "p", Patch{Rating: ptr(Rating(3)), Notes: ptr("for the train")})
 	if err := s.JoinWorks(t.Context(), paper, hard, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestShowEditionAndCopyEdition(t *testing.T) {
 	if _, err := s.ShowEdition(ctx, uid, 999); !errors.Is(err, ErrNotInLibrary) {
 		t.Errorf("no such book: %v", err)
 	}
-	record(t, s, uid, hard, "h", Patch{Rating: ptr(4)})
+	record(t, s, uid, hard, "h", Patch{Rating: ptr(Rating(4))})
 	if e, err := s.ShowEdition(ctx, uid, paper); err != nil || e.Book.ID != paper || e.Rating != 4 {
 		t.Errorf("ShowEdition = %+v, %v", e, err)
 	}
@@ -433,9 +433,9 @@ func TestImportFillOnly(t *testing.T) {
 	ctx := t.Context()
 	hard := insertBook(t, db, "H")
 	paper := addEdition(t, db, hard, "P")
-	record(t, s, uid, hard, "h", Patch{Status: ptr(StatusWanted), Rating: ptr(4), Notes: ptr("one")})
+	record(t, s, uid, hard, "h", Patch{Status: ptr(StatusWanted), Rating: ptr(Rating(4)), Notes: ptr("one")})
 	second := ImportEntry{FillOnly: true, Copy: &CopyInput{}, Shelves: []string{"p"}, Patch: Patch{
-		Status: ptr(StatusRead), Rating: ptr(4), FinishedOn: ptr("2024-02-01"), Notes: ptr("two")}}
+		Status: ptr(StatusRead), Rating: ptr(Rating(4)), FinishedOn: ptr("2024-02-01"), Notes: ptr("two")}}
 	for range 2 {
 		got, err := s.Import(ctx, uid, paper, second)
 		if err != nil || got.Created || !slices.Equal(got.Kept, []string{"status “Read” (kept “Want to read”)"}) {
@@ -465,7 +465,7 @@ func TestRegroupLosesNothing(t *testing.T) {
 			}
 			name := fmt.Sprintf("u%db%d", u.ID, i)
 			record(t, s, u.ID, bookID, name, Patch{Status: ptr(progress[rnd.IntN(len(progress))]),
-				Rating: ptr(rnd.IntN(6)), Notes: ptr("note " + name)})
+				Rating: ptr(Rating(rnd.IntN(6))), Notes: ptr("note " + name)})
 		}
 	}
 	copies := func() string {

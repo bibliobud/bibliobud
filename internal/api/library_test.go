@@ -65,6 +65,15 @@ func TestLibraryEntry(t *testing.T) {
 		t.Fatalf("entry = %+v", e)
 	}
 
+	// Ratings come back exactly as given.
+	for _, rating := range []string{"4", "4.5", "3.7"} {
+		var raw map[string]json.RawMessage
+		decode(t, request(t, srv, "PUT", path, srv.token, `{"rating": `+rating+`}`), http.StatusOK, &raw)
+		if string(raw["rating"]) != rating {
+			t.Errorf("rating %s came back as %s", rating, raw["rating"])
+		}
+	}
+
 	// PUT replaces: omitted fields are cleared.
 	var raw map[string]any
 	decode(t, request(t, srv, "PUT", path, srv.token, `{"status": "reading"}`), http.StatusOK, &raw)
@@ -78,7 +87,7 @@ func TestLibraryEntry(t *testing.T) {
 	}
 
 	// Bad bodies.
-	wantError(t, request(t, srv, "PUT", path, srv.token, `{"rating": 9}`), 422, "invalid_field")
+	wantError(t, request(t, srv, "PUT", path, srv.token, `{"rating": 5.5}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"rating": 0}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"status": ""}`), 422, "invalid_field")
 	wantError(t, request(t, srv, "PUT", path, srv.token, `{"status": "owned"}`), 422, "invalid_field")

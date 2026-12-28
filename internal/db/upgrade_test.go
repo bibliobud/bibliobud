@@ -71,8 +71,10 @@ func TestUpgradeKeepsEverything(t *testing.T) {
 			cover_url, source, created_at FROM books`, ""},
 		{"users", `SELECT id, username, email, password_hash, created_at FROM users`, ""},
 		{"sessions", `SELECT token_hash, user_id, created_at, expires_at FROM sessions`, ""},
-		{"user_books", `SELECT user_id, book_id, status, rating, started_on, finished_on,
-			notes, added_at FROM user_books`, ""},
+		// Ratings became decimals: 4 is now 4.0.
+		{"user_books", `SELECT user_id, book_id, status, CAST(rating AS REAL) AS rating, started_on, finished_on,
+			notes, added_at FROM user_books`,
+			`SELECT user_id, book_id, status, rating, started_on, finished_on, notes, added_at FROM user_books`},
 		{"copies", `SELECT id, user_id, book_id, format, condition, signed, acquired_on, notes FROM copies`, ""},
 		{"shelves", `SELECT id, user_id, name, position FROM shelves`, ""},
 		{"tags", `SELECT id, user_id, name FROM tags`, ""},

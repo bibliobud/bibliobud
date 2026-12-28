@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/bibliobud/bibliobud/internal/books"
@@ -86,6 +85,9 @@ type Imported struct {
 	// Kept lists the values that were left out then, because the entry has
 	// another, for people to read: "rating 3 (kept 4)".
 	Kept []string
+	// ReplacedRating is the rating the entry had, if in's replaced a
+	// different one. The user may have set it by hand.
+	ReplacedRating Rating
 }
 
 // Import applies in to the user's entry for a book in one transaction,
@@ -124,10 +126,15 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	out.FilledOnly = in.FillOnly || e.Book.ID != bookID
 	if out.FilledOnly {
 		patch, out.Kept = patch.fillOnly(e)
-	} else if patch.Notes != nil && addNotes(e.Notes, *patch.Notes) == e.Notes {
-		// Already there, perhaps with more after it: another edition's
-		// notes, or the line that joining two works writes.
-		patch.Notes = nil
+	} else {
+		if patch.Rating != nil && *patch.Rating != e.Rating {
+			out.ReplacedRating = e.Rating
+		}
+		if patch.Notes != nil && addNotes(e.Notes, *patch.Notes) == e.Notes {
+			// Already there, perhaps with more after it: another edition's
+			// notes, or the line that joining two works writes.
+			patch.Notes = nil
+		}
 	}
 	if _, err := s.applyPatch(ctx, tx, userID, workID, patch); err != nil {
 		return Imported{}, err
@@ -172,7 +179,7 @@ func (p Patch) fillOnly(e Entry) (fill Patch, kept []string) {
 		if e.Rating == 0 {
 			fill.Rating = p.Rating
 		} else {
-			leftOut("rating", strconv.Itoa(*p.Rating), strconv.Itoa(e.Rating))
+			leftOut("rating", fmt.Sprint(*p.Rating), fmt.Sprint(e.Rating))
 		}
 	}
 	if p.StartedOn != nil {

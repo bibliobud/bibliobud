@@ -73,6 +73,13 @@ func TestImportUpload(t *testing.T) {
 		t.Error("second import did not update 8 entries")
 	}
 
+	// Replaced ratings have a list of their own, apart from the problems.
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE user_books SET rating = 5 WHERE rating = 4.5`); err != nil {
+		t.Fatal(err)
+	}
+	again := wantHTML(t, e.postImport(t, "hardcover", "file", string(csv)), http.StatusOK)
+	wantContains(t, again, "Problems (3)", "<summary>Ratings replaced (1)</summary>", "Shared Shelf Story</a>: 5 is now 4.5")
+
 	for _, tc := range []struct {
 		name, source, field, content string
 		status                       int

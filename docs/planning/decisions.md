@@ -26,7 +26,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 |---|---|---|
 | Hardening and operations (phase 2) come before product features | Maintainer | 2026-12-26 |
 | Then a redesign (phase 3), then deployment and monitoring (phase 4), so that what goes online is fairly stable | Maintainer | 2026-12-27 |
-| Reading history and half-star ratings come first among the product features | Maintainer | 2026-12-26 |
+| Half-star ratings, then reading a book more than once, are part of phase 2. They were to come after phase 4, first among the product features | Maintainer | 2026-12-27 |
 | PostgreSQL and a hosted version wait. SQL stays portable to PostgreSQL (`$1`, `RETURNING`, `ON CONFLICT`) | Maintainer | 2026-12-26 |
 | No OpenTelemetry [#53](https://github.com/bibliobud/bibliobud/issues/53): more than a family server needs | Maintainer | 2026-12-27 |
 
@@ -39,12 +39,14 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Only the server's owner can regroup editions, with one exception: anyone can group an edition that is alone in its work and that nobody else has | Maintainer | 2026-12-26 |
 | When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
 | API requests name a work by one of its editions, because an emptied work's id can be reused | Maintainer | 2026-12-26 |
+| Ratings are stored as full decimals, exactly as given, and turned into stars only when shown. People choose halves for now | Maintainer | 2026-12-27 |
 | Every search result and list of editions from Open Library is kept for good, used or not, to build up a local copy from what people look for. It is apart from `books`, has nothing about who searched, and never fetches more than someone asked for ([details](../design.md#the-local-copy-of-open-library)) | Maintainer | 2026-12-27 |
 
 ## Imports
 
 | Decision | By | When |
 |---|---|---|
+| An import replaces a rating that differs, as it does with status and dates, and lists each one it replaced | Task session, accepted | 2026-12-27 |
 | Imports support several sources; Hardcover's CSV ships alongside Goodreads | Maintainer | 2026-12-10 |
 | Each import source has its own label, never a shared one | Maintainer | 2026-12-26 |
 | The whole file is read before anything is saved, and each row is saved in its own transaction | Task session, accepted | 2026-12-10 |

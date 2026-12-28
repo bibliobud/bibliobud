@@ -15,15 +15,15 @@ import (
 
 // entryJSON is one book in the user's library.
 type entryJSON struct {
-	Book       bookJSON  `json:"book"`
-	Status     *string   `json:"status"`
-	Rating     *int      `json:"rating"`
-	StartedOn  *string   `json:"started_on"`
-	FinishedOn *string   `json:"finished_on"`
-	Notes      string    `json:"notes"`
-	AddedAt    time.Time `json:"added_at"`
-	Owned      bool      `json:"owned"`
-	CopyCount  int       `json:"copy_count"`
+	Book       bookJSON        `json:"book"`
+	Status     *string         `json:"status"`
+	Rating     *library.Rating `json:"rating"`
+	StartedOn  *string         `json:"started_on"`
+	FinishedOn *string         `json:"finished_on"`
+	Notes      string          `json:"notes"`
+	AddedAt    time.Time       `json:"added_at"`
+	Owned      bool            `json:"owned"`
+	CopyCount  int             `json:"copy_count"`
 }
 
 // detailJSON is an entry with every edition of the book, and the user's
@@ -182,7 +182,7 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 // here and in every route below; "book" is the one your entry shows.
 //
 //	200 OK
-//	{"book": {...}, "status": "read", "rating": 4, ..., "owned": true,
+//	{"book": {...}, "status": "read", "rating": 4.5, ..., "owned": true,
 //	 "copy_count": 1, "editions": [{...}], "copies": [{...}], "shelves": [], "tags": []}
 func (a *API) getEntry(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")
@@ -201,11 +201,11 @@ func (a *API) getEntry(w http.ResponseWriter, r *http.Request) {
 // entryRequest is the body of PUT /library/{book_id}. Every field is
 // optional, and an omitted or null field is cleared.
 type entryRequest struct {
-	Status     *string `json:"status"`
-	Rating     *int    `json:"rating"`
-	StartedOn  *string `json:"started_on"`
-	FinishedOn *string `json:"finished_on"`
-	Notes      *string `json:"notes"`
+	Status     *string         `json:"status"`
+	Rating     *library.Rating `json:"rating"`
+	StartedOn  *string         `json:"started_on"`
+	FinishedOn *string         `json:"finished_on"`
+	Notes      *string         `json:"notes"`
 }
 
 // putEntry handles PUT /library/{book_id}: add the book to the library
@@ -213,7 +213,7 @@ type entryRequest struct {
 // replaces all five: an omitted or null field is cleared.
 //
 //	PUT /api/v1/library/42
-//	{"status": "read", "rating": 4, "started_on": "2024-01-02",
+//	{"status": "read", "rating": 4.5, "started_on": "2024-01-02",
 //	 "finished_on": "2024-02-01", "notes": "loved it"}
 //
 //	201 Created (the book was added) or 200 OK, with the entry
@@ -232,7 +232,7 @@ func (a *API) putEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Rating != nil && *req.Rating == 0 {
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "rating must be a whole number from 1 to 5, or null")
+		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "rating must be a number above 0, up to 5, or null")
 		return
 	}
 	if req.StartedOn != nil && *req.StartedOn == "" {

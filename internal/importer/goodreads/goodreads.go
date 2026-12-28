@@ -68,7 +68,7 @@ func parseRow(row importer.Row) (importer.Record, bool, []string) {
 	switch v := row.Get("My Rating"); v {
 	case "", "0":
 	case "1", "2", "3", "4", "5":
-		rec.Rating = int(v[0] - '0')
+		rec.Rating = library.Rating(v[0] - '0')
 	default:
 		problems = append(problems, fmt.Sprintf("ignored rating %q: not a whole number from 0 to 5", v))
 	}
