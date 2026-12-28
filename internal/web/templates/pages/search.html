@@ -45,7 +45,7 @@
     <p class="field-hint" id="wait-hint">This can take 10 seconds or more.</p>
   </form>
   {{- end}}
-  <p class="form-alt">{{if $d.Asked}}Not finding it? Add{{else}}Or add{{end}} <a href="/books/new">a book by hand</a> or <a href="/scan">scan a barcode</a>.</p>
+  <p class="form-alt">{{if $d.Asked}}Not finding it? <a href="/books/new">Add a book by hand</a>{{else}}Or <a href="/books/new">add a book by hand</a>{{end}} or <a href="/scan">scan a barcode</a>.</p>
   {{- end}}
 </section>
 {{end}}

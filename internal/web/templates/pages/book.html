@@ -172,11 +172,11 @@
   {{- else}}
   <p>This is the only edition linked here.{{if and $d.MayLink (not $d.LinkMatches)}} Is another one listed as a separate book?{{end}}</p>
   {{- end}}
-  {{- with $d.ChooseURL}}
-  <p><a class="lone-link" href="{{.}}">Choose another edition</a></p>
-  {{- end}}
   {{- if and $d.MayLink (not $d.LinkMatches)}}
   <p><a class="lone-link" href="/books/{{$id}}/match">Link another edition</a></p>
+  {{- end}}
+  {{- with $d.ChooseURL}}
+  <p><a class="lone-link" href="{{.}}">Choose another edition</a></p>
   {{- end}}
   {{- if $d.Separate}}
   <p><a class="lone-link" href="/books/{{$id}}/separate">Separate this edition</a></p>

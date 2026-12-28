@@ -46,7 +46,7 @@ func TestSearchPage(t *testing.T) {
 	}
 	body := e.page(t, 0, "/search")
 	wantContains(t, body, `role="search"`)
-	wantNotContains(t, body, "Find more books", "by hand")
+	wantNotContains(t, body, "Find more books", "scan a barcode")
 
 	// Something matches, so only the button asks Open Library.
 	body = e.page(t, 0, "/search?q=herbert")
