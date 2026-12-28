@@ -260,6 +260,16 @@ func TestImportReadings(t *testing.T) {
 			want: []string{"/2023-04-02", "/", "/"}},
 		{name: "a count that is reached", have: []ReadingDates{{"2020-01-01", ""}, {"2021-01-01", ""}},
 			in: ImportEntry{ReadCount: 2}, want: []string{"2021-01-01/", "2020-01-01/"}},
+		{name: "read once, without a date", in: ImportEntry{ReadCount: 1}, want: []string{}},
+		{name: "read once, corrected by hand", have: []ReadingDates{{"", "2023-04-05"}},
+			in:   ImportEntry{Reading: ReadingDates{FinishedOn: "2023-04-02"}, ReadCount: 1},
+			want: []string{"/2023-04-05"}, kept: "finish date 2 April 2023"},
+		{name: "read once more", have: []ReadingDates{{"", "2023-04-05"}},
+			in:   ImportEntry{Reading: ReadingDates{FinishedOn: "2024-04-02"}, ReadCount: 2},
+			want: []string{"/2024-04-02", "/2023-04-05"}},
+		{name: "another edition, read once", have: []ReadingDates{{"", "2023-04-05"}},
+			in:   ImportEntry{Reading: ReadingDates{FinishedOn: "2024-04-02"}, ReadCount: 1, FillOnly: true},
+			want: []string{"/2024-04-02", "/2023-04-05"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, db, uid := newService(t)

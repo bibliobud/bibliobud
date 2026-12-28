@@ -1166,13 +1166,17 @@ registered in `cmd/bibliobud` (`newServices`).
   2. A reading shares one date but differs in the other: it stays, and the
      file's date is reported for the row. Someone may have corrected it.
   3. There is a reading without dates: it gets these.
-  4. Otherwise it is a new reading. So a book on several rows was read several
+  4. There are as many readings as the row's read count (Goodreads): someone
+     corrected one, so the file's date is reported for the row. This is only for
+     the row that is applied in full, because the count is of one edition.
+  5. Otherwise it is a new reading. So a book on several rows was read several
      times.
 
   A read count above 1 (Goodreads) then adds readings without dates until there
   are that many, at most 100. A reading that was deleted by hand comes back
-  with the next import, as shelves and tags do, and so does one that had both
-  dates changed.
+  with the next import, as shelves and tags do. So does one that had every date
+  changed that the file has, if rule 4 doesn't apply or there is a reading
+  without dates to fill.
 - **Likely matches.** The result lists up to 20 pairs of books in the user's
   library that may be editions of one work, where at least one was added by
   this import and the user may link them. It is found in one pass over the

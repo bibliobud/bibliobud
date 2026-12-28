@@ -19,8 +19,9 @@ type ImportEntry struct {
 	Patch Patch
 	// Reading is a time the user read the book, or empty. See importReading.
 	Reading ReadingDates
-	// ReadCount is how often the user read the book, if the file says so.
-	// Readings without dates are added until there are that many.
+	// ReadCount is how often the user read this edition, 0 if the file
+	// doesn't say. If it is above 1, readings without dates are added until
+	// there are that many. If there are that many, Reading adds none.
 	ReadCount int
 	// AddedAt is added_at for a new entry; zero means now. An existing
 	// entry keeps its own.
@@ -94,8 +95,8 @@ type Imported struct {
 	// Kept lists the values that were left out then, because the entry has
 	// another, for people to read: "rating 3 (kept 4)".
 	Kept []string
-	// KeptDate is the same for a date of Reading, or "": the user has a
-	// reading that shares its other date.
+	// KeptDate is the same for the dates of Reading, or "": the user has the
+	// reading with another date.
 	KeptDate string
 	// ReplacedRating is the rating the entry had, if in's replaced a
 	// different one. The user may have set it by hand.
@@ -151,11 +152,17 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	if _, err := s.applyPatch(ctx, tx, userID, workID, patch); err != nil {
 		return Imported{}, err
 	}
-	if out.KeptDate, err = importReading(ctx, tx, userID, workID, in.Reading); err != nil {
+	count := in.ReadCount
+	if out.FilledOnly {
+		count = 0 // the readings may be of the edition in another row
+	}
+	if out.KeptDate, err = importReading(ctx, tx, userID, workID, in.Reading, count); err != nil {
 		return Imported{}, err
 	}
-	if err := addUndated(ctx, tx, userID, workID, in.ReadCount); err != nil {
-		return Imported{}, err
+	if in.ReadCount > 1 { // once says no more than the status does
+		if err := addUndated(ctx, tx, userID, workID, in.ReadCount); err != nil {
+			return Imported{}, err
+		}
 	}
 	for _, name := range shelfNames {
 		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, workID); err != nil {

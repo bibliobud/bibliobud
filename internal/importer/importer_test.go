@@ -481,3 +481,27 @@ func TestImportReadings(t *testing.T) {
 		}
 	}
 }
+
+// The steps of a person who corrects the only date Goodreads gives.
+func TestImportCorrectedGoodreadsDate(t *testing.T) {
+	f := newFixture(t)
+	recs := []importer.Record{{Row: 2, ISBN13: "9780306406157", Title: "Once", Status: library.StatusRead, FinishedOn: "2023-04-02", ReadCount: 1}}
+	src := importer.Source{Name: "fake", BookSource: books.SourceGoodreads,
+		Parse: func(io.Reader) ([]importer.Record, []importer.RowError, error) { return recs, nil, nil }}
+	for run, wantErrors := range []int{0, 1, 1} {
+		res, err := f.imp.Import(t.Context(), f.uid, src, strings.NewReader(""))
+		if err != nil || len(res.Errors) != wantErrors {
+			t.Fatalf("run %d: %+v, %v; want %d problems", run, res, err, wantErrors)
+		}
+		if wantErrors == 1 && !strings.HasSuffix(res.Errors[0].Message, "so this was left out: finish date 2 April 2023") {
+			t.Errorf("run %d: %+v", run, res.Errors)
+		}
+		d := f.entry(t, "9780306406157")
+		if len(d.Readings) != 1 || run > 0 && d.FinishedOn != "2023-04-05" {
+			t.Fatalf("run %d: readings = %+v, want one", run, d.Readings)
+		}
+		if _, err := f.lib.UpdateReading(t.Context(), f.uid, d.Readings[0].ID, library.ReadingDates{FinishedOn: "2023-04-05"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

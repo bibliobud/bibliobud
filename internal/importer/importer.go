@@ -301,10 +301,7 @@ func entryFor(rec Record) library.ImportEntry {
 		in.Patch.Rating = &rec.Rating
 	}
 	in.Reading = library.ReadingDates{StartedOn: rec.StartedOn, FinishedOn: rec.FinishedOn}
-	// Once says no more than the status and the dates do.
-	if rec.ReadCount > 1 {
-		in.ReadCount = min(rec.ReadCount, maxReadCount)
-	}
+	in.ReadCount = min(rec.ReadCount, maxReadCount)
 	if notes := truncate(strings.TrimSpace(rec.Notes), library.MaxNotes); notes != "" {
 		in.Patch.Notes = &notes
 	}

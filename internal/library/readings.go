@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // A reading is one time that a user read a work. Readings are the history,
@@ -277,8 +278,10 @@ func moveReadings(ctx context.Context, tx *sql.Tx, userID, from, to int64) error
 // the user has. If the same time is there already, only its blanks are
 // filled. If another reading shares one date but differs in the other, that
 // one stays, and kept says what was left out. If there is a reading without
-// dates, it gets these. Otherwise it is a new reading.
-func importReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d ReadingDates) (kept string, err error) {
+// dates, it gets these. If there are as many readings as the file counts, it
+// is one whose date the user corrected, and kept says so too; count is 0 if
+// the file doesn't say. Otherwise it is a new reading.
+func importReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d ReadingDates, count int) (kept string, err error) {
 	if d == (ReadingDates{}) {
 		return "", nil
 	}
@@ -301,19 +304,31 @@ func importReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d Read
 		return d.keptInstead(readings[sharing].ReadingDates), nil
 	case undated >= 0:
 		_, err = updateReading(ctx, tx, userID, readings[undated].ID, d)
+	case count > 0 && len(readings) >= count:
+		// With several, which one was corrected isn't known.
+		return d.keptInstead(ReadingDates{}), nil
 	default:
 		_, err = insertReading(ctx, tx, userID, workID, d)
 	}
 	return "", err
 }
 
-// keptInstead describes the date of d that was left out for the one in has,
-// for people to read. The two share their other date.
+// keptInstead describes the dates of d that were left out because has has
+// others, for people to read: "finish date 1 May 2024 (kept 3 May 2024)".
 func (d ReadingDates) keptInstead(has ReadingDates) string {
-	if d.StartedOn != has.StartedOn {
-		return leftOut("start date", dateLabel(d.StartedOn), dateLabel(has.StartedOn))
+	var out []string
+	for _, f := range []struct{ name, given, has string }{
+		{"start date", d.StartedOn, has.StartedOn}, {"finish date", d.FinishedOn, has.FinishedOn},
+	} {
+		switch {
+		case f.given == "" || f.given == f.has:
+		case f.has == "":
+			out = append(out, f.name+" "+dateLabel(f.given))
+		default:
+			out = append(out, leftOut(f.name, dateLabel(f.given), dateLabel(f.has)))
+		}
 	}
-	return leftOut("finish date", dateLabel(d.FinishedOn), dateLabel(has.FinishedOn))
+	return strings.Join(out, ", ")
 }
 
 // addUndated adds readings without dates until the user has want readings of
