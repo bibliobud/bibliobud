@@ -1098,8 +1098,14 @@ a.book-item:hover .book-title {
   line-height: 1.5;
 }
 
+#readings .field-hint,
 #add-reading .field-hint {
   margin-block: var(--space-2) var(--space-3);
+}
+
+/* Tapping a status doesn't swap the list, so the hint goes away here. */
+#entry:has(#status-read[aria-pressed="true"]) .finish-hint {
+  display: none;
 }
 
 /* Room for the summary's focus ring. */

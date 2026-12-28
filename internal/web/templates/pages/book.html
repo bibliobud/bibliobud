@@ -281,7 +281,7 @@
       {{- with index $d.EntryErrors "notes"}}<p class="field-error" id="notes-error">{{.}}</p>{{end}}
     </div>
     <div class="field-wide form-actions">
-      <button id="entry-save" type="submit">Save</button>
+      <button id="entry-save" type="submit">Save rating and notes</button>
       <p class="form-status"></p>
     </div>
   </form>
@@ -296,8 +296,11 @@
     <form id="{{.Prefix}}-form" method="post" action="/books/{{.BookID}}/readings/{{.ID}}"
           hx-post="/books/{{.BookID}}/readings/{{.ID}}" hx-target="#readings" hx-select="#readings" hx-swap="outerHTML">
       {{template "reading-fields" .}}
+      {{- if .FinishHint}}
+      <p class="field-hint finish-hint">Finished the book? Also tap “Read” above.</p>
+      {{- end}}
       <div class="form-actions">
-        <button id="{{.Prefix}}-save" type="submit">Save</button>
+        <button id="{{.Prefix}}-save" type="submit">Save dates</button>
         <p class="form-status"></p>
       </div>
     </form>

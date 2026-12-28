@@ -25,6 +25,8 @@ type readingView struct {
 	Form   library.ReadingDates
 	Errors fieldErrors
 	Open   bool // show the form, not only the name
+	// FinishHint says that the status is changed apart from the finish date.
+	FinishHint bool
 }
 
 func newReadingView(bookID int64, r library.Reading) readingView {
@@ -37,12 +39,14 @@ func newReadingView(bookID int64, r library.Reading) readingView {
 
 // readingViews are the forms for every reading of an entry. One that isn't
 // finished is open while the user is reading the book, to fill in the finish
-// date. So is saved, the one that was just saved, to show that it was.
+// date. So is saved, the one that was just saved, to show that it was. The
+// newest has the hint about finishing.
 func readingViews(bookID, saved int64, d library.Detail) []readingView {
 	views := make([]readingView, 0, len(d.Readings))
-	for _, r := range d.Readings {
+	for i, r := range d.Readings {
 		v := newReadingView(bookID, r)
 		v.Open = r.ID == saved || d.Status == library.StatusReading && r.StartedOn != "" && r.FinishedOn == ""
+		v.FinishHint = i == 0 && d.Status == library.StatusReading
 		views = append(views, v)
 	}
 	return views

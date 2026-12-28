@@ -152,11 +152,21 @@ func TestReadAgainButton(t *testing.T) {
 	for range 2 { // pressed twice
 		body := wantHTML(t, post(t, rt.mux, rt.path+"/read-again", nil, rt.hx()), http.StatusOK)
 		wantContains(t, body, `value="reading" aria-pressed="true"`, `<section id="answer"`, "<summary>Dates not recorded</summary>",
-			"<details class=\"fold\" open>\n    <summary>Started ")
+			"<details class=\"fold\" open>\n    <summary>Started ", "Save dates", "Save rating and notes")
+		if n := strings.Count(body, "Finished the book?"); n != 1 {
+			t.Errorf("the hint about finishing is there %d times, want it in the newest only", n)
+		}
 		wantNotContains(t, body, button)
 		if n := len(rt.detail().Readings); n != 2 {
 			t.Errorf("%d readings, want today's and one for the earlier time", n)
 		}
 	}
 	wantRedirect(t, post(t, rt.mux, rt.path+"/read-again", nil, rt.cookie()), rt.path+"?notice=saved")
+
+	// Saving the finish date leaves the status alone, and says so.
+	path := fmt.Sprintf("%s/readings/%d", rt.path, rt.detail().Readings[0].ID)
+	done := url.Values{"started_on": {"2025-05-03"}, "finished_on": {"2025-06-01"}}
+	wantContains(t, wantHTML(t, post(t, rt.mux, path, done, rt.hx()), http.StatusOK), "Finished the book?")
+	body := wantHTML(t, post(t, rt.mux, rt.path+"/entry", url.Values{"status": {"read"}}, rt.hx()), http.StatusOK)
+	wantNotContains(t, body, "Finished the book?")
 }
