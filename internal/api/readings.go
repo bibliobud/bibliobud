@@ -60,7 +60,8 @@ func (a *API) checkReadingDates(w http.ResponseWriter, started, finished *string
 
 // addReading handles POST /library/{book_id}/readings: record a time you
 // read the book. The book is added to the library first if it isn't there.
-// Its status stays as it is.
+// Its status stays as it is. If a time with the same dates is there already,
+// the answer is that one.
 //
 //	POST /api/v1/library/42/readings
 //	{"started_on": "2024-01-02", "finished_on": "2024-02-01"}

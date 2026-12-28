@@ -546,11 +546,12 @@ The code is `internal/library`. It owns `user_books`, `readings`, `copies`,
   needs no second query.
 - **Read again** (`ReadAgain`) is the only action that changes both the status
   and the readings. It is offered when the status is `read` or `dnf`: the status
-  becomes `reading`, and a reading that starts today is added. If the book had no
-  readings, one without dates comes first, for the earlier time. Pressing it
-  twice does nothing more, and an unfinished reading from today is used again.
-  On a page that is out of date it works from any status but `reading`. "Today"
-  is the server's date, which can be a day off for the reader.
+  becomes `reading`, and a reading that starts today is added. If the book was
+  `read` or `dnf` without any readings, one without dates comes first, for the
+  earlier time. Pressing it twice does nothing more, and an unfinished reading
+  from today is used again. On a page that is out of date it works from any
+  status but `reading`. "Today" is the server's date, which can be a day off for
+  the reader.
 - **Copies.** `format` is `hardcover`, `paperback`, `ebook`, `audiobook`,
   `other` or `""` (not set). `condition` is `new`, `like_new`,
   `very_good`, `good`, `fair`, `poor` or `""`. E-books and audiobooks
@@ -791,7 +792,7 @@ GET  /books/{id}/separate                     owner: who separating this edition
 POST /books/{id}/separate                     owner: give it a work of its own (`edition` as above)
 POST /books/{id}/entry                        set the posted fields of status, rating, notes
 POST /books/{id}/read-again                   status reading, and a reading that starts today
-POST /books/{id}/readings                     add a reading
+POST /books/{id}/readings                     add a reading, unless one has the same dates
 POST /books/{id}/readings/{reading_id}        set both dates of a reading
 POST /books/{id}/readings/{reading_id}/delete delete a reading
 POST /books/{id}/copies                       add a copy
@@ -1076,7 +1077,8 @@ GET    /export                       full JSON export
 - **Readings.** `started_on` and `finished_on` of an entry are those of its
   newest reading. `POST /library/{book_id}/readings` takes `{"started_on",
   "finished_on"}`, both optional, adds the book if needed, and answers `201`
-  with the reading. `PUT /readings/{id}` sets both dates and answers `200`;
+  with the reading. If one with the same dates is there already, that is the
+  answer, so sending it twice is safe. `PUT /readings/{id}` sets both dates and answers `200`;
   `DELETE /readings/{id}` answers `204`. None of them changes the status.
 - `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
   `none`), `shelf` and `tag` (ids), `cursor` and `limit` (1–200, default

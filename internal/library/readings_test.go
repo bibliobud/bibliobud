@@ -96,6 +96,16 @@ func TestReadings(t *testing.T) {
 }
 
 // The dates of a Patch are the newest reading's.
+// A form can be sent twice. Only times without dates can repeat.
+func TestAddReadingTwice(t *testing.T) {
+	s, db, uid := newRegroupService(t)
+	book := insertBook(t, db, "Dune")
+	for range 2 {
+		addReadings(t, s, uid, book, ReadingDates{"2024-01-02", "2024-02-01"}, ReadingDates{"2024-01-02", ""}, ReadingDates{})
+	}
+	wantReadings(t, s, uid, book, "2024-01-02/2024-02-01", "2024-01-02/", "/", "/")
+}
+
 func TestUpdateNewestReading(t *testing.T) {
 	s, db, uid := newService(t)
 	book := insertBook(t, db, "Dune")
@@ -140,7 +150,7 @@ func TestReadAgain(t *testing.T) {
 		{"reading it already", StatusReading, []ReadingDates{{"2026-12-01", ""}}, []string{"2026-12-01/"}, StatusReading},
 		{"changed on another page", StatusWanted, []ReadingDates{{"2020-01-01", "2020-02-01"}},
 			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
-		{"status cleared on another page", StatusNone, nil, []string{"2026-12-27/", "/"}, StatusReading},
+		{"status cleared on another page", StatusNone, nil, []string{"2026-12-27/"}, StatusReading},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, db, uid := newRegroupService(t)

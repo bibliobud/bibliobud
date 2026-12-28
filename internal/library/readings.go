@@ -97,7 +97,9 @@ func readingsOf(ctx context.Context, q queryer, userID, workID int64) ([]Reading
 }
 
 // AddReading records a time the user read a book. If the book isn't in the
-// user's library yet, it is added first (the anchor rule). It returns a
+// user's library yet, it is added first (the anchor rule). If a time with the
+// same dates is there already, as when a form is sent twice, it returns that
+// one. Without dates, it always adds one. It returns a
 // *ValidationError for a bad date and ErrBookNotFound if the book doesn't
 // exist.
 func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d ReadingDates) (Reading, error) {
@@ -113,7 +115,7 @@ func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d Readin
 	if err != nil {
 		return Reading{}, err
 	}
-	r, err := insertReading(ctx, tx, userID, workID, d)
+	r, err := ensureReading(ctx, tx, userID, workID, d)
 	if err != nil {
 		return Reading{}, err
 	}
@@ -121,6 +123,22 @@ func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d Readin
 		return Reading{}, fmt.Errorf("library: commit add reading: %w", err)
 	}
 	return r, nil
+}
+
+// ensureReading returns the user's reading of a work with exactly these dates,
+// and adds it if there is none. Several can have no dates, so it always adds
+// one of those.
+func ensureReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d ReadingDates) (Reading, error) {
+	if d != (ReadingDates{}) {
+		readings, err := readingsOf(ctx, tx, userID, workID)
+		if err != nil {
+			return Reading{}, err
+		}
+		if i := slices.IndexFunc(readings, func(r Reading) bool { return r.ReadingDates == d }); i >= 0 {
+			return readings[i], nil
+		}
+	}
+	return insertReading(ctx, tx, userID, workID, d)
 }
 
 // insertReading stores a reading, already validated, of a work that is in
@@ -210,12 +228,13 @@ func patchNewestReading(ctx context.Context, tx *sql.Tx, userID, workID int64, p
 func (st Status) CanReadAgain() bool { return st == StatusRead || st == StatusDNF }
 
 // ReadAgain starts a book again: its status becomes "reading", and it gets a
-// reading that starts today. If no earlier reading was recorded, one without
-// dates is added first, so that the earlier time still counts. If the status is
-// "reading" already, as when the button is pressed twice, nothing changes. Any
-// other status will do, because the page that offered it can be out of date. An
-// unfinished reading that started today is used again: someone went back to
-// another status by mistake. It returns ErrNotInLibrary if the book isn't there.
+// reading that starts today. If the user was done with the book but no reading
+// was recorded, one without dates is added first, so that the earlier time still
+// counts. If the status is "reading" already, as when the button is pressed
+// twice, nothing changes. Any other status will do, because the page that
+// offered it can be out of date. An unfinished reading that started today is
+// used again: someone went back to another status by mistake. It returns
+// ErrNotInLibrary if the book isn't there.
 func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -230,22 +249,18 @@ func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 	if err != nil || e.Status == StatusReading {
 		return err
 	}
+	if e.Status.CanReadAgain() {
+		if err := addUndated(ctx, tx, userID, workID, 1); err != nil {
+			return err
+		}
+	}
 	e.Status = StatusReading
 	if err := saveEntry(ctx, tx, userID, workID, e); err != nil {
 		return err
 	}
-	if err := addUndated(ctx, tx, userID, workID, 1); err != nil {
-		return err
-	}
 	today := ReadingDates{StartedOn: s.now().Format(dateLayout)}
-	readings, err := readingsOf(ctx, tx, userID, workID)
-	if err != nil {
+	if _, err := ensureReading(ctx, tx, userID, workID, today); err != nil {
 		return err
-	}
-	if !slices.ContainsFunc(readings, func(r Reading) bool { return r.ReadingDates == today }) {
-		if _, err := insertReading(ctx, tx, userID, workID, today); err != nil {
-			return err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: commit read again: %w", err)

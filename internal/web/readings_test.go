@@ -75,8 +75,11 @@ func TestReadingsOnBookPage(t *testing.T) {
 	rt := newReadingTest(t)
 	may := url.Values{"started_on": {"2025-05-03"}, "finished_on": {"2025-06-01"}}
 
-	// Adding one adds the book to the library. Dates are optional.
-	wantRedirect(t, post(t, rt.mux, rt.path+"/readings", may, rt.cookie()), rt.path+"?notice=saved")
+	// Adding one adds the book to the library. Dates are optional. Sent twice,
+	// it is there once.
+	for range 2 {
+		wantRedirect(t, post(t, rt.mux, rt.path+"/readings", may, rt.cookie()), rt.path+"?notice=saved")
+	}
 	body := wantHTML(t, post(t, rt.mux, rt.path+"/readings", url.Values{"started_on": {""}, "finished_on": {""}}, rt.hx()), http.StatusOK)
 	rt.wantNames("3 May 2025 to 1 June 2025", "Dates not recorded")
 	wantContains(t, readingList(t, body), "<summary>3 May 2025 to 1 June 2025</summary>", "<summary>Dates not recorded</summary>")
