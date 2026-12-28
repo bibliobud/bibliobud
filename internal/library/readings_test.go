@@ -133,6 +133,41 @@ func TestUpdateNewestReading(t *testing.T) {
 	}
 }
 
+// A Patch can say which reading its dates are for, so that a page that is out
+// of date doesn't change another one.
+func TestUpdateNamedReading(t *testing.T) {
+	s, _, me, they, book := twoReaders(t)
+	update := func(reading int64, started, finished string) error {
+		t.Helper()
+		_, _, err := s.Update(t.Context(), me, book, Patch{Reading: &reading, StartedOn: &started, FinishedOn: &finished})
+		return err
+	}
+	mine := must[Detail](t)(s.Get(t.Context(), me, book)).Readings
+	theirs := must[Detail](t)(s.Get(t.Context(), they, book)).Readings
+	older := mine[1].ID
+	if err := update(older, "2020-01-01", "2020-02-02"); err != nil {
+		t.Fatal(err)
+	}
+	wantReadings(t, s, me, book, "2022-01-01/2022-02-01", "2020-01-01/2020-02-02")
+
+	// 0 is a new one, if it has a date. Sent again with more, it is the same.
+	for _, finished := range []string{"", "", "2024-02-01", ""} {
+		if err := errors.Join(update(0, "", ""), update(0, "2024-01-01", finished)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"2024-01-01/2024-02-01", "2022-01-01/2022-02-01", "2020-01-01/2020-02-02"}
+	wantReadings(t, s, me, book, want...)
+
+	for _, id := range []int64{theirs[0].ID, 999, -1} {
+		if err := update(id, "2000-01-01", ""); !errors.Is(err, ErrReadingNotFound) {
+			t.Errorf("reading %d: %v, want ErrReadingNotFound", id, err)
+		}
+	}
+	wantReadings(t, s, me, book, want...)
+	wantReadings(t, s, they, book, "2023-01-01/2023-02-01", "2021-01-01/2021-02-01")
+}
+
 // Nothing I do to a book changes what someone else recorded about it, or
 // puts it in my export.
 func TestReadingsOfTwoPeople(t *testing.T) {
@@ -219,6 +254,9 @@ func TestImportReadings(t *testing.T) {
 			have: []ReadingDates{{"2024-01-01", ""}, {"2024-01-01", "2024-03-01"}},
 			in:   ImportEntry{Reading: ReadingDates{"2024-01-01", "2024-02-01"}},
 			want: []string{"2024-01-01/2024-03-01", "2024-01-01/2024-02-01"}},
+		{name: "two that could be it", have: []ReadingDates{{"2024-03-01", ""}, {"", "2024-02-01"}},
+			in:   ImportEntry{Reading: ReadingDates{"2024-03-01", "2024-02-01"}},
+			want: []string{"/2024-02-01", "2024-03-01/2024-02-01"}},
 		{name: "dates for a reading without", have: []ReadingDates{{}, {"2020-01-01", ""}},
 			in:   ImportEntry{Reading: ReadingDates{"2024-01-01", "2024-02-01"}},
 			want: []string{"2024-01-01/2024-02-01", "2020-01-01/"}},
@@ -241,7 +279,8 @@ func TestImportReadings(t *testing.T) {
 		})
 	}
 	s, db, uid := newService(t)
-	if _, err := s.Import(t.Context(), uid, insertBook(t, db, "Dune"), ImportEntry{Reading: ReadingDates{StartedOn: "x"}}); !isField(err, "started_on") {
+	book := insertBook(t, db, "Dune")
+	if _, err := s.Import(t.Context(), uid, book, ImportEntry{Reading: ReadingDates{StartedOn: "x"}}); !isField(err, "started_on") {
 		t.Errorf("a bad date: %v", err)
 	}
 }

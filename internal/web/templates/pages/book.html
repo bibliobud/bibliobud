@@ -228,6 +228,8 @@
       </select>
       {{- with index $d.EntryErrors "rating"}}<p class="field-error" id="rating-error">{{.}}</p>{{end}}
     </div>
+    {{- /* So that Save can't change a newer reading, added meanwhile. */}}
+    <input type="hidden" name="reading" value="{{$d.EntryForm.Reading}}">
     <div class="field">
       <label for="started_on">Started</label>
       <input id="started_on" name="started_on" type="date" value="{{$d.EntryForm.StartedOn}}"{{with index $d.EntryErrors "started_on"}} aria-invalid="true" aria-describedby="started_on-error"{{end}}>

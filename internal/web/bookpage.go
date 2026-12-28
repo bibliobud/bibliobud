@@ -24,6 +24,7 @@ import (
 // errors.
 type entryForm struct {
 	Rating     string
+	Reading    int64 // the reading that the dates are of, 0 for a new one
 	StartedOn  string
 	FinishedOn string
 	Notes      string
@@ -110,6 +111,9 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 		data.Entry = d
 		data.EntryForm = entryForm{
 			StartedOn: d.StartedOn, FinishedOn: d.FinishedOn, Notes: d.Notes,
+		}
+		if len(d.Readings) > 0 {
+			data.EntryForm.Reading = d.Readings[0].ID
 		}
 		if d.Rating != 0 {
 			data.EntryForm.Rating = fmt.Sprint(d.Rating)
@@ -240,7 +244,8 @@ func (s *Web) readBookForm(w http.ResponseWriter, r *http.Request) (int64, bool)
 // libraryErr handles an error from a library write: a missing book,
 // copy, shelf or tag gets the 404 page, anything else the 500 page.
 func (s *Web) libraryErr(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, library.ErrBookNotFound) || errors.Is(err, library.ErrNotInLibrary) || errors.Is(err, library.ErrCopyNotFound) ||
+	if errors.Is(err, library.ErrBookNotFound) || errors.Is(err, library.ErrNotInLibrary) ||
+		errors.Is(err, library.ErrReadingNotFound) || errors.Is(err, library.ErrCopyNotFound) ||
 		errors.Is(err, library.ErrShelfNotFound) || errors.Is(err, library.ErrTagNotFound) {
 		s.notFound(w, r)
 		return
@@ -294,7 +299,7 @@ func ratingChoices(current library.Rating) []library.Rating {
 	return choices
 }
 
-// readEntryForm copies the entry fields that f posted (rating,
+// readEntryForm copies the entry fields that f posted (rating, reading,
 // started_on, finished_on, notes) into form and returns a Patch of just
 // the posted fields, status included. Fields f didn't post are left
 // alone in both.
@@ -316,6 +321,13 @@ func readEntryForm(f url.Values, form *entryForm) library.Patch {
 		}
 		p.Rating = &rating
 	}
+	if f.Has("reading") {
+		id, err := strconv.ParseInt(f.Get("reading"), 10, 64)
+		if err != nil {
+			id = -1 // no such reading
+		}
+		form.Reading, p.Reading = id, &id
+	}
 	if f.Has("started_on") {
 		v := f.Get("started_on")
 		form.StartedOn, p.StartedOn = v, &v
@@ -332,7 +344,7 @@ func readEntryForm(f url.Values, form *entryForm) library.Patch {
 }
 
 // updateEntry serves POST /books/{id}/entry. It changes only the fields
-// the form posted (status, rating, started_on, finished_on, notes), so
+// the form posted (status, rating, reading, started_on, finished_on, notes), so
 // the status buttons and the details form can be separate forms. It adds
 // the book to the library if it isn't there.
 func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {

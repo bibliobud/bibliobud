@@ -177,20 +177,44 @@ func (s *Service) DeleteReading(ctx context.Context, userID, readingID int64) er
 	return nil
 }
 
-// setNewestReading gives the user's newest reading of a work these dates,
-// already validated. If there are no readings, it adds one, unless both
-// dates are empty.
-func setNewestReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d ReadingDates) error {
+// patchReading writes the dates of p, already validated, to the reading that
+// p names. A new reading needs a date. If the same time is there already, as
+// when a form is sent twice, that one is filled instead. It returns
+// ErrReadingNotFound if the reading is gone.
+func patchReading(ctx context.Context, tx *sql.Tx, userID, workID int64, p Patch) error {
 	readings, err := readingsOf(ctx, tx, userID, workID)
 	if err != nil {
 		return err
 	}
+	var r Reading // the one to change; ID 0 for a new one
 	switch {
-	case len(readings) > 0:
-		_, err = updateReading(ctx, tx, userID, readings[0].ID, d)
-	case d != ReadingDates{}:
-		_, err = insertReading(ctx, tx, userID, workID, d)
+	case p.Reading == nil && len(readings) > 0:
+		r = readings[0]
+	case p.Reading != nil && *p.Reading != 0:
+		i := slices.IndexFunc(readings, func(r Reading) bool { return r.ID == *p.Reading })
+		if i < 0 {
+			return ErrReadingNotFound
+		}
+		r = readings[i]
 	}
+	if p.StartedOn != nil {
+		r.StartedOn = *p.StartedOn
+	}
+	if p.FinishedOn != nil {
+		r.FinishedOn = *p.FinishedOn
+	}
+	if r.ID != 0 {
+		_, err = updateReading(ctx, tx, userID, r.ID, r.ReadingDates)
+		return err
+	}
+	if r.ReadingDates == (ReadingDates{}) {
+		return nil
+	}
+	if i := slices.IndexFunc(readings, func(o Reading) bool { return o.sameTime(r.ReadingDates) }); i >= 0 {
+		_, err = updateReading(ctx, tx, userID, readings[i].ID, r.filledFrom(readings[i].ReadingDates))
+		return err
+	}
+	_, err = insertReading(ctx, tx, userID, workID, r.ReadingDates)
 	return err
 }
 
@@ -238,6 +262,9 @@ func importReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d Read
 	}
 	find := func(match func(ReadingDates) bool) int {
 		return slices.IndexFunc(readings, func(r Reading) bool { return match(r.ReadingDates) })
+	}
+	if find(func(r ReadingDates) bool { return r == d }) >= 0 {
+		return "", nil
 	}
 	same, sharing := find(d.sameTime), find(d.sharesDate)
 	undated := find(func(r ReadingDates) bool { return r == ReadingDates{} })

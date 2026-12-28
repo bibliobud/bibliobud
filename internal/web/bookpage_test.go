@@ -125,6 +125,44 @@ func TestUpdateEntry(t *testing.T) {
 
 }
 
+// TestStaleEntryForm saves a page that was opened before another reading was
+// added: the new one stays as it is.
+func TestStaleEntryForm(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	lib := library.New(e.db)
+	add := func(started string) library.Reading {
+		t.Helper()
+		r, err := lib.AddReading(t.Context(), e.user.ID, id, library.ReadingDates{StartedOn: started})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	old := add("2019-01-01")
+	hidden := fmt.Sprintf(`name="reading" value="%d"`, old.ID)
+	wantContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), hidden)
+	newer := add("2025-01-01")
+	form := url.Values{"reading": {fmt.Sprint(old.ID)}, "rating": {"4"}, "started_on": {"2019-01-01"}, "finished_on": {"2019-02-01"}, "notes": {""}}
+	wantRedirect(t, post(t, e.mux, path+"/entry", form, e.cookie()), path+"?notice=saved")
+	d, err := lib.Get(t.Context(), e.user.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Readings) != 2 || d.Readings[0] != newer || d.Readings[1].FinishedOn != "2019-02-01" || d.Rating != 4 {
+		t.Errorf("entry = %+v, want the 2025 reading unchanged", d)
+	}
+
+	// An error keeps the reading that the form was for.
+	form.Set("finished_on", "2019-02-30")
+	wantContains(t, wantHTML(t, post(t, e.mux, path+"/entry", form, e.hx()), http.StatusUnprocessableEntity), hidden)
+	for _, reading := range []string{"999", "x"} {
+		form = url.Values{"reading": {reading}, "started_on": {"2024-01-01"}}
+		wantHTML(t, post(t, e.mux, path+"/entry", form, e.hx()), http.StatusNotFound)
+	}
+}
+
 // TestRatingChoices checks that the form offers every half, and keeps a
 // stored rating between two of them when only the notes change.
 func TestRatingChoices(t *testing.T) {
