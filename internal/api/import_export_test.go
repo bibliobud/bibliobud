@@ -3,10 +3,12 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,10 +133,17 @@ func TestImportAPIErrors(t *testing.T) {
 //	{"format":"bibliobud","version":2,"exported_at":"...","user":{...},
 //	 "shelves":[{"id":1,"name":"Favourites","position":0,"book_count":1}, ...],
 //	 "tags":[...], "library":[{"book":{...},"status":"read",...,"editions":[...],
+//	 "readings":[{"id":7,"started_on":"2024-01-02","finished_on":null}, ...],
 //	 "copies":[...],"shelves":[...],"tags":[...]}]}
 func TestExportAPI(t *testing.T) {
 	srv := newServer(t)
 	upload(t, srv, "/import/hardcover", "file", readFile(t, "../importer/hardcover/testdata/hardcover.csv"))
+
+	// Read the first book a second time.
+	var before exportJSON
+	decode(t, request(t, srv, "GET", Prefix+"/export", srv.token, ""), http.StatusOK, &before)
+	decode(t, request(t, srv, "POST", fmt.Sprintf("%s/library/%d/readings", Prefix, *before.Library[0].Book.ID), srv.token,
+		`{"started_on": "2025-05-03"}`), http.StatusCreated, nil)
 
 	resp := request(t, srv, "GET", Prefix+"/export", srv.token, "")
 	if resp.StatusCode != http.StatusOK {
@@ -160,6 +169,17 @@ func TestExportAPI(t *testing.T) {
 
 	if first.Rating == nil || *first.Rating != 4.5 {
 		t.Errorf("rating = %v, want Hardcover's 4.5", first.Rating)
+	}
+
+	var dates []string
+	for _, r := range first.Readings {
+		dates = append(dates, deref(r.StartedOn)+"/"+deref(r.FinishedOn))
+	}
+	if want := []string{"2025-05-03/", "2022-12-01/2022-12-31"}; !slices.Equal(dates, want) {
+		t.Errorf("readings = %q, want %q", dates, want)
+	}
+	if deref(first.StartedOn) != "2025-05-03" || first.FinishedOn != nil {
+		t.Errorf("dates = %v, %v; want the newest reading's", first.StartedOn, first.FinishedOn)
 	}
 
 	// Empty library: arrays, not null.

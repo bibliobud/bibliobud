@@ -32,7 +32,7 @@ func TestParseFixture(t *testing.T) {
 			Row: 2, ISBN13: "9780000000057", ISBN10: "0000000051", Title: "The Gate of Stars",
 			Authors: []string{"Ann Author", "Bo Writer", "Cy Penn"}, Publisher: "Invented Press",
 			Year: 2001, Pages: 320, Status: library.StatusRead, Rating: 5,
-			FinishedOn: "2023-04-02", AddedOn: "2023-01-15",
+			FinishedOn: "2023-04-02", ReadCount: 2, AddedOn: "2023-01-15",
 			Notes:   "signed by the author\n\nLoved it.\nTwice.",
 			Shelves: []string{"favourites"}, Owned: true, Format: "paperback",
 		},
@@ -53,12 +53,12 @@ func TestParseFixture(t *testing.T) {
 		{
 			Row: 6, ISBN13: "9780000000019", ISBN10: "0000000019", Title: "Shared Shelf Story",
 			Authors: []string{"Gil Page"}, Publisher: "Invented Press", Year: 2010, Pages: 250,
-			Status: library.StatusRead, Rating: 4, FinishedOn: "2022-12-31", AddedOn: "2022-11-02",
+			Status: library.StatusRead, Rating: 4, FinishedOn: "2022-12-31", ReadCount: 1, AddedOn: "2022-11-02",
 			Owned: true, Format: "hardcover",
 		},
 		{
 			Row: 7, Title: "Odd Rating", Authors: []string{"Hal Serif"},
-			Status: library.StatusRead, AddedOn: "2023-05-05",
+			Status: library.StatusRead, ReadCount: 1, AddedOn: "2023-05-05",
 		},
 	}
 	if len(recs) != len(want) {

@@ -125,8 +125,8 @@ func (s *Service) JoinWorks(ctx context.Context, bookID, into int64, shown *Join
 // For each person with the work in their library:
 //
 //   - Copies follow their edition.
-//   - The details (status, rating, dates, notes), shelves and tags follow
-//     the edition their entry shows.
+//   - The details (status, rating, notes), readings, shelves and tags
+//     follow the edition their entry shows.
 //   - If they then have copies on both sides, the side without the details
 //     gets a plain entry.
 //   - If they already had an entry for the other work, the two are joined
@@ -222,6 +222,9 @@ func (s *Service) regroupUser(ctx context.Context, tx *sql.Tx, userID int64, boo
 	if err := saveEntry(ctx, tx, userID, to, target); err != nil {
 		return err
 	}
+	if err := moveReadings(ctx, tx, userID, from, to); err != nil {
+		return err
+	}
 	for _, stmt := range []string{
 		`INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at)
 		 SELECT shelf_id, user_id, $1, added_at FROM shelf_books WHERE user_id = $2 AND work_id = $3
@@ -261,7 +264,8 @@ var progress = []Status{StatusNone, StatusWanted, StatusReading, StatusDNF, Stat
 // become one. The one whose status is further along stays (target if they
 // are equal) and its blanks are filled from the other. Values of the other
 // that differ are written into the notes, with the date, so nothing the
-// person recorded is lost. The notes can pass MaxNotes that way.
+// person recorded is lost. The notes can pass MaxNotes that way. Their
+// readings are joined by moveReadings.
 func joinEntries(target, moved Entry, today string) Entry {
 	keep, other := target, moved
 	if slices.Index(progress, moved.Status) > slices.Index(progress, target.Status) {
@@ -276,18 +280,6 @@ func joinEntries(target, moved Entry, today string) Entry {
 		keep.Rating = other.Rating
 	case other.Rating != 0 && other.Rating != keep.Rating:
 		lost = append(lost, fmt.Sprintf("rating %v", other.Rating))
-	}
-	for _, d := range []struct {
-		name string
-		keep *string
-		date string
-	}{{"started", &keep.StartedOn, other.StartedOn}, {"finished", &keep.FinishedOn, other.FinishedOn}} {
-		switch {
-		case *d.keep == "":
-			*d.keep = d.date
-		case d.date != "" && d.date != *d.keep:
-			lost = append(lost, d.name+" "+d.date)
-		}
 	}
 	keep.Notes = addNotes(keep.Notes, other.Notes)
 	if len(lost) > 0 {

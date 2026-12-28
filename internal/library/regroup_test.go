@@ -53,6 +53,9 @@ func describe(t *testing.T, s *Service, uid, bookID int64) string {
 		t.Fatal(err)
 	}
 	var parts []string
+	for _, r := range d.Readings {
+		parts = append(parts, fmt.Sprintf("reading %s to %s", r.StartedOn, r.FinishedOn))
+	}
 	for _, c := range d.Copies {
 		parts = append(parts, fmt.Sprintf("copy of %d", c.BookID))
 	}
@@ -62,7 +65,7 @@ func describe(t *testing.T, s *Service, uid, bookID int64) string {
 	for _, r := range d.Tags {
 		parts = append(parts, "tag "+r.Name)
 	}
-	return fmt.Sprintf("shows %d: %s %v %s %s %q; %s", d.Book.ID, d.Status, d.Rating, d.StartedOn, d.FinishedOn, d.Notes,
+	return fmt.Sprintf("shows %d: %s %v %q; %s", d.Book.ID, d.Status, d.Rating, d.Notes,
 		strings.Join(parts, ", "))
 }
 
@@ -85,7 +88,8 @@ func TestJoinAndMoveBack(t *testing.T) {
 		*id = u.ID
 	}
 	record(t, s, both, hard, "h", Patch{Status: ptr(StatusRead), Rating: ptr(Rating(4)), Notes: ptr("loved it")})
-	record(t, s, both, paper, "p", Patch{Status: ptr(StatusWanted), Rating: ptr(Rating(3)), StartedOn: ptr("2024-01-02"), Notes: ptr("for the train")})
+	record(t, s, both, paper, "p", Patch{Status: ptr(StatusWanted), Rating: ptr(Rating(3)), Notes: ptr("for the train")})
+	must[Reading](t)(s.AddReading(ctx, both, paper, ReadingDates{StartedOn: "2024-01-02"}))
 	record(t, s, onlyHard, hard, "h", Patch{Rating: ptr(Rating(5))})
 	record(t, s, onlyPaper, paper, "p", Patch{Status: ptr(StatusReading), Notes: ptr("mine")})
 	if _, _, err := s.Update(ctx, tracks, paper, Patch{Status: ptr(StatusWanted)}); err != nil {
@@ -96,11 +100,11 @@ func TestJoinAndMoveBack(t *testing.T) {
 	if err := s.JoinWorks(ctx, paper, hard, nil); err != nil {
 		t.Fatal(err)
 	}
-	joined := fmt.Sprintf("shows %d: read 4 2024-01-02  %q; copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h, tag p",
+	joined := fmt.Sprintf("shows %d: read 4 %q; reading 2024-01-02 to , copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h, tag p",
 		hard, "loved it\n\nfor the train\n\nJoined on 2026-12-27 from Weyward: A Novel: status want to read, rating 3.", hard, paper)
-	mine := fmt.Sprintf("shows %d: reading 0   %q; copy of %d, shelf all, shelf p, tag p", paper, "mine", paper)
-	wanted := fmt.Sprintf("shows %d: wanted 0   %q; ", paper, "")
-	five := fmt.Sprintf("shows %d:  5   %q; copy of %d, shelf all, shelf h, tag h", hard, "", hard)
+	mine := fmt.Sprintf("shows %d: reading 0 %q; copy of %d, shelf all, shelf p, tag p", paper, "mine", paper)
+	wanted := fmt.Sprintf("shows %d: wanted 0 %q; ", paper, "")
+	five := fmt.Sprintf("shows %d:  5 %q; copy of %d, shelf all, shelf h, tag h", hard, "", hard)
 	for _, book := range []int64{hard, paper} { // either edition finds the one entry
 		wantEntry(t, s, both, book, joined)
 		wantEntry(t, s, onlyHard, book, five)
@@ -122,7 +126,7 @@ func TestJoinAndMoveBack(t *testing.T) {
 		t.Fatal("the paperback didn't move")
 	}
 	wantEntry(t, s, both, hard, strings.Replace(joined, fmt.Sprintf(", copy of %d", paper), "", 1))
-	wantEntry(t, s, both, paper, fmt.Sprintf("shows %d:  0   %q; copy of %d", paper, "", paper))
+	wantEntry(t, s, both, paper, fmt.Sprintf("shows %d:  0 %q; copy of %d", paper, "", paper))
 	wantEntry(t, s, onlyHard, hard, five)
 	wantEntry(t, s, onlyHard, paper, "none")
 	wantEntry(t, s, onlyPaper, paper, mine)
@@ -152,8 +156,8 @@ func TestMoveShownEdition(t *testing.T) {
 	if err := s.MoveEdition(ctx, uid, owner, shown, 0); err != nil {
 		t.Fatal(err)
 	}
-	wantEntry(t, s, uid, shown, fmt.Sprintf("shows %d: read 0   %q; copy of %d, shelf a, shelf all, tag a", shown, "n", shown))
-	wantEntry(t, s, uid, second, fmt.Sprintf("shows %d:  0   %q; copy of %d, copy of %d", third, "", third, second))
+	wantEntry(t, s, uid, shown, fmt.Sprintf("shows %d: read 0 %q; copy of %d, shelf a, shelf all, tag a", shown, "n", shown))
+	wantEntry(t, s, uid, second, fmt.Sprintf("shows %d:  0 %q; copy of %d, copy of %d", third, "", third, second))
 	for _, id := range []int64{shown, second} {
 		if d, _ := s.Get(ctx, uid, id); !d.AddedAt.Equal(before.AddedAt) {
 			t.Errorf("book %d: added_at = %v, want %v", id, d.AddedAt, before.AddedAt)
@@ -177,14 +181,14 @@ func TestMoveCopyToExistingEntry(t *testing.T) {
 	if err := s.MoveEdition(ctx, uid, owner, a2, b); err != nil {
 		t.Fatal(err)
 	}
-	wantEntry(t, s, uid, a, fmt.Sprintf("shows %d:  2   %q; copy of %d, shelf a, shelf all, tag a", a, "", a))
-	wantEntry(t, s, uid, b, fmt.Sprintf("shows %d:  5   %q; copy of %d, copy of %d, shelf all, shelf b, tag b", b, "", b, a2))
+	wantEntry(t, s, uid, a, fmt.Sprintf("shows %d:  2 %q; copy of %d, shelf a, shelf all, tag a", a, "", a))
+	wantEntry(t, s, uid, b, fmt.Sprintf("shows %d:  5 %q; copy of %d, copy of %d, shelf all, shelf b, tag b", b, "", b, a2))
 }
 
 func TestJoinEntries(t *testing.T) {
 	early, late := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	entry := func(id int64, st Status, rating Rating, started, finished, notes string, added time.Time) Entry {
-		e := Entry{Status: st, Rating: rating, StartedOn: started, FinishedOn: finished, Notes: notes, AddedAt: added}
+	entry := func(id int64, st Status, rating Rating, notes string, added time.Time) Entry {
+		e := Entry{Status: st, Rating: rating, Notes: notes, AddedAt: added}
 		e.Book.ID, e.Book.Title = id, fmt.Sprintf("T%d", id)
 		if id == 2 {
 			e.Book.ISBN13 = "9781250288974"
@@ -196,21 +200,21 @@ func TestJoinEntries(t *testing.T) {
 		target, moved, want Entry
 	}{
 		{"blanks are filled",
-			entry(1, StatusRead, 0, "", "", "", late),
-			entry(2, StatusNone, 3, "2024-01-01", "2024-02-01", "n", early),
-			entry(1, StatusRead, 3, "2024-01-01", "2024-02-01", "n", early)},
+			entry(1, StatusRead, 0, "", late),
+			entry(2, StatusNone, 3, "n", early),
+			entry(1, StatusRead, 3, "n", early)},
 		{"further along wins, whichever side",
-			entry(1, StatusReading, 2, "2024-01-01", "", "", early),
-			entry(2, StatusDNF, 4, "2024-03-01", "", "", late),
-			entry(2, StatusDNF, 4, "2024-03-01", "", "Joined on 2026-12-27 from T1: status reading, rating 2, started 2024-01-01.", early)},
+			entry(1, StatusReading, 2, "", early),
+			entry(2, StatusDNF, 4, "", late),
+			entry(2, StatusDNF, 4, "Joined on 2026-12-27 from T1: status reading, rating 2.", early)},
 		{"a tie keeps the target's",
-			entry(1, StatusRead, 4.5, "", "2024-02-02", "same", early),
-			entry(2, StatusRead, 3.5, "", "2024-02-01", "same", late),
-			entry(1, StatusRead, 4.5, "", "2024-02-02", "same\n\nJoined on 2026-12-27 from T2 (ISBN 9781250288974): rating 3.5, finished 2024-02-01.", early)},
+			entry(1, StatusRead, 4.5, "same", early),
+			entry(2, StatusRead, 3.5, "same", late),
+			entry(1, StatusRead, 4.5, "same\n\nJoined on 2026-12-27 from T2 (ISBN 9781250288974): rating 3.5.", early)},
 		{"equal values leave no line",
-			entry(1, StatusRead, 5, "2024-01-01", "", "a", early),
-			entry(2, StatusRead, 5, "2024-01-01", "", "b", early),
-			entry(1, StatusRead, 5, "2024-01-01", "", "a\n\nb", early)},
+			entry(1, StatusRead, 5, "a", early),
+			entry(2, StatusRead, 5, "b", early),
+			entry(1, StatusRead, 5, "a\n\nb", early)},
 	} {
 		got := joinEntries(tt.target, tt.moved, "2026-12-27")
 		if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", tt.want) {
@@ -435,13 +439,13 @@ func TestImportFillOnly(t *testing.T) {
 	paper := addEdition(t, db, hard, "P")
 	record(t, s, uid, hard, "h", Patch{Status: ptr(StatusWanted), Rating: ptr(Rating(4)), Notes: ptr("one")})
 	second := ImportEntry{FillOnly: true, Copy: &CopyInput{}, Shelves: []string{"p"}, Patch: Patch{
-		Status: ptr(StatusRead), Rating: ptr(Rating(4)), FinishedOn: ptr("2024-02-01"), Notes: ptr("two")}}
+		Status: ptr(StatusRead), Rating: ptr(Rating(4)), Notes: ptr("two")}, Reading: ReadingDates{FinishedOn: "2024-02-01"}}
 	for range 2 {
 		got, err := s.Import(ctx, uid, paper, second)
 		if err != nil || got.Created || !slices.Equal(got.Kept, []string{"status “Read” (kept “Want to read”)"}) {
 			t.Fatalf("Import = %+v, %v", got, err)
 		}
-		wantEntry(t, s, uid, paper, fmt.Sprintf("shows %d: wanted 4  2024-02-01 %q; copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h",
+		wantEntry(t, s, uid, paper, fmt.Sprintf("shows %d: wanted 4 %q; reading  to 2024-02-01, copy of %d, copy of %d, shelf all, shelf h, shelf p, tag h",
 			hard, "one\n\ntwo", hard, paper))
 	}
 }
@@ -466,6 +470,7 @@ func TestRegroupLosesNothing(t *testing.T) {
 			name := fmt.Sprintf("u%db%d", u.ID, i)
 			record(t, s, u.ID, bookID, name, Patch{Status: ptr(progress[rnd.IntN(len(progress))]),
 				Rating: ptr(Rating(rnd.IntN(6))), Notes: ptr("note " + name)})
+			must[Reading](t)(s.AddReading(ctx, u.ID, bookID, ReadingDates{StartedOn: fmt.Sprintf("2024-%02d-%02d", len(userIDs), i+1)}))
 		}
 	}
 	copies := func() string {
@@ -477,7 +482,7 @@ func TestRegroupLosesNothing(t *testing.T) {
 		return out
 	}
 	before := copies()
-	names := count(t, db, `SELECT count(*) FROM tags`)
+	names := count(t, db, `SELECT count(*) FROM tags`) // one for each entry, as with the readings
 	for step := range 150 {
 		book, to := bookIDs[rnd.IntN(len(bookIDs))], int64(0)
 		if rnd.IntN(3) > 0 {
@@ -498,6 +503,7 @@ func TestRegroupLosesNothing(t *testing.T) {
 		for what, query := range map[string]string{
 			"tags on a book":       `SELECT count(DISTINCT tag_id) FROM book_tags`,
 			"shelves on a book":    `SELECT count(DISTINCT shelf_id) - 4 FROM shelf_books`, // each user also has "all"
+			"readings":             `SELECT count(DISTINCT started_on) FROM readings`,
 			"names found in notes": `SELECT count(*) FROM tags t WHERE EXISTS (SELECT 1 FROM user_books ub WHERE ub.user_id = t.user_id AND instr(ub.notes, 'note ' || t.name) > 0)`,
 		} {
 			if got := count(t, db, query); got != names {

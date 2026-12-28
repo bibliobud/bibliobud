@@ -53,7 +53,7 @@
   <form class="stack card" method="post" enctype="multipart/form-data">
     <h2>Import a library export</h2>
     <p class="field-hint">Importing the same file again is safe: books already in your library are updated, never doubled.
-      A rating in the file replaces yours. Empty fields in the file never clear what you have.</p>
+      A status or rating in the file replaces yours. A reading that you don't have is added, and dates that you have stay. Empty fields in the file never clear what you have.</p>
     {{- with $d.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
     <div class="field">
       <label for="file">CSV export</label>

@@ -96,6 +96,7 @@ func (f *fixture) tag(user int64, name string) int64 {
 
 const (
 	insertEntry     = `INSERT INTO user_books (user_id, work_id, book_id, added_at) VALUES ($1, $2, $3, $4)`
+	insertReading   = `INSERT INTO readings (user_id, work_id, started_on, finished_on) VALUES ($1, $2, $3, $4)`
 	insertCopy      = `INSERT INTO copies (user_id, work_id, book_id) VALUES ($1, $2, $3)`
 	insertShelfBook = `INSERT INTO shelf_books (shelf_id, user_id, work_id, added_at) VALUES ($1, $2, $3, $4)`
 	insertBookTag   = `INSERT INTO book_tags (user_id, work_id, tag_id) VALUES ($1, $2, $3)`
@@ -170,9 +171,9 @@ func TestUserBooksChecks(t *testing.T) {
 		f.fails(`UPDATE user_books SET rating = $1`, r)
 	}
 
-	f.exec(`UPDATE user_books SET started_on = $1, finished_on = $2`, "2026-01-01", "2026-02-01")
+	f.exec(insertReading, u, b.work, "2026-01-01", "2026-02-01")
 	var started, finished time.Time
-	if err := f.db.QueryRowContext(t.Context(), `SELECT started_on, finished_on FROM user_books`).Scan(&started, &finished); err != nil {
+	if err := f.db.QueryRowContext(t.Context(), `SELECT started_on, finished_on FROM readings`).Scan(&started, &finished); err != nil {
 		t.Fatal(err)
 	}
 	if !started.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) || finished.Month() != time.February {
@@ -254,6 +255,7 @@ func TestRemoveFromLibraryCascades(t *testing.T) {
 	f.addToLibrary(alice, b)
 	f.exec(insertCopy, alice, b.work, b.book)
 	f.exec(insertCopy, alice, b.work, b.book)
+	f.exec(insertReading, alice, b.work, nil, "2026-02-01")
 	f.exec(insertShelfBook, shelf, alice, b.work, now)
 	f.exec(insertBookTag, alice, b.work, tag)
 
@@ -261,6 +263,7 @@ func TestRemoveFromLibraryCascades(t *testing.T) {
 	bobShelf := f.shelf(bob, "s")
 	f.addToLibrary(bob, b)
 	f.exec(insertCopy, bob, b.work, b.book)
+	f.exec(insertReading, bob, b.work, nil, nil)
 	f.exec(insertShelfBook, bobShelf, bob, b.work, now)
 
 	f.exec(`DELETE FROM user_books WHERE user_id = $1 AND work_id = $2`, alice, b.work)
@@ -268,6 +271,7 @@ func TestRemoveFromLibraryCascades(t *testing.T) {
 	for table, want := range map[string]int{
 		"user_books":  1, // bob's
 		"copies":      1, // bob's
+		"readings":    1, // bob's
 		"shelf_books": 1, // bob's
 		"book_tags":   0,
 		"shelves":     2, // shelves and tags themselves stay

@@ -69,7 +69,7 @@ func TestUpdateChangesOnlySetFields(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, db, `SELECT count(*) FROM user_books
+	if n := count(t, db, `SELECT count(*) FROM user_books JOIN readings USING (user_id, work_id)
 		WHERE status IS NULL AND rating IS NULL AND started_on IS NULL AND finished_on IS NULL`); n != 1 {
 		t.Error("cleared fields are not all NULL")
 	}
@@ -243,7 +243,8 @@ func TestImportOntoExistingEntry(t *testing.T) {
 	linked := added.Add(time.Hour)
 	s.now = func() time.Time { return linked }
 	created, err := s.Import(ctx, uid, bid, ImportEntry{
-		Patch:   Patch{Status: ptr(StatusRead), FinishedOn: ptr("2024-02-03")},
+		Patch:   Patch{Status: ptr(StatusRead)},
+		Reading: ReadingDates{"2024-01-02", "2024-02-03"},
 		AddedAt: added.AddDate(-1, 0, 0),
 		Shelves: []string{"a", "b"}, Tags: []string{"x", "y"},
 	})
