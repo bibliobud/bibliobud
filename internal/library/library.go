@@ -1,13 +1,13 @@
-// Package library holds each user's library: entries (user_books), the
-// copies they own, and their shelves and tags.
+// Package library holds each user's library: entries (user_books), the times
+// they read each book, the copies they own, and their shelves and tags.
 //
 // The rules are in "Data model" and "Library" in docs/design.md. In
 // short: a library entry is for a work, the book in the general sense, and
 // each copy is of one edition of it. A work is in your library when its
-// user_books row exists (the anchor), and adding a copy, shelf entry or tag
-// creates that row if it's missing. Owned is derived from copies. Removing
-// a book is a hard delete that cascades to its copies, shelf entries and
-// tags. Shared books rows are only read.
+// user_books row exists (the anchor), and adding a reading, copy, shelf
+// entry or tag creates that row if it's missing. Owned is derived from
+// copies. Removing a book is a hard delete that cascades to its readings,
+// copies, shelf entries and tags. Shared books rows are only read.
 //
 // Callers know books by edition, so a bookID here is always an edition's
 // id. The exported methods accept any edition of the work, and turn it into
@@ -118,7 +118,7 @@ const dateLayout = "2006-01-02"
 
 // Entry is one work in a user's library. Book is the edition it shows,
 // which need not be one the user owns. Rating is 0 and the dates are ""
-// when unset; dates are YYYY-MM-DD.
+// when unset. The dates, YYYY-MM-DD, are those of the newest reading.
 type Entry struct {
 	Book       books.Book
 	Status     Status
@@ -140,10 +140,11 @@ type Ref struct {
 }
 
 // Detail is an entry with every edition of the work, and the user's
-// copies, shelves and tags. The slices are never nil.
+// readings (newest first), copies, shelves and tags. The slices are never nil.
 type Detail struct {
 	Entry
 	Editions []books.Book
+	Readings []Reading
 	Copies   []Copy
 	Shelves  []Ref
 	Tags     []Ref

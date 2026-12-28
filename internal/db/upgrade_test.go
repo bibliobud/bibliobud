@@ -74,7 +74,13 @@ func TestUpgradeKeepsEverything(t *testing.T) {
 		// Ratings became decimals: 4 is now 4.0.
 		{"user_books", `SELECT user_id, book_id, status, CAST(rating AS REAL) AS rating, started_on, finished_on,
 			notes, added_at FROM user_books`,
-			`SELECT user_id, book_id, status, rating, started_on, finished_on, notes, added_at FROM user_books`},
+			// The dates moved to the first reading.
+			`SELECT user_id, book_id, status, rating, started_on, finished_on, notes, added_at
+			 FROM user_books LEFT JOIN readings USING (user_id, work_id)`},
+		// An entry without dates has no reading.
+		{"readings", `SELECT user_id, book_id, started_on, finished_on FROM user_books
+			WHERE started_on IS NOT NULL OR finished_on IS NOT NULL`,
+			`SELECT user_id, b.id AS book_id, started_on, finished_on FROM readings JOIN books b USING (work_id)`},
 		{"copies", `SELECT id, user_id, book_id, format, condition, signed, acquired_on, notes FROM copies`, ""},
 		{"shelves", `SELECT id, user_id, name, position FROM shelves`, ""},
 		{"tags", `SELECT id, user_id, name FROM tags`, ""},

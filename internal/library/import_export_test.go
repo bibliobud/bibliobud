@@ -14,7 +14,8 @@ func TestImport(t *testing.T) {
 	book := insertBook(t, db, "Dune")
 	added := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC)
 	in := ImportEntry{
-		Patch:   Patch{Status: ptr(StatusRead), Rating: ptr(Rating(5)), FinishedOn: ptr("2020-06-01"), Notes: ptr("great")},
+		Patch:   Patch{Status: ptr(StatusRead), Rating: ptr(Rating(5)), Notes: ptr("great")},
+		Reading: ReadingDates{FinishedOn: "2020-06-01"},
 		AddedAt: added,
 		Shelves: []string{"Favourites", "sci-fi"},
 		Tags:    []string{"classic"},

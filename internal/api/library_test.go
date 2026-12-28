@@ -74,13 +74,14 @@ func TestLibraryEntry(t *testing.T) {
 		}
 	}
 
-	// PUT replaces: omitted fields are cleared.
+	// PUT replaces: omitted fields are cleared, except the dates.
 	var raw map[string]any
 	decode(t, request(t, srv, "PUT", path, srv.token, `{"status": "reading"}`), http.StatusOK, &raw)
-	for _, k := range []string{"rating", "started_on", "finished_on"} {
-		if raw[k] != nil {
-			t.Errorf("%s = %v after PUT without it, want null", k, raw[k])
-		}
+	if raw["rating"] != nil {
+		t.Errorf("rating = %v after PUT without it, want null", raw["rating"])
+	}
+	if raw["started_on"] != "2024-01-02" || raw["finished_on"] != "2024-02-01" {
+		t.Errorf("dates %v to %v after PUT without them, want them kept", raw["started_on"], raw["finished_on"])
 	}
 	if raw["status"] != "reading" || raw["notes"] != "" {
 		t.Errorf("status %v, notes %q", raw["status"], raw["notes"])
@@ -111,9 +112,14 @@ func TestLibraryEntry(t *testing.T) {
 	_, other := authtest.Login(t, srv.db)
 	wantError(t, request(t, srv, "GET", path, other, ""), 404, "not_in_library")
 
-	// GET shows the entry with its (empty) copies, shelves and tags.
+	// GET shows the entry with its (empty) readings, copies, shelves and tags.
+	var d detailJSON
+	decode(t, request(t, srv, "GET", path, srv.token, ""), http.StatusOK, &d)
+	for _, r := range d.Readings {
+		decode(t, request(t, srv, "DELETE", fmt.Sprintf("%s/readings/%d", Prefix, r.ID), srv.token, ""), http.StatusNoContent, nil)
+	}
 	decode(t, request(t, srv, "GET", path, srv.token, ""), http.StatusOK, &raw)
-	for _, k := range []string{"copies", "shelves", "tags"} {
+	for _, k := range []string{"readings", "copies", "shelves", "tags"} {
 		if v, ok := raw[k].([]any); !ok || len(v) != 0 {
 			t.Errorf("%s = %#v, want []", k, raw[k])
 		}
@@ -256,6 +262,9 @@ func TestLibraryRoutesNeedSignIn(t *testing.T) {
 		{"GET", "/library/1"},
 		{"PUT", "/library/1"},
 		{"DELETE", "/library/1"},
+		{"POST", "/library/1/readings"},
+		{"PUT", "/readings/1"},
+		{"DELETE", "/readings/1"},
 		{"POST", "/library/1/copies"},
 		{"PATCH", "/copies/1"},
 		{"DELETE", "/copies/1"},

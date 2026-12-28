@@ -27,6 +27,7 @@ import (
 const (
 	MaxRows         = 50000 // data rows in a file
 	MaxListedErrors = 1000  // row errors listed in a Result; the rest are only counted
+	maxReadCount    = 100   // readings added for a book's ReadCount
 )
 
 // Record is one row of an export, normalized by its source's parser.
@@ -47,6 +48,7 @@ type Record struct {
 	Rating     library.Rating // 0 for none
 	StartedOn  string         // YYYY-MM-DD
 	FinishedOn string         // YYYY-MM-DD
+	ReadCount  int            // how often the user read it; 0 if not given
 	AddedOn    string         // YYYY-MM-DD: when it was added at the source
 	Notes      string
 	Shelves    []string
@@ -267,6 +269,9 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 		}
 		res.addError(rec.Row, reason+", so this was left out: "+strings.Join(done.Kept, ", "))
 	}
+	if done.KeptDate != "" {
+		res.addError(rec.Row, "you have another date for this reading, so this was left out: "+done.KeptDate)
+	}
 	return b.ID, done.Created, nil
 }
 
@@ -295,11 +300,10 @@ func entryFor(rec Record) library.ImportEntry {
 	if rec.Rating != 0 {
 		in.Patch.Rating = &rec.Rating
 	}
-	if rec.StartedOn != "" {
-		in.Patch.StartedOn = &rec.StartedOn
-	}
-	if rec.FinishedOn != "" {
-		in.Patch.FinishedOn = &rec.FinishedOn
+	in.Reading = library.ReadingDates{StartedOn: rec.StartedOn, FinishedOn: rec.FinishedOn}
+	// Once says no more than the status and the dates do.
+	if rec.ReadCount > 1 {
+		in.ReadCount = min(rec.ReadCount, maxReadCount)
 	}
 	if notes := truncate(strings.TrimSpace(rec.Notes), library.MaxNotes); notes != "" {
 		in.Patch.Notes = &notes

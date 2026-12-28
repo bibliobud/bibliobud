@@ -39,13 +39,16 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Only the server's owner can regroup editions, with one exception: anyone can group an edition that is alone in its work and that nobody else has | Maintainer | 2026-12-26 |
 | When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
 | API requests name a work by one of its editions, because an emptied work's id can be reused | Maintainer | 2026-12-26 |
+| Every time someone reads a book is a record of its own, with a start and a finish date that can both be empty. Status, rating and notes stay on the entry. An entry had one of each date before | Maintainer | 2026-12-27 |
+| The status and the readings are independent: neither is worked out from the other | Maintainer | 2026-12-27 |
 | Ratings are stored as full decimals, exactly as given, and turned into stars only when shown. People choose halves for now | Maintainer | 2026-12-27 |
 
 ## Imports
 
 | Decision | By | When |
 |---|---|---|
-| An import replaces a rating that differs, as it does with status and dates, and lists each one it replaced | Task session, accepted | 2026-12-27 |
+| An import replaces a rating or a status that differs, and lists each rating it replaced. It never changes a reading's dates: before, the file's dates won | Task session, accepted; maintainer for the dates | 2026-12-27 |
+| The app isn't shaped around the limits of other services: an import brings over what a file has, as well as it fits. So a Goodreads read count becomes readings without dates | Maintainer | 2026-12-27 |
 | Imports support several sources; Hardcover's CSV ships alongside Goodreads | Maintainer | 2026-12-10 |
 | Each import source has its own label, never a shared one | Maintainer | 2026-12-26 |
 | The whole file is read before anything is saved, and each row is saved in its own transaction | Task session, accepted | 2026-12-10 |

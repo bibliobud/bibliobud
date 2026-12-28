@@ -14,8 +14,14 @@ import (
 // takes a book off a shelf or removes a tag, so importing the same file
 // twice changes nothing the second time.
 type ImportEntry struct {
-	// Patch holds the entry fields to set. Nil fields are left alone.
+	// Patch holds the entry fields to set, but not the dates: they go in
+	// Reading. Nil fields are left alone.
 	Patch Patch
+	// Reading is a time the user read the book, or empty. See importReading.
+	Reading ReadingDates
+	// ReadCount is how often the user read the book, if the file says so.
+	// Readings without dates are added until there are that many.
+	ReadCount int
 	// AddedAt is added_at for a new entry; zero means now. An existing
 	// entry keeps its own.
 	AddedAt time.Time
@@ -45,6 +51,9 @@ func (in ImportEntry) Validate() error {
 // normalize validates in and returns its shelf and tag names, normalized.
 func (in ImportEntry) normalize() (shelves, tags []string, err error) {
 	if err := in.Patch.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if err := in.Reading.Validate(); err != nil {
 		return nil, nil, err
 	}
 	if in.Copy != nil {
@@ -85,6 +94,9 @@ type Imported struct {
 	// Kept lists the values that were left out then, because the entry has
 	// another, for people to read: "rating 3 (kept 4)".
 	Kept []string
+	// KeptDate is the same for a date of Reading, or "": the user has a
+	// reading that shares its other date.
+	KeptDate string
 	// ReplacedRating is the rating the entry had, if in's replaced a
 	// different one. The user may have set it by hand.
 	ReplacedRating Rating
@@ -139,6 +151,12 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	if _, err := s.applyPatch(ctx, tx, userID, workID, patch); err != nil {
 		return Imported{}, err
 	}
+	if out.KeptDate, err = importReading(ctx, tx, userID, workID, in.Reading); err != nil {
+		return Imported{}, err
+	}
+	if err := importReadCount(ctx, tx, userID, workID, in.ReadCount); err != nil {
+		return Imported{}, err
+	}
 	for _, name := range shelfNames {
 		if _, err := s.linkNamed(ctx, tx, userID, Shelf, name, workID); err != nil {
 			return Imported{}, err
@@ -163,37 +181,18 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 // fillOnly returns the part of p that fills blanks of e, with p's notes
 // added after e's, and describes the values it left out.
 func (p Patch) fillOnly(e Entry) (fill Patch, kept []string) {
-	leftOut := func(field, given, has string) {
-		if given != has {
-			kept = append(kept, fmt.Sprintf("%s %s (kept %s)", field, given, has))
-		}
-	}
 	if p.Status != nil {
 		if e.Status == StatusNone {
 			fill.Status = p.Status
-		} else {
-			leftOut("status", "“"+p.Status.Label()+"”", "“"+e.Status.Label()+"”")
+		} else if *p.Status != e.Status {
+			kept = append(kept, leftOut("status", "“"+p.Status.Label()+"”", "“"+e.Status.Label()+"”"))
 		}
 	}
 	if p.Rating != nil {
 		if e.Rating == 0 {
 			fill.Rating = p.Rating
-		} else {
-			leftOut("rating", fmt.Sprint(*p.Rating), fmt.Sprint(e.Rating))
-		}
-	}
-	if p.StartedOn != nil {
-		if e.StartedOn == "" {
-			fill.StartedOn = p.StartedOn
-		} else {
-			leftOut("start date", dateLabel(*p.StartedOn), dateLabel(e.StartedOn))
-		}
-	}
-	if p.FinishedOn != nil {
-		if e.FinishedOn == "" {
-			fill.FinishedOn = p.FinishedOn
-		} else {
-			leftOut("finish date", dateLabel(*p.FinishedOn), dateLabel(e.FinishedOn))
+		} else if *p.Rating != e.Rating {
+			kept = append(kept, leftOut("rating", fmt.Sprint(*p.Rating), fmt.Sprint(e.Rating)))
 		}
 	}
 	if p.Notes != nil {
@@ -203,17 +202,23 @@ func (p Patch) fillOnly(e Entry) (fill Patch, kept []string) {
 	return fill, kept
 }
 
+// leftOut describes a value of a file that an import left out, for people to
+// read: "rating 3 (kept 4)".
+func leftOut(field, given, has string) string {
+	return fmt.Sprintf("%s %s (kept %s)", field, given, has)
+}
+
 // Export is everything a user has in their library.
 type Export struct {
-	// Entries is every entry with its editions, copies, shelves and tags,
-	// oldest first. The slices are never nil.
+	// Entries is every entry with its editions, readings, copies, shelves
+	// and tags, oldest first. The slices are never nil.
 	Entries []Detail
 	Shelves []Collection
 	Tags    []Collection
 }
 
-// Export reads the user's whole library: entries, copies, shelf and tag
-// links, shelves and tags. It runs a fixed number of queries, however
+// Export reads the user's whole library: entries, readings, copies, shelf
+// and tag links, shelves and tags. It runs a fixed number of queries, however
 // large the library, and reads the entries in one transaction, so that an
 // edition moved meanwhile can't leave its copies out.
 func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
@@ -236,7 +241,7 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 			return err
 		}
 		index[e.Book.WorkID] = len(out.Entries)
-		out.Entries = append(out.Entries, Detail{Entry: e, Editions: []books.Book{}, Copies: []Copy{}, Shelves: []Ref{}, Tags: []Ref{}})
+		out.Entries = append(out.Entries, Detail{Entry: e, Editions: []books.Book{}, Readings: []Reading{}, Copies: []Copy{}, Shelves: []Ref{}, Tags: []Ref{}})
 		return nil
 	})
 	if err != nil {
@@ -261,6 +266,24 @@ func (s *Service) Export(ctx context.Context, userID int64) (Export, error) {
 	})
 	if err != nil {
 		return Export{}, fmt.Errorf("library: export editions: %w", err)
+	}
+
+	rows, err = tx.QueryContext(ctx, `SELECT `+readingColumns+` FROM readings WHERE user_id = $1`+newestFirst, userID)
+	if err != nil {
+		return Export{}, fmt.Errorf("library: export readings: %w", err)
+	}
+	err = eachRow(rows, func() error {
+		r, err := scanReading(rows)
+		if err != nil {
+			return err
+		}
+		if i, ok := index[r.WorkID]; ok {
+			out.Entries[i].Readings = append(out.Entries[i].Readings, r)
+		}
+		return nil
+	})
+	if err != nil {
+		return Export{}, fmt.Errorf("library: export readings: %w", err)
 	}
 
 	rows, err = tx.QueryContext(ctx,

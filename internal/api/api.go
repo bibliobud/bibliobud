@@ -72,6 +72,11 @@ func (a *API) routes() []route {
 		{"DELETE", "/library/{book_id}", a.deleteEntry},
 		{"PUT", "/library/{book_id}/edition", a.showEdition},
 
+		// Readings
+		{"POST", "/library/{book_id}/readings", a.addReading},
+		{"PUT", "/readings/{id}", a.putReading},
+		{"DELETE", "/readings/{id}", a.deleteReading},
+
 		// Copies
 		{"POST", "/library/{book_id}/copies", a.addCopy},
 		{"PATCH", "/copies/{id}", a.updateCopy},

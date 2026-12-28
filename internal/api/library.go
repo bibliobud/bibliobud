@@ -13,7 +13,8 @@ import (
 	"github.com/bibliobud/bibliobud/internal/routing"
 )
 
-// entryJSON is one book in the user's library.
+// entryJSON is one book in the user's library. The dates are those of the
+// newest reading.
 type entryJSON struct {
 	Book       bookJSON        `json:"book"`
 	Status     *string         `json:"status"`
@@ -27,13 +28,14 @@ type entryJSON struct {
 }
 
 // detailJSON is an entry with every edition of the book, and the user's
-// copies, shelves and tags.
+// readings (newest first), copies, shelves and tags.
 type detailJSON struct {
 	entryJSON
-	Editions []bookJSON `json:"editions"`
-	Copies   []copyJSON `json:"copies"`
-	Shelves  []refJSON  `json:"shelves"`
-	Tags     []refJSON  `json:"tags"`
+	Editions []bookJSON    `json:"editions"`
+	Readings []readingJSON `json:"readings"`
+	Copies   []copyJSON    `json:"copies"`
+	Shelves  []refJSON     `json:"shelves"`
+	Tags     []refJSON     `json:"tags"`
 }
 
 type refJSON struct {
@@ -80,7 +82,8 @@ func newDetailJSON(d library.Detail) detailJSON {
 		copies = append(copies, newCopyJSON(c))
 	}
 	return detailJSON{
-		entryJSON: newEntryJSON(d.Entry), Editions: newBooksJSON(d.Editions), Copies: copies,
+		entryJSON: newEntryJSON(d.Entry), Editions: newBooksJSON(d.Editions),
+		Readings: newReadingsJSON(d.Readings), Copies: copies,
 		Shelves: newRefsJSON(d.Shelves), Tags: newRefsJSON(d.Tags),
 	}
 }
@@ -98,6 +101,8 @@ func (a *API) libraryError(w http.ResponseWriter, r *http.Request, err error) {
 			"only this server's owner can move an edition that is grouped with others or in someone else's library")
 	case errors.Is(err, library.ErrNotInLibrary):
 		a.writeError(w, http.StatusNotFound, "not_in_library", "this book is not in your library")
+	case errors.Is(err, library.ErrReadingNotFound):
+		a.writeError(w, http.StatusNotFound, "reading_not_found", "you have no reading with this id")
 	case errors.Is(err, library.ErrCopyNotFound):
 		a.writeError(w, http.StatusNotFound, "copy_not_found", "you have no copy with this id")
 	case errors.Is(err, library.ErrShelfNotFound):
@@ -178,12 +183,12 @@ func (a *API) listLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 // getEntry handles GET /library/{book_id}: the entry with the book's
-// editions, and your copies, shelves and tags. book_id can be any edition,
+// editions, and your readings, copies, shelves and tags. book_id can be any edition,
 // here and in every route below; "book" is the one your entry shows.
 //
 //	200 OK
 //	{"book": {...}, "status": "read", "rating": 4.5, ..., "owned": true,
-//	 "copy_count": 1, "editions": [{...}], "copies": [{...}], "shelves": [], "tags": []}
+//	 "copy_count": 1, "editions": [{...}], "readings": [{...}], "copies": [{...}], "shelves": [], "tags": []}
 func (a *API) getEntry(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")
 	if !ok {
@@ -199,7 +204,7 @@ func (a *API) getEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 // entryRequest is the body of PUT /library/{book_id}. Every field is
-// optional, and an omitted or null field is cleared.
+// optional; see putEntry for what leaving one out does.
 type entryRequest struct {
 	Status     *string         `json:"status"`
 	Rating     *library.Rating `json:"rating"`
@@ -209,8 +214,13 @@ type entryRequest struct {
 }
 
 // putEntry handles PUT /library/{book_id}: add the book to the library
-// if it isn't there, and set its status, rating, dates and notes. It
-// replaces all five: an omitted or null field is cleared.
+// if it isn't there, and set its status, rating and notes. It replaces all
+// three: an omitted or null field is cleared.
+//
+// If it has a date, both dates are set on your newest reading, or on a new
+// one if you have none. Without dates, your readings stay as they are, so
+// that a client that only sets a rating can't lose any. The routes in
+// readings.go do the rest.
 //
 //	PUT /api/v1/library/42
 //	{"status": "read", "rating": 4.5, "started_on": "2024-01-02",
@@ -235,21 +245,19 @@ func (a *API) putEntry(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "rating must be a number above 0, up to 5, or null")
 		return
 	}
-	if req.StartedOn != nil && *req.StartedOn == "" {
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "started_on must be a YYYY-MM-DD date, or null")
-		return
-	}
-	if req.FinishedOn != nil && *req.FinishedOn == "" {
-		a.writeError(w, http.StatusUnprocessableEntity, "invalid_field", "finished_on must be a YYYY-MM-DD date, or null")
+	if !a.checkReadingDates(w, req.StartedOn, req.FinishedOn) {
 		return
 	}
 	status := library.Status(deref(req.Status))
 	rating := deref(req.Rating)
-	started, finished, notes := deref(req.StartedOn), deref(req.FinishedOn), deref(req.Notes)
+	notes := deref(req.Notes)
+	patch := library.Patch{Status: &status, Rating: &rating, Notes: &notes}
+	if req.StartedOn != nil || req.FinishedOn != nil {
+		started, finished := deref(req.StartedOn), deref(req.FinishedOn)
+		patch.StartedOn, patch.FinishedOn = &started, &finished
+	}
 	u, _ := auth.UserFrom(r.Context())
-	e, created, err := a.lib.Update(r.Context(), u.ID, bookID, library.Patch{
-		Status: &status, Rating: &rating, StartedOn: &started, FinishedOn: &finished, Notes: &notes,
-	})
+	e, created, err := a.lib.Update(r.Context(), u.ID, bookID, patch)
 	if err != nil {
 		a.libraryError(w, r, err)
 		return
@@ -270,7 +278,8 @@ func deref[T any](p *T) T {
 }
 
 // deleteEntry handles DELETE /library/{book_id}: remove the book from
-// the library, with its copies (of every edition), shelf entries and tags.
+// the library, with its readings, copies (of every edition), shelf entries
+// and tags.
 // 204 No Content.
 func (a *API) deleteEntry(w http.ResponseWriter, r *http.Request) {
 	bookID, ok := a.pathID(w, r, "book_id")

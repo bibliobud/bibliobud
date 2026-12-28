@@ -13,11 +13,14 @@ import (
 )
 
 var entryColumns = books.Columns("b") + `,
-	ub.status, ub.rating, ub.started_on, ub.finished_on, ub.notes, ub.added_at,
+	ub.status, ub.rating, newest.started_on, newest.finished_on, ub.notes, ub.added_at,
 	(SELECT count(*) FROM copies c WHERE c.user_id = ub.user_id AND c.work_id = ub.work_id)`
 
-// entryFrom joins each entry to the edition it shows.
-const entryFrom = ` FROM user_books ub JOIN books b ON b.id = ub.book_id`
+// entryFrom joins each entry to the edition it shows and to the user's
+// newest reading, if there is one.
+const entryFrom = ` FROM user_books ub JOIN books b ON b.id = ub.book_id
+	LEFT JOIN readings newest ON newest.id = (
+		SELECT id FROM readings WHERE user_id = ub.user_id AND work_id = ub.work_id` + newestFirst + ` LIMIT 1)`
 
 func scanEntry(row scanner) (Entry, error) {
 	var e Entry
@@ -59,7 +62,8 @@ func (s *Service) Add(ctx context.Context, userID, bookID int64) (Entry, bool, e
 
 // Patch changes some fields of an entry. A nil field is left as it is; a
 // pointer to the zero value clears the field (no status, no rating, no
-// date, empty notes).
+// date, empty notes). The dates are those of the newest reading; if there is
+// none, setting one adds a reading.
 type Patch struct {
 	Status     *Status
 	Rating     *Rating
@@ -168,18 +172,28 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, workID int
 	if p.Notes != nil {
 		e.Notes = *p.Notes
 	}
-	return e, saveEntry(ctx, tx, userID, workID, e)
+	if err := saveEntry(ctx, tx, userID, workID, e); err != nil {
+		return Entry{}, err
+	}
+	if p.StartedOn == nil && p.FinishedOn == nil {
+		return e, nil
+	}
+	if err := setNewestReading(ctx, tx, userID, workID, ReadingDates{e.StartedOn, e.FinishedOn}); err != nil {
+		return Entry{}, err
+	}
+	// Another reading may be the newest now.
+	return s.entry(ctx, tx, userID, workID)
 }
 
-// saveEntry writes every field of e to an entry that exists.
+// saveEntry writes e to an entry that exists: every field but the dates,
+// which belong to its readings.
 func saveEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, e Entry) error {
 	// No status and no rating are stored as NULL.
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE user_books SET book_id = $1, status = NULLIF($2, ''), rating = NULLIF($3, 0.0),
-		 started_on = $4, finished_on = $5, notes = $6, added_at = $7
-		 WHERE user_id = $8 AND work_id = $9`,
-		e.Book.ID, e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, e.AddedAt.UTC(),
-		userID, workID); err != nil {
+		 notes = $4, added_at = $5
+		 WHERE user_id = $6 AND work_id = $7`,
+		e.Book.ID, e.Status, e.Rating, e.Notes, e.AddedAt.UTC(), userID, workID); err != nil {
 		return fmt.Errorf("library: save entry: %w", err)
 	}
 	return nil
@@ -215,8 +229,8 @@ func (s *Service) ShowEdition(ctx context.Context, userID, bookID int64) (Entry,
 	return e, nil
 }
 
-// Get returns the user's entry for a book with its editions, copies,
-// shelves and tags. It returns ErrNotInLibrary if the book isn't in the library
+// Get returns the user's entry for a book with its editions, readings,
+// copies, shelves and tags. It returns ErrNotInLibrary if the book isn't in the library
 // (including when no such book exists).
 func (s *Service) Get(ctx context.Context, userID, bookID int64) (Detail, error) {
 	workID, err := workOf(ctx, s.db, bookID)
@@ -232,6 +246,9 @@ func (s *Service) Get(ctx context.Context, userID, bookID int64) (Detail, error)
 	}
 	d := Detail{Entry: e}
 	if d.Editions, err = books.Editions(ctx, s.db, workID); err != nil {
+		return Detail{}, err
+	}
+	if d.Readings, err = readingsOf(ctx, s.db, userID, workID); err != nil {
 		return Detail{}, err
 	}
 	if d.Copies, err = copiesOf(ctx, s.db, userID, workID); err != nil {
@@ -270,8 +287,8 @@ func (s *Service) refs(ctx context.Context, query string, args ...any) ([]Ref, e
 }
 
 // Remove takes a book out of the user's library. It is a hard delete: the
-// entry's copies, shelf entries and tags go with it (the foreign keys
-// cascade). It returns ErrNotInLibrary if the book isn't there.
+// entry's readings, copies, shelf entries and tags go with it (the foreign
+// keys cascade). It returns ErrNotInLibrary if the book isn't there.
 func (s *Service) Remove(ctx context.Context, userID, bookID int64) error {
 	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM user_books WHERE user_id = $1 AND work_id = (SELECT work_id FROM books WHERE id = $2)`,

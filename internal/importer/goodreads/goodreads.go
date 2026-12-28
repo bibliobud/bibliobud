@@ -53,6 +53,7 @@ func parseRow(row importer.Row) (importer.Record, bool, []string) {
 		Title:     row.Get("Title"),
 		Publisher: row.Get("Publisher"),
 		Pages:     importer.Count(row.Get("Number of Pages")),
+		ReadCount: importer.Count(row.Get("Read Count")),
 		Notes:     importer.Notes(row.Get("Private Notes"), reviewText(row.Get("My Review"))),
 		Owned:     importer.Count(row.Get("Owned Copies")) > 0,
 		Format:    importer.Format(row.Get("Binding")),
