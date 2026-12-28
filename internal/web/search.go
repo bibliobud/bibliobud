@@ -15,7 +15,8 @@ type searchData struct {
 	Q           string
 	Rows        []searchRow // one per book, whatever its editions
 	Cut         bool        // cut off at books.MaxSearchLimit
-	Asked       bool        // Open Library was asked too, so there is no more to find
+	FindMore    bool        // offer to ask Open Library
+	Paused      bool        // Open Library should have been asked, but had a problem just before
 	Unavailable string      // as in scanData
 }
 
@@ -93,7 +94,7 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, lookupURL(data.Q, nil), http.StatusSeeOther)
 			return
 		}
-		data.Asked, data.Rows = true, []searchRow{storedRow(stored[0])}
+		data.Rows = []searchRow{storedRow(stored[0])}
 		s.render(w, r, http.StatusOK, "search", data)
 		return
 	}
@@ -104,7 +105,8 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	search := s.books.SearchOpenLibrary
-	asked := r.URL.Query().Get("source") == "openlibrary"
+	full := len(stored) == books.MaxSearchLimit // no room for what it finds
+	asked := r.URL.Query().Get("source") == "openlibrary" && !full
 	if !asked && len(stored)+len(others) == 0 {
 		asked, search = true, s.books.AutoSearch
 	}
@@ -112,18 +114,20 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 		found, err := search(ctx, data.Q, books.DefaultSearchLimit)
 		switch {
 		case err == nil:
-			data.Asked = true
 			others = append(found[:len(found):len(found)], others...) // found is shared
 		case errors.Is(err, books.ErrPaused):
+			asked, data.Paused = false, true
 		case errors.Is(err, books.ErrUnavailable):
 			s.log.Warn("open library search failed", "err", err)
+			asked = false
 			data.Unavailable = unavailable(err)
 		default:
 			s.serverError(w, r, err)
 			return
 		}
 	}
-	if data.Rows, err = s.searchRows(r, u.ID, stored, others, data.Q, data.Asked); err != nil {
+	data.FindMore = !asked && !full
+	if data.Rows, err = s.searchRows(r, u.ID, stored, others, data.Q, asked); err != nil {
 		s.serverError(w, r, err)
 		return
 	}

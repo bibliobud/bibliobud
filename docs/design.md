@@ -444,7 +444,7 @@ Every request goes through `openLibrary.get`:
   - Nothing is retried automatically.
 - **Automatic searches pause.** After any request fails, a search that finds nothing
   here doesn't ask by itself for a minute, or for as long as Open Library asked. The
-  button shows instead.
+  button shows instead, and the page says why.
 - **No wasted answers.** Someone who leaves while waiting for their turn gives it
   back. Once the request is sent, it finishes, and the answer is kept.
 - **Negative cache.** An ISBN Open Library doesn't know is answered "not

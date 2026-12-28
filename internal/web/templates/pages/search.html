@@ -32,11 +32,13 @@
     {{- end}}
   </ul>
   {{- if $d.Cut}}<p class="field-hint">Showing the first {{len $d.Rows}} matches. Add words to narrow the search.</p>{{end}}
+  {{- else if $d.Paused}}
+  <p>No books here match “{{$d.Q}}”. Open Library had a problem a moment ago, so it wasn't asked.</p>
   {{- else if not $d.Unavailable}}
   <p>No books match “{{$d.Q}}”.</p>
   {{- end}}
 
-  {{- if not $d.Asked}}
+  {{- if $d.FindMore}}
   <form class="stack" method="get" action="/search">
     <input type="hidden" name="q" value="{{$d.Q}}">
     <input type="hidden" name="source" value="openlibrary">
@@ -45,7 +47,7 @@
     <p class="field-hint" id="wait-hint">This can take 10 seconds or more.</p>
   </form>
   {{- end}}
-  <p class="form-alt">{{if $d.Asked}}Not finding it? <a href="/books/new">Add a book by hand</a>{{else}}Or <a href="/books/new">add a book by hand</a>{{end}} or <a href="/scan">scan a barcode</a>.</p>
+  <p class="form-alt">{{if $d.FindMore}}Or <a href="/books/new">add a book by hand</a>{{else}}Not finding it? <a href="/books/new">Add a book by hand</a>{{end}} or <a href="/scan">scan a barcode</a>.</p>
   {{- end}}
 </section>
 {{end}}

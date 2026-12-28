@@ -92,7 +92,7 @@ func TestSearchAsksByItself(t *testing.T) {
 	e.ol.FailWith(http.StatusServiceUnavailable)
 	wantContains(t, e.page(t, 1, "/search?q=first"), "Open Library is busy right now", askButton)
 	body = e.page(t, 0, "/search?q=second")
-	wantContains(t, body, "No books match “second”.", askButton)
+	wantContains(t, body, "No books here match “second”. Open Library had a problem a moment ago, so it wasn't asked.", askButton)
 	wantNotContains(t, body, "Open Library is busy")
 	e.ol.FailWith(0)
 	wantRows(t, e.page(t, 1, "/search?q=second&source=openlibrary"), "Weyward")
@@ -136,4 +136,17 @@ func TestSearchTranslatedTitle(t *testing.T) {
 	body = e.page(t, 0, href(t, body, "/search/editions/OL1W"))
 	wantContains(t, body, "<cite>The Hobbit</cite> by J.R.R. Tolkien", "Der kleine Hobbit")
 	wantNotContains(t, body, "Back to the search results")
+}
+
+// With a full page of stored books, nothing that Open Library finds would show.
+func TestSearchFull(t *testing.T) {
+	e := searchEnv{newTestEnv(t)}
+	for range books.MaxSearchLimit {
+		if _, err := e.web.books.Add(t.Context(), books.NewBook{Title: "Dune", Source: books.SourceManual}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := e.page(t, 0, "/search?q=dune&source=openlibrary")
+	wantContains(t, body, "Showing the first 50 matches")
+	wantNotContains(t, body, askButton)
 }
