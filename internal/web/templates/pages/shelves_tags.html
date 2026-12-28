@@ -5,6 +5,7 @@
 {{- $d := .Data}}{{$t := $d.Text}}
 <section class="collections-page narrow-page">
   <h1>{{$t.Title}}</h1>
+  {{- if $d.Deleted}}<p class="notice" role="status">{{$t.Deleted}} Its books are still in your library.</p>{{end}}
   {{- if $d.Rows}}
   <ul class="collection-list">
     {{- range $row := $d.Rows}}
@@ -18,11 +19,15 @@
         <input id="{{$t.Singular}}-{{.ID}}-name" name="name" type="text" maxlength="100" required value="{{.Form}}"
           {{- with .Error}} aria-invalid="true" aria-describedby="{{$t.Singular}}-{{$row.ID}}-error"{{end}}>
         <button type="submit" class="button-secondary">Rename</button>
-        <button id="delete-{{$t.Singular}}-{{.ID}}-button" type="submit" class="button-secondary" form="delete-{{$t.Singular}}-{{.ID}}">Delete</button>
       </form>
       {{- with .Error}}<p class="field-error" id="{{$t.Singular}}-{{$row.ID}}-error">{{.}}</p>{{end}}
-      <form id="delete-{{$t.Singular}}-{{.ID}}" method="post" action="{{$t.Path}}/{{.ID}}/delete"
-            hx-post="{{$t.Path}}/{{.ID}}/delete" hx-confirm="Delete the {{$t.Singular}} “{{.Name}}”? Its books stay in your library."></form>
+      <details class="fold">
+        <summary>Delete {{$t.Singular}}…<span class="visually-hidden"> {{.Name}}</span></summary>
+        <p>This deletes the {{$t.Singular}} “{{.Name}}” and {{$t.Unlinks}}. This can't be undone. The books stay in your library.</p>
+        <form method="post" action="{{$t.Path}}/{{.ID}}/delete">
+          <button type="submit" class="button-danger">Delete {{$t.Singular}}</button>
+        </form>
+      </details>
     </li>
     {{- end}}
   </ul>

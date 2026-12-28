@@ -1,21 +1,92 @@
 # Agent workflow
 
 How BiblioBud work is run with Claude Code: an overview session, task
-sub-sessions, a continuous reviewer and a design reviewer. This file is the portable copy of that
-process. Claude Code sessions, local memory and plan files stay on the machine
-that made them; everything needed to resume is here and in the other
-`docs/planning/` files. Tasks are GitHub issues
-([how they work](README.md#tasks-are-github-issues)).
+sub-sessions, a continuous reviewer and a design reviewer. Claude Code sessions,
+local memory and plan files stay on the machine that made them. Everything needed to
+resume is here, in [`decisions.md`](decisions.md) and on GitHub.
+
+## Planning on GitHub
+
+GitHub holds what changes often; the docs hold what should still be true in a year
+(maintainer, 2026-12-27).
+
+| What | Where |
+|---|---|
+| Tasks and their status | [Issues](https://github.com/bibliobud/bibliobud/issues) |
+| Phases: goal, order of work, which new issues belong there | The description of each [milestone](https://github.com/bibliobud/bibliobud/milestones) |
+| Questions for the maintainer | Issues labeled [`needs-maintainer`](https://github.com/bibliobud/bibliobud/labels/needs-maintainer) |
+| Decisions and why | [`decisions.md`](decisions.md) |
+| How the app works and looks | [`design.md`](../design.md), [`style-guide.md`](../style-guide.md) |
+| History of phase 1, with its lessons | [`phase-1-bootstrap.md`](phase-1-bootstrap.md) |
+
+GitHub keeps no history of a milestone's description, so a change of direction also
+goes in `decisions.md`.
+
+### Issues
+
+- **One ID:** the issue number. No other task or finding codes. Older docs, commits
+  and PRs use codes (T for tasks; R, F, M, N, H and C for review findings); they are
+  history.
+- **Title:** plain words that make sense without context, such as "Simplify
+  shelves and tags".
+- **Body:** scope, dependencies ("Waits for #42"), trade-offs, and **Done
+  when**. State the severity of a bug or risk: high, medium or low.
+- **Milestone:** whoever finds a problem or has an idea files it in the planned phase
+  it fits; each milestone says what belongs there. If none fits, it goes in *Later*,
+  for triage.
+  - **Never in the active phase,** however severe, so that it can be finished. Only
+    the maintainer moves an issue there, or says to.
+  - **Urgent** (data loss, security, a release blocker): also tell the maintainer
+    right away.
+- **Labels:** the kind of work, plus `needs-maintainer` when the maintainer has
+  to decide or do something.
+- **Closing:** the PR body says `Closes #N`, so merging it closes the issue.
+  Work that won't be done is closed with the reason.
+
+Don't leave findings, deferred work or ideas in session notes: file them.
+
+### When a phase ends
+
+1. The reviewer checks the whole repo against [the return test](#the-return-test).
+2. The maintainer and the overview session go through the open issues, *Later* above
+   all: close, move and order them, and answer the open questions.
+3. Close the milestone. Mark the next one as the active phase in its description,
+   check its goal and order, and change its "New issues" line to none.
+4. Look back at how the work went, briefly: what helped, what cost too much, and what
+   to change here.
+5. Tell the reviewers.
 
 ## Roles
 
 | Role | Does | Never |
 |---|---|---|
-| Maintainer | Approves plans, decides disputes, merges PRs, runs checks agents can't (e.g. container smoke) | — |
-| Overview session | Keeps the issues and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
+| Maintainer | Approves plans, decides disputes, merges PRs, runs checks agents can't (e.g. container smoke), uses the app with their real library for about 15 minutes a week and files what gets in the way | — |
+| Overview session | Keeps the issues, milestones and their order current; starts one sub-session per task; checks PRs and CI; pings the reviewer after each merge; starts tasks a merge unblocks; keeps `docs/planning/` current | Merges without an explicit instruction from the maintainer |
 | Task sub-session | One task (one issue, or a few that share code), one branch, one or more PRs | Merges; rebases or force-pushes; works outside its scope |
 | Continuous reviewer | Reviews `main` after each merge; files findings as issues; starts and manages its own fix sessions; reports "ready to merge" | Merges; reviews files an open PR is changing (defers instead) |
 | Design reviewer | Keeps `docs/style-guide.md`; reviews PRs that change the UI against it, with comments and screenshots on the PR; files older problems as issues, in the same way as the continuous reviewer | Merges; fixes the pages itself |
+
+## Keeping it light
+
+Agreed with the maintainer on 2026-12-27, after looking back at phases 1 and 2.
+
+- **At most two sessions build at once.** Each one needs the maintainer to approve a
+  plan and try the result.
+- **Mockup first.** A new page, or a new layout for one, gets a mockup that the
+  maintainer approves before it is built.
+- **Small PRs.** Aim for under 500 changed lines without tests, and split work that is
+  bigger. The body starts with "Try this": a few steps the maintainer can follow.
+- **Review fits the risk:**
+
+  | Kind of change | Review |
+  |---|---|
+  | Stored data, accounts, security, the API, releases, or a large feature | Full: `/code-review high` by the session, then the reviewer |
+  | Docs and small fixes | Quick: the reviewer reads the change once and reports only what is wrong or misleading |
+
+  Tests and CI always run. If in doubt, it's a full review. The design reviewer still
+  checks every change to the UI.
+- **Release when something useful is ready,** not once per phase. The overview says when
+  `main` is worth releasing; the maintainer decides and makes the tag.
 
 ## Task lifecycle
 
@@ -26,8 +97,8 @@ that made them; everything needed to resume is here and in the other
 2. **Brief.** The issue number, plus anything the issue lacks: scope,
    dependencies, constraints, required checks, what done looks like. Terse.
    Every brief carries the rules under *Standing rules*.
-3. **Plan.** The session reads `CLAUDE.md`, `docs/design.md`, the relevant
-   `docs/planning/` files and the code, then presents a plan. Disagreements with
+3. **Plan.** The session reads `CLAUDE.md`, `docs/design.md`, its issue and
+   milestone, `docs/planning/decisions.md` and the code, then presents a plan. Disagreements with
    the docs go in the plan. The maintainer approves before any edit.
 4. **Build and check** (all must pass before a PR):
    - `gofmt -l .` prints nothing; `go vet ./...`, `go test ./...`,
@@ -35,7 +106,8 @@ that made them; everything needed to resume is here and in the other
    - staticcheck at CI's version:
      `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`.
    - Run the server and exercise the change.
-   - `/code-review high`; fix or justify every finding.
+   - `/code-review high` if it needs a [full review](#keeping-it-light); fix or
+     justify every finding.
 5. **PR** against `main`, body via `--body-file`, with `Closes #N` for
    each issue it finishes. Give the PR the same milestone and labels as those
    issues, except `needs-maintainer`; with no issue, use the milestone it ships
@@ -43,7 +115,7 @@ that made them; everything needed to resume is here and in the other
 6. **Main moved?** Merge `main` into the branch. Never rebase or force-push.
    When two PRs touch the same files, agree the order; the second merges
    `main` in.
-7. **Review.** The reviewer checks the PR and reports "ready to merge", then
+7. **Review,** full or quick. The reviewer checks the PR and reports "ready to merge", then
    adds the `reviewed` label. The label covers the commit that was reviewed:
    whoever pushes to the PR afterwards removes it and asks for another look.
    Only the reviewer adds it (maintainer, 2026-12-26).
@@ -55,8 +127,8 @@ that made them; everything needed to resume is here and in the other
 8. **Merge.** The maintainer merges (merge queue) once the PR has the
    `reviewed` label, `design-reviewed` too if it changes the UI, and its checks
    pass. After the merge the
-   overview pings the reviewer, updates `docs/planning/`, and starts any
-   unblocked tasks.
+   overview pings the reviewer, updates the milestone if the order changed, and
+   starts any unblocked tasks.
 9. **Clean up.** Archive the finished session; remove its worktree and branch
    once the PR shows merged (squash merges mean `git branch -d` won't see it;
    confirm on GitHub, then `git branch -D`).
@@ -67,7 +139,7 @@ that made them; everything needed to resume is here and in the other
   dependency direction, SOLID as it fits Go, clarity, comments, duplication,
   drift from `design.md`, the quality focus below, and the return test.
 - It files each finding as a GitHub issue, with its severity, in the milestone it
-  fits, never the active one ([which](README.md#tasks-are-github-issues)). Urgent ones also go at the
+  fits, never the active one ([which](#issues)). Urgent ones also go at the
   top of its report. Findings that share code go in one issue. It checks for an
   existing issue first.
 - It runs fix sessions for findings the maintainer has moved into the active
@@ -164,13 +236,13 @@ pieces is not simpler by itself.
 
 1. Install Git, the GitHub CLI (`gh auth login`, with `repo` and `workflow`
    scopes), Go at the version in `go.mod` (`toolchain` line), and Claude Code.
-   Docker is optional but needed for the milestone 5 smoke test.
+   Docker is optional; without it, CI runs the container smoke test.
 2. Clone `bibliobud/bibliobud` and open it in Claude Code.
 3. Start an overview session. Suggested first message:
 
    > You are the BiblioBud overview session. Read `CLAUDE.md`, then
-   > `docs/planning/README.md`, `workflow.md`, the active phase doc and
-   > `next.md`. Follow `workflow.md`. Summarize where we are and propose next
+   > `docs/planning/workflow.md` and `decisions.md`, then the milestones and open
+   > issues on GitHub. Follow `workflow.md`. Summarize where we are and propose next
    > steps; start nothing until I agree.
 
 4. Start a reviewer session on `main` when work resumes. Suggested brief:

@@ -1,7 +1,8 @@
 # Phase 1: Bootstrap
 
-Status: **Done.** Started 2026-12-08, closed 2026-12-26. Work continues in
-[phase 2](phase-2-hardening.md).
+Status: **Done.** Started 2026-12-08, closed 2026-12-26. This is history. What
+comes next is on GitHub ([how](workflow.md#planning-on-github)), and the decisions
+that still hold are in [`decisions.md`](decisions.md).
 
 ## Status at close (2026-12-26)
 

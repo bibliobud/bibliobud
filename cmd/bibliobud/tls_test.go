@@ -91,22 +91,13 @@ func TestLoadTLS(t *testing.T) {
 	}
 }
 
-// TestServeTLS serves the real handler over built-in TLS and checks the
+// TestServeTLS runs the server with built-in TLS and checks the
 // HSTS header, which plain HTTP must not get.
 func TestServeTLS(t *testing.T) {
 	certFile, keyFile := writeSelfSigned(t)
-	tlsConfig, err := loadTLS(config{TLSCert: certFile, TLSKey: keyFile})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := testHandler(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: h, TLSConfig: tlsConfig}
-	go srv.ServeTLS(ln, "", "")
-	t.Cleanup(func() { srv.Close() })
+	cfg := testConfig(filepath.Join(t.TempDir(), "bibliobud.db"))
+	cfg.TLSCert, cfg.TLSKey = certFile, keyFile
+	s := startRun(t, cfg)
 
 	pool := x509.NewCertPool()
 	pemBytes, err := os.ReadFile(certFile)
@@ -115,7 +106,7 @@ func TestServeTLS(t *testing.T) {
 	}
 	pool.AppendCertsFromPEM(pemBytes)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	resp, err := client.Get("https://" + ln.Addr().String() + "/signup")
+	resp, err := client.Get("https://" + s.addr + "/signup")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +114,11 @@ func TestServeTLS(t *testing.T) {
 	if got := resp.Header.Get("Strict-Transport-Security"); got != "max-age=31536000" {
 		t.Errorf("HSTS over TLS = %q", got)
 	}
+	client.CloseIdleConnections()
+	s.stop()
+	s.requireCleanStop(t, cfg.DB)
 
+	h := testHandler(t)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/signup", nil))
 	if got := rec.Header().Get("Strict-Transport-Security"); got != "" {

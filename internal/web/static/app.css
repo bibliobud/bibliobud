@@ -1069,18 +1069,26 @@ a.book-item:hover .book-title {
   margin-bottom: var(--space-3);
 }
 
-.add-copy summary {
+/* A summary that opens a form or a delete button. */
+.fold > summary {
   line-height: var(--target);
   font-weight: 600;
   cursor: pointer;
 }
 
-.add-copy form {
+#add-copy {
   margin-top: var(--space-3);
 }
 
-.danger-zone p {
-  color: var(--muted);
+/* Room for the summary's focus ring. */
+.copy > .fold,
+.collection > .fold,
+.fold > p {
+  margin-top: var(--space-2);
+}
+
+.fold > p {
+  overflow-wrap: anywhere;
 }
 
 /* Shelves and tags */
