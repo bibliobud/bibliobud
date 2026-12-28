@@ -195,7 +195,10 @@ func writeUsage(w io.Writer) {
 	var c config
 	var v bool
 	fs := newFlagSet(&c, &v)
-	fmt.Fprintf(w, "Usage: bibliobud [flags]\n\n"+
+	fmt.Fprintf(w, "Usage:\n"+
+		"  bibliobud [flags]                run the server\n"+
+		"  bibliobud backup <file> [flags]  copy the database to a new file, also while\n"+
+		"                                   the server runs; - is standard output\n\n"+
 		"Each setting is a flag or an environment variable. A flag wins over\n"+
 		"its variable; an empty variable counts as unset.\n\nSettings:\n")
 	fs.VisitAll(func(f *flag.Flag) {

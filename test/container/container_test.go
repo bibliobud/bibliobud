@@ -66,7 +66,18 @@ func TestImage(t *testing.T) {
 	if os.Getenv("SMOKE_LIVE") == "1" {
 		r.step("add a book by ISBN from Open Library", func(t *testing.T) { addByISBN(t, c) })
 	}
+
+	var backup string
+	var saved export
+	r.step("back up the running server", func(t *testing.T) { backup, saved = app.backup(t), c.export(t) })
 	r.step("stop cleanly again", app.stop)
+	restored := newContainer(t, image, "")
+	r.step("restore the backup on a new volume", func(t *testing.T) { restored.restore(t, backup) })
+	r.step("start on the restored volume", restored.start)
+	c.base = restored.url
+	r.step("session and library are in the backup", func(t *testing.T) { requireSameLibrary(t, saved, c.export(t)) })
+	r.step("log in on the restored server", c.logIn)
+	r.step("stop the restored server cleanly", restored.stop)
 }
 
 // TestServer runs the HTTP steps against a server that is already up.

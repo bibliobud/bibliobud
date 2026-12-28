@@ -160,14 +160,20 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(stdout)
 }
 
-// runDocker is docker for callers that handle the error or need the
-// command's standard error, where the CLI also prints warnings.
+// runDocker is docker for callers that handle the error, or need the exact
+// output or standard error, where the CLI also prints warnings.
 func runDocker(args ...string) (stdout, stderr string, err error) {
+	return runDockerWithInput("", args...)
+}
+
+// runDockerWithInput is runDocker with stdin as the command's standard input.
+func runDockerWithInput(stdin string, args ...string) (stdout, stderr string, err error) {
 	// Not t.Context(): it is already canceled during cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err = cmd.Run(); err != nil {
 		err = fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
