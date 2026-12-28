@@ -58,6 +58,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | The server has one owner, the first account; on an upgraded server, the oldest. The owner can always add users; with signups closed, nobody else can join. Moving the role is done in SQL ([self-hosting.md](../self-hosting.md)) | Maintainer | 2026-12-26 |
 | The owner types a new user's first password; the user is advised to change it, not forced to | Maintainer | 2026-12-26 |
 | `--trusted-proxies` decides whose forwarded headers count; loopback by default | Maintainer | 2026-12-10 |
+| No restore command for database files; the guide has [the steps](../self-hosting.md#restore-a-backup). The server must be stopped first, and a command couldn't reliably tell that one still uses the files | Maintainer | 2026-12-27 |
 
 ## Building and releasing
 
