@@ -279,17 +279,17 @@ func (s *Web) removeFromLibrary(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/library?notice=removed", http.StatusSeeOther)
 }
 
-// ratingChoices are the ratings to choose from: every half, and the stored
+// ratingChoices are the ratings to choose from: every half, and the current
 // one if it is something else, such as 3.7. Without that, saving the form's
 // other fields would clear it.
-func ratingChoices(stored library.Rating) []library.Rating {
+func ratingChoices(current library.Rating) []library.Rating {
 	var choices []library.Rating
 	for r := library.Rating(0.5); r <= library.MaxRating; r += 0.5 {
 		choices = append(choices, r)
 	}
-	i, found := slices.BinarySearch(choices, stored)
-	if stored != 0 && !found {
-		choices = slices.Insert(choices, i, stored)
+	i, found := slices.BinarySearch(choices, current)
+	if current != 0 && !found {
+		choices = slices.Insert(choices, i, current)
 	}
 	return choices
 }
@@ -353,6 +353,9 @@ func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {
 		// Show what was posted, and the stored values for the rest, so a
 		// later Save doesn't clear fields this form didn't send.
 		readEntryForm(r.PostForm, &data.EntryForm)
+		if p.Rating != nil && p.Rating.Valid() {
+			data.Ratings = ratingChoices(*p.Rating)
+		}
 		data.EntryErrors = fieldErrors{verr.Field: fieldSentence(verr.Field, verr.Message)}
 		s.bookFormError(w, r, data, "entry")
 		return

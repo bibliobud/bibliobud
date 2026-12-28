@@ -151,6 +151,12 @@ func TestRatingChoices(t *testing.T) {
 	if d, err := lib.Get(t.Context(), e.user.ID, id); err != nil || d.Rating != 3.7 || d.Notes != "new" {
 		t.Errorf("entry = %+v, %v", d.Entry, err)
 	}
+
+	// A rejected form keeps it too, even if the stored rating changed since.
+	set(4)
+	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "started_on": {"2024-02-30"}}, e.cookie()), http.StatusUnprocessableEntity)
+	wantContains(t, body, `<option value="3.7" selected>`)
+
 	for _, bad := range []string{"NaN", "five", "-1"} {
 		wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {bad}}, e.cookie()), http.StatusUnprocessableEntity)
 	}
