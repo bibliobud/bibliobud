@@ -59,7 +59,7 @@
           {{- with .Book.Authors}}<span class="book-authors">{{authors .}}</span>{{end}}
           <span class="book-meta">
             {{- if .Status}}<span class="badge status-{{.Status}}">{{.Status.Label}}</span>{{end}}
-            {{- if .Rating}}<span class="stars" role="img" aria-label="Rated {{.Rating}} out of 5">{{stars .Rating}}</span>{{end}}
+            {{- if .Rating}}<span class="stars" role="img" aria-label="Rated {{ratingText .Rating}} out of 5">{{stars .Rating}}</span>{{end}}
             {{- if .Owned}}<span class="badge owned">Owned</span>{{end}}
           </span>
         </span>

@@ -76,14 +76,14 @@ func (f *fixture) entry(t *testing.T, isbn string) library.Detail {
 }
 
 // checkCounts compares got's counts with want's. Errors and Matches are
-// ignored, but got must list as many errors as it counts.
+// ignored, as is Replaced, but got must list as many errors as it counts.
 func checkCounts(t *testing.T, name string, got, want importer.Result) {
 	t.Helper()
 	if len(got.Errors) != got.ErrorCount {
 		t.Errorf("%s: %d errors listed, %d counted", name, len(got.Errors), got.ErrorCount)
 	}
 	errs := got.Errors
-	got.Errors, want.Errors, got.Matches = nil, nil, nil
+	got.Errors, want.Errors, got.Matches, got.Replaced = nil, nil, nil, nil
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: %+v, want %+v; errors: %+v", name, got, want, errs)
 	}
@@ -105,8 +105,8 @@ func TestImportBothSourcesTwice(t *testing.T) {
 	checkCounts(t, "hardcover again", f.run(t, hardcover.Source, hardcoverCSV), importer.Result{Updated: 8, Skipped: 1, ErrorCount: 3})
 
 	// Two Goodreads rows match books the Hardcover import stored, and
-	// replace their ratings, which is reported.
-	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 4})
+	// replace their ratings.
+	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 2})
 	checkCounts(t, "goodreads again", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Updated: 6, ErrorCount: 2})
 
 	if n := f.count(t, `SELECT count(*) FROM books`); n != 12 {
@@ -407,11 +407,14 @@ func TestImportCorrectsRoundedRating(t *testing.T) {
 	if got := f.entry(t, "9780000000019").Rating; got != 4.5 {
 		t.Errorf("rating = %v, want 4.5", got)
 	}
-	if want := (importer.RowError{Row: 2, Message: "your rating 5 was replaced by 4.5 from the file"}); again.Errors[0] != want {
-		t.Errorf("first problem = %+v, want %+v", again.Errors[0], want)
+	if len(again.Replaced) != 1 || again.Replaced[0].Book.ID != b.ID || again.Replaced[0].Old != 5 || again.Replaced[0].New != 4.5 {
+		t.Errorf("replaced = %+v, want 5 to 4.5 for book %d", again.Replaced, b.ID)
 	}
-	if third := f.run(t, hardcover.Source, hardcoverCSV); third.ErrorCount != first.ErrorCount {
-		t.Errorf("importing once more reports %+v", third.Errors)
+	if again.ErrorCount != first.ErrorCount {
+		t.Errorf("a replaced rating counts as a problem: %+v", again.Errors)
+	}
+	if third := f.run(t, hardcover.Source, hardcoverCSV); len(third.Replaced) != 0 {
+		t.Errorf("importing once more replaced %+v", third.Replaced)
 	}
 }
 

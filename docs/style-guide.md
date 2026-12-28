@@ -258,8 +258,8 @@ Don't grey out a button to stop a mistake. Let it be pressed and say what is wro
   ([#125](https://github.com/bibliobud/bibliobud/issues/125)) settles it, rating is a
   drop-down from "0.5 stars" to "5 stars", with Save.
 - **Showing a rating:** five stars, to the nearest half, with "½" for a half: ★★★½☆. Many
-  fonts lack a half-star character. Its name for screen readers has the stored number:
-  "Rated 3.5 out of 5".
+  fonts lack a half-star character. Its name for screen readers has the number,
+  with two decimals at most: "Rated 3.7 out of 5".
 - **Things you rarely change are one line with Edit.** A copy reads "Hardcover,
   signed", then "Good · from 4 May 2025". When the book has several editions, the second
   line starts with the edition: "Larkspur Press 1999 · Good · from 4 May 2025". Edit

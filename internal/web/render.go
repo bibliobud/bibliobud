@@ -80,6 +80,8 @@ func (s *Web) funcs() template.FuncMap {
 		"field": newFormField,
 		// stars shows a rating of 3.5 as "★★★½☆", or "" for no rating.
 		"stars": stars,
+		// ratingText is a rating as a number of at most two decimals.
+		"ratingText": ratingText,
 		// label turns a value such as "very_good" into "Very good".
 		"label": label,
 		// Book helpers: a book page's path, the lookup and add-book links
@@ -110,6 +112,13 @@ func stars(rating library.Rating) string {
 	halves := max(1, int(math.Round(float64(rating)*2)))
 	full, half := halves/2, halves%2
 	return strings.Repeat("★", full) + strings.Repeat("½", half) + strings.Repeat("☆", library.MaxRating-full-half)
+}
+
+// ratingText cuts a rating such as 3.6666666666666665 to "3.67". Form values
+// keep the whole number, so that saving doesn't change it.
+func ratingText(rating library.Rating) string {
+	hundredths := max(1, math.Round(float64(rating)*100)) // a rating is never shown as 0
+	return strconv.FormatFloat(hundredths/100, 'f', -1, 64)
 }
 
 func label(value string) string {

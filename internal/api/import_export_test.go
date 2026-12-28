@@ -58,8 +58,8 @@ func TestImportAPI(t *testing.T) {
 	csv := readFile(t, "../importer/hardcover/testdata/hardcover.csv")
 
 	for i, want := range []importResultJSON{
-		{Source: "hardcover", Created: 8, Skipped: 1, ErrorCount: 3, LikelyMatches: []likelyMatchJSON{}},
-		{Source: "hardcover", Updated: 8, Skipped: 1, ErrorCount: 3, LikelyMatches: []likelyMatchJSON{}},
+		{Source: "hardcover", Created: 8, Skipped: 1, ErrorCount: 3, ReplacedRatings: []replacedRatingJSON{}, LikelyMatches: []likelyMatchJSON{}},
+		{Source: "hardcover", Updated: 8, Skipped: 1, ErrorCount: 3, ReplacedRatings: []replacedRatingJSON{}, LikelyMatches: []likelyMatchJSON{}},
 	} {
 		resp := upload(t, srv, "/import/hardcover", "file", csv)
 		if resp.StatusCode != http.StatusOK {
@@ -83,6 +83,9 @@ func TestImportAPI(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&gr)
 	if resp.StatusCode != http.StatusOK || gr.Created != 4 || gr.Updated != 2 {
 		t.Errorf("goodreads: %d %+v", resp.StatusCode, gr)
+	}
+	if r := gr.ReplacedRatings; len(r) != 2 || r[1].Book.Title != "Shared Shelf Story" || r[1].Old != 4.5 || r[1].New != 4 {
+		t.Errorf("replaced ratings = %+v", r)
 	}
 }
 

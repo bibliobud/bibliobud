@@ -152,6 +152,9 @@ func TestRatingChoices(t *testing.T) {
 		t.Errorf("entry = %+v, %v", d.Entry, err)
 	}
 
+	// Many decimals are cut for people, not in what the form sends.
+	wantContains(t, set(3.6666666666666665), `<option value="3.6666666666666665" selected>3.67 stars</option>`)
+
 	// A rejected form keeps it too, even if the stored rating changed since.
 	set(4)
 	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "started_on": {"2024-02-30"}}, e.cookie()), http.StatusUnprocessableEntity)

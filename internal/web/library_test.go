@@ -82,6 +82,16 @@ func TestStars(t *testing.T) {
 	}
 }
 
+func TestRatingText(t *testing.T) {
+	for rating, want := range map[library.Rating]string{
+		0.001: "0.01", 1: "1", 3.7: "3.7", 4.5: "4.5", 3.6666666666666665: "3.67", 5: "5",
+	} {
+		if got := ratingText(rating); got != want {
+			t.Errorf("ratingText(%v) = %q, want %q", rating, got, want)
+		}
+	}
+}
+
 func TestLibraryPaging(t *testing.T) {
 	e := newTestEnv(t)
 	lib := library.New(e.db)
