@@ -114,7 +114,15 @@ shelf_books  shelf_id, user_id, work_id, added_at
                                           pk (shelf_id, work_id)
 tags         id, user_id, name            unique (user_id, name)
 book_tags    user_id, work_id, tag_id     pk (user_id, work_id, tag_id)
+
+openlibrary_works     id, title, authors, author_ids, editions
+openlibrary_editions  id, work_id, place, from_list, isbn13, title, author_ids,
+                      several_works, publisher, published_year, page_count, format, language,
+                      cover_url, fetched_at
 ```
+
+The last two are [the local copy of Open Library](#the-local-copy-of-open-library).
+No other table refers to them.
 
 Rules:
 
@@ -157,9 +165,9 @@ Rules:
 The schema is the files in `internal/db/migrations`, in order:
 `0001_init.sql` creates the tables, `0002_owner.sql` adds
 `users.is_owner`, `0003_works.sql` adds `works` and rebuilds the tables
-that use it, and `0004_decimal_ratings.sql` turns whole ratings into decimals.
-`0003` gave every book stored until then a work with the book's own id; later
-ids don't match.
+that use it, `0004_decimal_ratings.sql` turns whole ratings into decimals, and
+`0005_openlibrary.sql` adds the local copy of Open Library. `0003` gave every
+book stored until then a work with the book's own id; later ids don't match.
 
 **Portable SQL.** Migrations and queries use only SQL that is valid on
 both SQLite and PostgreSQL, so a later Postgres port changes the driver,
@@ -339,8 +347,9 @@ The code is `internal/books`.
   that matches; an ISBN always shows its own edition. The API lists every
   edition. A button then searches Open Library
   (`/search.json`, asking for each work's best-matching edition). Its
-  results are not stored: each comes with one edition's ISBN, and
-  choosing an edition runs the ISBN lookup, which stores it. The query ends with
+  results are kept in the local copy, not stored as books: each comes with one
+  edition's ISBN, and choosing an edition runs the ISBN lookup, which stores it.
+  The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
   of 20 results were lost. A query with quotes or brackets, or ending
   in an operator such as `NOT`, goes without it, because it would then mean
@@ -356,13 +365,49 @@ The code is `internal/books`.
   so the page's address carries those of the search result. An edition
   without an ISBN can't be looked up; it opens the filled-in add-book form.
 
+### The local copy of Open Library
+
+Every work and edition that a search or a list of editions returns is kept for
+good, whether or not anyone adds it (maintainer, 2026-12-27). Over time that
+makes a copy of the part of Open Library that people here look for. Its monthly
+export has far more than anyone needs. The code is `internal/books/kept.go`.
+
+- **It is not `books`.** A search result is incomplete, and a stored book is never
+  corrected. `books` also feeds the owner's duplicates and the likely matches,
+  which would fill with books nobody has.
+- **It has nothing about people:** not who searched, for what or when.
+- **It only grows from what people ask.** Nothing is fetched ahead or in the
+  background: Open Library asks clients not to download in bulk through its API.
+- **There is no limit.** It is part of every backup. Someone with an account could
+  fill the disk on purpose, at one request a second.
+- **A newer answer replaces an older one,** but a search never replaces what a list
+  said, which is the edition's full record.
+- **A list of editions** is kept in pages, as it was asked for, and only for a work
+  that a search found. After a year it is asked for again, so that new editions
+  appear; if that fails, the old one is used.
+- **An edition of two works,** such as an omnibus, is kept once for each, and
+  always looked up, because it isn't clear whose authors it has.
+
+**A lookup is skipped if the copy has all that it would find.** That needs one
+edition with the ISBN, from a list less than a year old, with a title, and a name
+for each of its authors. A list has only author ids. A search has names with ids, for the work's
+authors. On 2026-12-27, 117 of 132 looked-up books passed, all with exactly the
+authors that the lookup gave. An edition known only from a search doesn't pass,
+because a search has no page count.
+
+**A repeated search** isn't asked again for 7 days, also if it found nothing. The
+last 200 searches are in memory (`searchcache.go`), so a restart forgets them, but
+not the books they found. The same search at the same time is asked once.
+
 ### Open Library etiquette
 
 Open Library's guidelines (openlibrary.org/developers/api, read
-2026-12-09):
+2026-12-09 and 2026-12-27):
+- Requests for a person, in the moment, are welcome. Don't make hundreds of
+  requests for single books.
 - Anonymous clients get 1 request/s. Clients whose User-Agent carries a
   contact email or phone number get 3 requests/s.
-- Cache responses.
+- Cache responses. See [the local copy](#the-local-copy-of-open-library).
 - Never bulk-download (use the data dumps), scrape, or spread requests
   across IPs.
 
@@ -384,6 +429,8 @@ Every request goes through `openLibrary.get`:
     HTTP-date, 60 s if missing or zero, capped at 10 min.
   - A 503 with `Retry-After` does the same, and without one stops nothing.
   - Nothing is retried automatically.
+- **No wasted answers.** Someone who leaves while waiting for their turn gives it
+  back. Once the request is sent, it finishes, and the answer is kept.
 - **Negative cache.** An ISBN Open Library doesn't know is answered "not
   found" without asking again for 1 h. At most 1000 are kept, oldest
   dropped first. Stored books never reach Open Library at all.
@@ -396,7 +443,7 @@ Every request goes through `openLibrary.get`:
   traffic, and at shutdown. It has totals since start:
   - requests by `<endpoint>.<outcome>`, where the endpoint is `books`,
     `search` or `editions`, and the outcome is `ok`, `not_found`, `unavailable`,
-    `busy` or `cached_not_found`;
+    `busy`, `cached_not_found` or `kept` (these two asked nothing);
   - average and maximum upstream latency by endpoint;
   - the longest wait in the limiter.
 

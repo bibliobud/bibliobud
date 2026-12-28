@@ -125,10 +125,10 @@ func TestSearchPage(t *testing.T) {
 	wantNotContains(t, body, `name="source" value="openlibrary"`)
 
 	e.ol.FailWith(http.StatusServiceUnavailable)
-	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
+	body = wantHTML(t, get(t, e.mux, "/search?q=dune&source=openlibrary", e.cookie()), http.StatusOK)
 	wantContains(t, body, ">Dune</span>", "Open Library is busy right now")
 	e.ol.FailWith(http.StatusInternalServerError)
-	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
+	body = wantHTML(t, get(t, e.mux, "/search?q=dune&source=openlibrary", e.cookie()), http.StatusOK)
 	wantContains(t, body, ">Dune</span>", "Open Library can&#39;t be reached")
 
 	body = wantHTML(t, get(t, e.mux, "/search?q=nothing", e.cookie()), http.StatusOK)

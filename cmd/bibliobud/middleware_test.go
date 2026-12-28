@@ -21,7 +21,7 @@ import (
 // pages. The chain logs to logTo.
 func panicHandler(t *testing.T, logTo io.Writer, pre func(w http.ResponseWriter), v any) http.Handler {
 	t.Helper()
-	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
+	svc, err := newServices(slog.New(slog.DiscardHandler), dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}

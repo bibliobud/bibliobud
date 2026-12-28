@@ -3,8 +3,11 @@
 package bookstest
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -45,13 +48,16 @@ type SearchDoc struct {
 	CoverID     int64
 	Work        string // without "/works/"
 	Editions    int    // how many the work has
+	WorkTitle   string // if it differs from the edition's
 }
 
 // WorkEdition is an edition in a work's list of editions. The real list has
-// no author names either.
+// no author names either, only their ids.
 type WorkEdition struct {
 	Title       string
-	ISBN        string // ISBN-10 or ISBN-13, or "" for none
+	Authors     []string
+	OtherWorks  []string // without "/works/", for an edition of several works
+	ISBN        string   // ISBN-10 or ISBN-13, or "" for none
 	Publisher   string
 	PublishDate string
 	Pages       int
@@ -137,6 +143,17 @@ func (o *OpenLibrary) FailWithRetryAfter(status int, retryAfter string) {
 	o.retry = retryAfter
 }
 
+// id makes the id of an edition ("M") or an author ("A") from what tells it
+// apart: a valid ISBN, or a name.
+func id(s, kind string) string {
+	if isbn, err := books.NormalizeISBN(s); err == nil {
+		return "OL" + isbn + kind
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return fmt.Sprintf("OL%d%s", h.Sum32(), kind)
+}
+
 func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 	o.Requests.Add(1)
 	o.LastUserAgent.Store(r.UserAgent())
@@ -161,6 +178,13 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 		fields := strings.Split(r.URL.Query().Get("fields"), ",")
 		for _, d := range o.docs {
 			ed := map[string]any{"title": d.Title, "isbn": d.ISBNs}
+			if len(d.ISBNs) > 0 {
+				ed["key"] = "/books/" + id(d.ISBNs[0], "M")
+			}
+			authorKeys := []string{}
+			for _, a := range d.Authors {
+				authorKeys = append(authorKeys, id(a, "A"))
+			}
 			if d.Publisher != "" {
 				ed["publisher"] = []string{d.Publisher}
 			}
@@ -176,7 +200,7 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			docs = append(docs, map[string]any{
 				"key": "/works/" + d.Work, "edition_count": d.Editions,
-				"title": d.Title, "author_name": d.Authors,
+				"title": cmp.Or(d.WorkTitle, d.Title), "author_name": d.Authors, "author_key": authorKeys,
 				"editions": map[string]any{"docs": editions},
 			})
 		}
@@ -187,18 +211,29 @@ func (o *OpenLibrary) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"size": len(all), "entries": page(all, r.URL.Query())})
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": len(all), "entries": page(r.URL.Path, all, r.URL.Query())})
 	}
 }
 
 // page is the part of a work's editions that the limit and offset ask for.
-func page(all []WorkEdition, q url.Values) []map[string]any {
+func page(path string, all []WorkEdition, q url.Values) []map[string]any {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	entries := []map[string]any{}
 	for i := offset; i < min(offset+limit, len(all)); i++ {
 		e := all[i]
 		entry := map[string]any{"title": e.Title, "publish_date": e.PublishDate, "physical_format": e.Format}
+		entry["key"] = "/books/" + id(cmp.Or(e.ISBN, fmt.Sprint(path, i)), "M")
+		authors := []map[string]string{}
+		for _, a := range e.Authors {
+			authors = append(authors, map[string]string{"key": "/authors/" + id(a, "A")})
+		}
+		entry["authors"] = authors
+		works := []map[string]string{{"key": strings.TrimSuffix(path, "/editions.json")}}
+		for _, w := range e.OtherWorks {
+			works = append(works, map[string]string{"key": "/works/" + w})
+		}
+		entry["works"] = works
 		if e.Pages != 0 {
 			entry["number_of_pages"] = e.Pages
 		}

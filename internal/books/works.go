@@ -183,3 +183,11 @@ func hasAuthor(authors []string, name string) bool {
 	key := func(s string) string { return strings.Join(splitWords(s), "") }
 	return slices.ContainsFunc(authors, func(a string) bool { return key(a) == key(name) })
 }
+
+// addAuthor adds name to authors, unless hasAuthor finds it.
+func addAuthor(authors []string, name string) []string {
+	if hasAuthor(authors, name) {
+		return authors
+	}
+	return append(authors, name)
+}

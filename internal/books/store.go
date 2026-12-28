@@ -124,7 +124,7 @@ var errISBNTaken = errors.New("isbn is taken")
 // insert stores b, already validated, with a new work for it, and sets
 // b.ID and b.WorkID. It stores neither if the ISBN is taken.
 func (s *Service) insert(ctx context.Context, b *Book) error {
-	authors, err := encodeAuthors(b.Authors)
+	authors, err := encodeStrings(b.Authors)
 	if err != nil {
 		return err
 	}
@@ -215,20 +215,24 @@ func (s *Service) validate(nb NewBook) (Book, error) {
 	return b, nil
 }
 
-// encodeAuthors returns authors as a JSON array, without HTML escaping so
-// the stored text stays searchable.
-func encodeAuthors(authors []string) (string, error) {
+// encodeStrings returns list, such as a book's authors, as a JSON array,
+// without HTML escaping so the stored text stays searchable.
+func encodeStrings(list []string) (string, error) {
+	if len(list) == 0 {
+		return "[]", nil
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(authors); err != nil {
-		return "", fmt.Errorf("books: encode authors: %w", err)
+	if err := enc.Encode(list); err != nil {
+		return "", fmt.Errorf("books: encode list: %w", err)
 	}
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
 // Lookup returns the book with isbn (an ISBN-10 or ISBN-13). A stored
-// book is returned as it is. Otherwise Lookup asks Open Library and
+// book is returned as it is. Otherwise Lookup takes it from the local copy
+// of Open Library if that is complete, or asks Open Library, and
 // stores the result, and created is true. Errors are ErrInvalidISBN,
 // ErrNotFound (Open Library doesn't know it either) and ErrUnavailable,
 // which can be ErrBusy.
@@ -253,9 +257,17 @@ func (s *Service) lookup(ctx context.Context, isbn string, needAuthor bool) (b B
 	if !errors.Is(err, ErrNotFound) {
 		return b, false, err
 	}
-	nb, err := s.ol.edition(ctx, isbn13)
-	if err != nil {
-		return Book{}, false, err
+	nb, err := s.keptEdition(ctx, isbn13)
+	if err == nil {
+		s.ol.metrics.count(endpointBooks, outcomeKept)
+	} else {
+		if !errors.Is(err, ErrNotFound) {
+			s.log.Error("reading a kept edition failed", "err", err)
+		}
+		if nb, err = s.ol.edition(ctx, isbn13); err != nil {
+			return Book{}, false, err
+		}
+		ctx = context.WithoutCancel(ctx) // don't waste the answer if the person left
 	}
 	if needAuthor && len(nb.Authors) == 0 {
 		return Book{}, false, &NoAuthorError{Book: nb}
@@ -337,8 +349,10 @@ func searchWhere(q string) (string, []any) {
 }
 
 // SearchOpenLibrary searches Open Library for q and returns at most limit
-// results (clamped like Search). Results are not stored: each has an
-// ISBN, and Lookup on it stores that edition. Works with no ISBN are left
+// results (clamped like Search). A search asked within searchCacheTTL isn't
+// asked again. Results are kept in the local copy of Open Library, not stored
+// as books: each has an ISBN, and Lookup on it stores that edition. The
+// results are shared: don't change them. Works with no ISBN are left
 // out, since they can't be looked up, and an ISBN that Open Library has
 // under two works is listed once, so there can be fewer than limit. It can
 // fail with ErrUnavailable, which can be ErrBusy.
@@ -347,19 +361,51 @@ func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([
 	if q == "" {
 		return []Result{}, nil
 	}
-	return s.ol.search(ctx, q, clampLimit(limit))
+	limit = clampLimit(limit)
+	results, asked, err := s.searches.get(ctx, fmt.Sprintf("%d %s", limit, searchKey(q)), func() ([]Result, error) {
+		found, err := s.ol.search(ctx, q, limit)
+		if err == nil {
+			if err := s.keepSearch(context.WithoutCancel(ctx), found); err != nil {
+				s.log.Error("keeping search results failed", "err", err)
+			}
+		}
+		return found, err
+	})
+	if !asked && err == nil {
+		s.ol.metrics.count(endpointSearch, outcomeKept)
+	}
+	return results, err
 }
 
 // OpenLibraryEditions lists the editions that Open Library has of a work,
 // such as "OL27413855W", from offset on: at most EditionsPageSize of them, in
 // its own order. They have no authors, and some have no ISBN. more reports
-// whether others follow. Errors are ErrNotFound and ErrUnavailable, which can
+// whether others follow. A list that was kept is only asked for again after
+// listMaxAge, and is still used if that fails. Errors are ErrNotFound and ErrUnavailable, which can
 // be ErrBusy.
 func (s *Service) OpenLibraryEditions(ctx context.Context, work string, offset int) (editions []Result, more bool, err error) {
 	if !workIDRE.MatchString(work) {
 		return nil, false, ErrNotFound
 	}
-	return s.ol.editions(ctx, work, offset)
+	editions, size, fresh, err := s.keptList(ctx, work, offset)
+	if err != nil {
+		s.log.Error("reading a kept list of editions failed", "work", work, "err", err)
+	}
+	if fresh {
+		s.ol.metrics.count(endpointEditions, outcomeKept)
+	} else {
+		found, foundSize, err := s.ol.editions(ctx, work, offset)
+		switch {
+		case err == nil:
+			editions, size = found, foundSize
+			if err := s.keepList(context.WithoutCancel(ctx), work, offset, size, editions); err != nil {
+				s.log.Error("keeping a list of editions failed", "work", work, "err", err)
+			}
+		case len(editions) == 0:
+			return nil, false, err
+		}
+	}
+	return editions, len(editions) > 0 && offset+len(editions) < size, nil
 }
 
 func clampLimit(limit int) int {

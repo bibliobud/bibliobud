@@ -40,6 +40,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
 | API requests name a work by one of its editions, because an emptied work's id can be reused | Maintainer | 2026-12-26 |
 | Ratings are stored as full decimals, exactly as given, and turned into stars only when shown. People choose halves for now | Maintainer | 2026-12-27 |
+| Every search result and list of editions from Open Library is kept for good, used or not, to build up a local copy from what people look for. It is apart from `books`, has nothing about who searched, and never fetches more than someone asked for ([details](../design.md#the-local-copy-of-open-library)) | Maintainer | 2026-12-27 |
 
 ## Imports
 

@@ -37,7 +37,7 @@ func (s *Service) FindUnnumbered(ctx context.Context, title string, authors []st
 	if nb.Authors == nil {
 		nb.Authors = []string{}
 	}
-	enc, err := encodeAuthors(nb.Authors)
+	enc, err := encodeStrings(nb.Authors)
 	if err != nil {
 		return Book{}, err
 	}

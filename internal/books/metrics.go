@@ -24,6 +24,7 @@ const (
 	outcomeUnavailable    = "unavailable"
 	outcomeBusy           = "busy"             // refused by our limiter, or 429 or 503
 	outcomeCachedNotFound = "cached_not_found" // answered by the negative cache
+	outcomeKept           = "kept"             // answered from what Open Library said before
 )
 
 // latency summarises how long Open Library took to answer.
@@ -85,12 +86,11 @@ func (m *metrics) observeWait(d time.Duration) {
 	m.maxWait = max(m.maxWait, d)
 }
 
-// reachedLimiter counts every call except negative-cache hits, which ask
-// for nothing. m.mu must be held.
+// reachedLimiter counts every call except those answered without asking. m.mu must be held.
 func (m *metrics) reachedLimiter() int64 {
 	var n int64
 	for k, c := range m.requests {
-		if !strings.HasSuffix(k, "."+outcomeCachedNotFound) {
+		if !strings.HasSuffix(k, "."+outcomeCachedNotFound) && !strings.HasSuffix(k, "."+outcomeKept) {
 			n += c
 		}
 	}

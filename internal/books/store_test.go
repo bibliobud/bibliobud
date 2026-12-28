@@ -2,6 +2,7 @@ package books_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -285,6 +286,16 @@ func TestLookupTimeout(t *testing.T) {
 	}
 }
 
+// resultsJSON is what callers can see of results, to compare them.
+func resultsJSON(t *testing.T, results []books.Result) string {
+	t.Helper()
+	b, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestSearchOpenLibrary(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.SetSearch(
@@ -304,7 +315,7 @@ func TestSearchOpenLibrary(t *testing.T) {
 			PublishedYear: 2009, CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg", Work: "OL45804W", Editions: 3},
 		{ISBN13: "9780306406157", Title: "Second"},
 	}
-	if !reflect.DeepEqual(got, want) {
+	if resultsJSON(t, got) != resultsJSON(t, want) {
 		t.Errorf("SearchOpenLibrary = %+v\nwant %+v", got, want)
 	}
 	if q := ol.LastSearch.Load(); q != "fox isbn:*" {
@@ -314,7 +325,7 @@ func TestSearchOpenLibrary(t *testing.T) {
 		t.Errorf("limit 1 returned %d", len(got))
 	}
 	ol.FailWith(http.StatusInternalServerError)
-	if _, err := svc.SearchOpenLibrary(context.Background(), "fox", 0); !errors.Is(err, books.ErrUnavailable) {
+	if _, err := svc.SearchOpenLibrary(context.Background(), "dahl", 0); !errors.Is(err, books.ErrUnavailable) {
 		t.Errorf("down err = %v", err)
 	}
 }
@@ -339,7 +350,7 @@ func TestOpenLibraryEditions(t *testing.T) {
 			Format: "Paperback", CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg", Work: "OL45804W"},
 		{Title: "Der fantastische Mr. Fox", Work: "OL45804W"},
 	}
-	if !reflect.DeepEqual(got[:2], want) {
+	if resultsJSON(t, got[:2]) != resultsJSON(t, want) {
 		t.Errorf("editions = %+v\nwant %+v", got[:2], want)
 	}
 	for offset, n := range map[int]int{books.EditionsPageSize: 1, 1000: 0} {

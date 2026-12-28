@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"time"
@@ -138,15 +139,20 @@ type Options struct {
 	// second instead of one. It names whoever runs the server, so it is
 	// opt-in. It must pass ValidateContact.
 	Contact string
+	// Logger gets errors that nobody else sees, such as failing to keep what
+	// Open Library said. Nil means none.
+	Logger *slog.Logger
 }
 
 // Service stores books and fetches their metadata. It owns its Open
 // Library rate limiter, negative cache and metrics, so a process should
 // build one and share it.
 type Service struct {
-	db  *sql.DB
-	ol  *openLibrary
-	now func() time.Time
+	db       *sql.DB
+	ol       *openLibrary
+	searches *searchCache
+	log      *slog.Logger
+	now      func() time.Time
 }
 
 // New returns a Service storing books in db, which must already be
@@ -155,5 +161,9 @@ func New(db *sql.DB, opts Options) (*Service, error) {
 	if err := ValidateContact(opts.Contact); err != nil {
 		return nil, fmt.Errorf("books: contact: %w", err)
 	}
-	return &Service{db: db, ol: newOpenLibrary(opts, time.Now, sleepCtx), now: time.Now}, nil
+	log := opts.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, ol: newOpenLibrary(opts, time.Now, sleepCtx), searches: newSearchCache(time.Now), log: log, now: time.Now}, nil
 }
