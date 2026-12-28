@@ -44,7 +44,11 @@ func TestScanPage(t *testing.T) {
 	// A fresh ISBN: 9780306406157 is now in the negative cache.
 	e.ol.FailWith(http.StatusServiceUnavailable)
 	body = wantHTML(t, get(t, e.mux, "/scan?isbn=9780000000002", e.cookie()), http.StatusBadGateway)
-	wantContains(t, body, "can't be reached", `href="/books/new?isbn=9780000000002"`)
+	wantContains(t, body, "Open Library is busy right now. Try again in a minute, or", `href="/books/new?isbn=9780000000002"`)
+	wantNotContains(t, body, "can&#39;t be reached")
+	e.ol.FailWith(http.StatusInternalServerError)
+	body = wantHTML(t, get(t, e.mux, "/scan?isbn=9780000000002", e.cookie()), http.StatusBadGateway)
+	wantContains(t, body, "can&#39;t be reached", `href="/books/new?isbn=9780000000002"`)
 }
 
 func TestAddBookPages(t *testing.T) {
@@ -120,9 +124,12 @@ func TestSearchPage(t *testing.T) {
 	wantContains(t, body, "On Open Library", "Dune Messiah", `href="/scan?isbn=9780441172696&amp;from=search"`)
 	wantNotContains(t, body, `name="source" value="openlibrary"`)
 
+	e.ol.FailWith(http.StatusServiceUnavailable)
+	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
+	wantContains(t, body, ">Dune</a>", "Open Library is busy right now")
 	e.ol.FailWith(http.StatusInternalServerError)
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, ">Dune</a>", "Open Library can't be reached")
+	wantContains(t, body, ">Dune</a>", "Open Library can&#39;t be reached")
 
 	body = wantHTML(t, get(t, e.mux, "/search?q=nothing", e.cookie()), http.StatusOK)
 	wantContains(t, body, "No books here match “nothing”.")

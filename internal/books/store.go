@@ -230,7 +230,8 @@ func encodeAuthors(authors []string) (string, error) {
 // Lookup returns the book with isbn (an ISBN-10 or ISBN-13). A stored
 // book is returned as it is. Otherwise Lookup asks Open Library and
 // stores the result, and created is true. Errors are ErrInvalidISBN,
-// ErrNotFound (Open Library doesn't know it either) and ErrUnavailable.
+// ErrNotFound (Open Library doesn't know it either) and ErrUnavailable,
+// which can be ErrBusy.
 func (s *Service) Lookup(ctx context.Context, isbn string) (b Book, created bool, err error) {
 	isbn13, err := NormalizeISBN(isbn)
 	if err != nil {
@@ -323,7 +324,9 @@ func searchWhere(q string) (string, []any) {
 // SearchOpenLibrary searches Open Library for q and returns at most limit
 // results (clamped like Search). Results are not stored: each has an
 // ISBN, and Lookup on it stores that edition. Works with no ISBN are left
-// out, since they can't be looked up. It can fail with ErrUnavailable.
+// out, since they can't be looked up, and an ISBN that Open Library has
+// under two works is listed once, so there can be fewer than limit. It can
+// fail with ErrUnavailable, which can be ErrBusy.
 func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([]Result, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {

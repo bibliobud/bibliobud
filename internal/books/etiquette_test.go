@@ -3,10 +3,12 @@ package books
 import (
 	"context"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,7 +77,7 @@ func TestLimiterMaxWait(t *testing.T) {
 		}
 	}
 	// The next slot is 3 s away, past maxWait: refused without reserving.
-	if _, err := l.acquire(ctx); !errors.Is(err, errRateLimited) || !errors.Is(err, ErrUnavailable) {
+	if _, err := l.acquire(ctx); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("over max wait err = %v", err)
 	}
 	c.advance(time.Second)
@@ -92,7 +94,7 @@ func TestLimiterCancel(t *testing.T) {
 	}
 	c.cancel = true
 	_, err := l.acquire(context.Background())
-	if !errors.Is(err, ErrUnavailable) || errors.Is(err, errRateLimited) {
+	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrBusy) {
 		t.Fatalf("cancelled wait err = %v", err)
 	}
 	// The abandoned slot was given back: the next caller waits 1 s, not 2 s.
@@ -109,7 +111,7 @@ func TestLimiterBackoff(t *testing.T) {
 	l.backoff(30 * time.Second)
 	l.backoff(10 * time.Second) // a shorter one doesn't shorten it
 	c.advance(29 * time.Second)
-	if _, err := l.acquire(ctx); !errors.Is(err, errRateLimited) {
+	if _, err := l.acquire(ctx); !errors.Is(err, ErrBusy) {
 		t.Fatalf("during backoff err = %v", err)
 	}
 	c.advance(time.Second)
@@ -203,10 +205,11 @@ func TestAnswers(t *testing.T) {
 	}{
 		{"ok", http.StatusOK, "", nil, outcomeOK, 0},
 		{"500", http.StatusInternalServerError, "", ErrUnavailable, outcomeUnavailable, 0},
-		{"503 with Retry-After", http.StatusServiceUnavailable, "5", ErrUnavailable, outcomeUnavailable, 5 * time.Second},
-		{"429 with Retry-After", http.StatusTooManyRequests, "30", errRateLimited, outcomeRateLimited, 30 * time.Second},
-		{"429 without Retry-After", http.StatusTooManyRequests, "", errRateLimited, outcomeRateLimited, defaultBackoff},
-		{"429 with Retry-After 0", http.StatusTooManyRequests, "0", errRateLimited, outcomeRateLimited, defaultBackoff},
+		{"503", http.StatusServiceUnavailable, "", ErrBusy, outcomeBusy, 0},
+		{"503 with Retry-After", http.StatusServiceUnavailable, "5", ErrBusy, outcomeBusy, 5 * time.Second},
+		{"429 with Retry-After", http.StatusTooManyRequests, "30", ErrBusy, outcomeBusy, 30 * time.Second},
+		{"429 without Retry-After", http.StatusTooManyRequests, "", ErrBusy, outcomeBusy, defaultBackoff},
+		{"429 with Retry-After 0", http.StatusTooManyRequests, "0", ErrBusy, outcomeBusy, defaultBackoff},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			clock := newFakeClock()
@@ -229,7 +232,7 @@ func TestAnswers(t *testing.T) {
 			}
 			if tt.backoff > 0 {
 				clock.advance(tt.backoff - time.Nanosecond)
-				if err := search(); !errors.Is(err, errRateLimited) || hits.Load() != 1 {
+				if err := search(); !errors.Is(err, ErrBusy) || hits.Load() != 1 {
 					t.Errorf("just before the backoff ends: err = %v, %d requests sent; want 1", err, hits.Load())
 				}
 				clock.advance(time.Nanosecond)
@@ -249,7 +252,7 @@ func TestUnknownISBNAskedOnce(t *testing.T) {
 	var hits atomic.Int64
 	o := newTestClient(t, newFakeClock(), func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`[]`))
 	})
 	for range 2 {
 		if _, err := o.edition(t.Context(), "9780306406157"); !errors.Is(err, ErrNotFound) {
@@ -299,6 +302,56 @@ func TestNewInterval(t *testing.T) {
 		}
 		if got := s.ol.limiter.interval; got != tt.want {
 			t.Errorf("%s: interval = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// roundTripper is a transport made of a function.
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// A lookup and a search each send one request, with a time limit.
+func TestOneRequestWithTimeout(t *testing.T) {
+	for name, call := range map[string]func(*openLibrary) error{
+		"lookup": func(o *openLibrary) error { _, err := o.edition(t.Context(), "9780306406157"); return err },
+		"search": func(o *openLibrary) error { _, err := o.search(t.Context(), "fox", 5); return err },
+	} {
+		var timeouts []time.Duration
+		transport := roundTripper(func(req *http.Request) (*http.Response, error) {
+			end, _ := req.Context().Deadline()
+			timeouts = append(timeouts, time.Until(end))
+			body := `{"docs": [], "records": {"/books/OL1M": {"details": {"details": {"title": "No author"}}}}}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})
+		clock := newFakeClock()
+		o := newOpenLibrary(Options{HTTPClient: &http.Client{Transport: transport}}, clock.now, clock.sleep)
+		if err := call(o); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(timeouts) != 1 || timeouts[0] <= requestTimeout-time.Second || timeouts[0] > requestTimeout {
+			t.Errorf("%s: requests may take %v, want one of %v", name, timeouts, requestTimeout)
+		}
+	}
+}
+
+func TestWithISBN(t *testing.T) {
+	for q, want := range map[string]string{
+		"weyward emilia hart": "weyward emilia hart isbn:*",
+		"9780306406157":       "9780306406157 isbn:*",
+		`"weyward`:            `"weyward`,
+		"weyward (a novel":    "weyward (a novel",
+		"WHY NOT":             "WHY NOT",
+		"beowulf OR":          "beowulf OR",
+		"dune OR emma":        "dune OR emma",
+		"dune or emma":        "dune or emma isbn:*",
+		"ORLANDO woolf":       "ORLANDO woolf isbn:*",
+		"fox -":               "fox -",
+		"KNOT":                "KNOT isbn:*",
+		"catch-22":            "catch-22 isbn:*",
+	} {
+		if got := withISBN(q); got != want {
+			t.Errorf("withISBN(%q) = %q, want %q", q, got, want)
 		}
 	}
 }

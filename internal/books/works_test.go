@@ -132,18 +132,24 @@ func TestSearchWorks(t *testing.T) {
 	}
 }
 
-// A first lookup also asks for the work, and takes its authors only if the
-// edition has none. The edition is stored without them if that fails.
-func TestLookupWork(t *testing.T) {
+// One request finds the work id and every author, on the edition or the work.
+func TestLookupWorkAndAuthors(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.AddEdition("9780306406157", bookstest.Edition{Title: "A", Work: "OL1W", WorkAuthors: []string{"Ann"}})
-	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Authors: []string{"Bob"}, Work: "OL2W", WorkAuthors: []string{"Ann"}})
-	ol.AddEdition("9780140328721", bookstest.Edition{Title: "C", Authors: []string{"Cy"}})
-	for _, tt := range []struct{ isbn, work, author string }{
-		{"9780306406157", "OL1W", "Ann"}, {"9781861972712", "OL2W", "Bob"}, {"9780140328721", "", "Cy"},
+	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Authors: []string{"Ann", "Bob"}, Work: "OL2W", WorkAuthors: []string{"BOB", "Cy"}})
+	ol.AddEdition("9780140328721", bookstest.Edition{Title: "C"})
+	for _, tt := range []struct {
+		isbn, work string
+		authors    []string
+	}{
+		{"9780306406157", "OL1W", []string{"Ann"}}, {"9781861972712", "OL2W", []string{"Ann", "Bob", "Cy"}}, {"9780140328721", "", nil},
 	} {
+		before := ol.Requests.Load()
 		b, _, err := svc.Lookup(t.Context(), tt.isbn)
-		if err != nil || b.OpenLibraryWork != tt.work || !slices.Equal(b.Authors, []string{tt.author}) {
+		if n := ol.Requests.Load() - before; n != 1 {
+			t.Errorf("Lookup(%s) sent %d requests, want 1", tt.isbn, n)
+		}
+		if err != nil || b.OpenLibraryWork != tt.work || !slices.Equal(b.Authors, tt.authors) {
 			t.Errorf("Lookup(%s) = %+v, %v", tt.isbn, b, err)
 		}
 		if stored, err := svc.ByID(t.Context(), b.ID); err != nil || stored.OpenLibraryWork != tt.work {

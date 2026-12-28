@@ -184,7 +184,7 @@ func TestLookup(t *testing.T) {
 	// Filed under the ISBN-10 only, as older editions often are.
 	ol.AddEdition("0140328726", bookstest.Edition{
 		Title: "Fantastic Mr. Fox", Authors: []string{"Roald Dahl"}, Publisher: "Puffin",
-		PublishDate: "October 1, 1988", Pages: 96, Cover: cover,
+		PublishDate: "October 1, 1988", Pages: 96, CoverID: 123,
 	})
 
 	b, created, err := svc.Lookup(ctx, "978-0140328721")
@@ -241,7 +241,7 @@ func TestLookupSanitizes(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.AddEdition("9780000000002", bookstest.Edition{
 		Title: strings.Repeat("t", books.MaxTitleLen+10), Authors: []string{" ", "A"},
-		PublishDate: "3021", Pages: -1, Cover: "http://elsewhere.example/c.jpg",
+		PublishDate: "3021", Pages: -1, CoverID: -1,
 	})
 	b, _, err := svc.Lookup(context.Background(), "9780000000002")
 	if err != nil {
@@ -270,7 +270,7 @@ func TestLookupTimeout(t *testing.T) {
 	t.Cleanup(func() { close(block) })
 	svc, err := books.New(dbtest.Open(t), books.Options{
 		OpenLibraryURL: srv.URL,
-		HTTPClient:     &http.Client{Timeout: 50 * time.Millisecond},
+		HTTPClient:     &http.Client{Timeout: 50 * time.Millisecond}, // sooner than our own
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -300,6 +300,9 @@ func TestSearchOpenLibrary(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("SearchOpenLibrary = %+v\nwant %+v", got, want)
+	}
+	if q := ol.LastSearch.Load(); q != "fox isbn:*" {
+		t.Errorf("searched for %q", q)
 	}
 	if got, _ := svc.SearchOpenLibrary(context.Background(), "fox", 1); len(got) != 1 {
 		t.Errorf("limit 1 returned %d", len(got))
@@ -332,7 +335,7 @@ func TestOpenLibraryBackoffAndStats(t *testing.T) {
 		t.Error("a request was sent during the backoff")
 	}
 
-	if got, want := statsLine(svc), " total=4 books.ok=1 books.rate_limited=1 search.not_found=1 search.rate_limited=1 "; !strings.Contains(got, want) {
+	if got, want := statsLine(svc), " total=3 books.busy=1 books.ok=1 search.busy=1 "; !strings.Contains(got, want) {
 		t.Errorf("stats %q lack %q", got, want)
 	}
 }
@@ -422,7 +425,7 @@ func TestLogStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := statsLine(svc)
-	for _, want := range []string{"open library traffic", "base=" + ol.URL + " ", "total=2", "books.ok=1", "search.not_found=1", "books.latency_max_ms="} {
+	for _, want := range []string{"open library traffic", "base=" + ol.URL + " ", "total=1", "books.ok=1", "books.latency_max_ms="} {
 		if !strings.Contains(line, want) {
 			t.Errorf("summary %q lacks %q", line, want)
 		}

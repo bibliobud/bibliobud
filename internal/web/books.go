@@ -15,8 +15,8 @@ import (
 type scanData struct {
 	ISBN        string
 	Errors      fieldErrors
-	NotFound    bool // Open Library doesn't know the ISBN either
-	Unavailable bool // Open Library could not be reached
+	NotFound    bool   // Open Library doesn't know the ISBN either
+	Unavailable string // why Open Library gave no answer, or ""; see unavailable
 }
 
 // bookForm is the add-book form's values, as typed.
@@ -35,11 +35,20 @@ type searchData struct {
 	More        bool            // Local was cut off at books.MaxSearchLimit
 	OpenLibrary bool            // the Open Library search was asked for
 	Remote      []books.Result
-	Unavailable bool
+	Unavailable string // as in scanData
 }
 
 // bookURL is the path of a book's page.
 func bookURL(id int64) string { return "/books/" + strconv.FormatInt(id, 10) }
+
+// unavailable says what is wrong with Open Library, for a books.ErrUnavailable.
+// The page adds what the person can do instead.
+func unavailable(err error) string {
+	if errors.Is(err, books.ErrBusy) {
+		return "Open Library is busy right now. Try again in a minute"
+	}
+	return "Open Library can't be reached right now. Try again later"
+}
 
 // scanPage serves GET /scan: the barcode scanner and typed-ISBN form.
 // With ?isbn= it looks the book up (here, then Open Library) and
@@ -60,7 +69,7 @@ func (s *Web) scanPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusNotFound, "scan", data)
 	case errors.Is(err, books.ErrUnavailable):
 		s.log.Warn("open library lookup failed", "err", err)
-		data.Unavailable = true
+		data.Unavailable = unavailable(err)
 		s.render(w, r, http.StatusBadGateway, "scan", data)
 	case err != nil:
 		s.serverError(w, r, err)
@@ -163,7 +172,7 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, books.ErrUnavailable):
 			s.log.Warn("open library search failed", "err", err)
-			data.Unavailable = true
+			data.Unavailable = unavailable(err)
 		case err != nil:
 			s.serverError(w, r, err)
 			return

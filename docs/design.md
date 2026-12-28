@@ -276,18 +276,21 @@ The code is `internal/books`.
 - **ISBNs** may be typed as ISBN-10 or ISBN-13, with spaces or hyphens.
   Both check digits are verified, and an ISBN-13 must start with 978 or
   979. They are stored as ISBN-13.
-- **Lookup by ISBN** goes: local `books` table, then Open Library's
-  `/api/books?bibkeys=ISBN:<13>,ISBN:<10>&jscmd=data`. Both forms are
-  asked for, because older editions are often filed under only the
-  ISBN-10. The result is stored permanently with source `openlibrary`.
-  Two lookups racing on the same new ISBN store it once
-  (`ON CONFLICT (isbn13) DO NOTHING`).
-- **The first lookup of an ISBN sends a second request,**
-  `/search.json?q=isbn:<13>`, because the first answer has no work id. It
-  also fills in the authors when the edition has none, as many editions name
-  them only on the work. It waits at most 3 s, and the edition is stored
-  without both if it fails. The other form of the first request that has the
-  work id (`jscmd=details`) loses those authors.
+- **Lookup by ISBN** goes: local `books` table, then Open Library's Read API,
+  `/api/volumes/brief/isbn/<13>.json`. It also finds older editions filed
+  under only the ISBN-10, and answers `[]` for an ISBN it doesn't know. The
+  result is stored permanently with source `openlibrary`. Two lookups racing
+  on the same new ISBN store it once (`ON CONFLICT (isbn13) DO NOTHING`).
+- **One request gets everything.** `/api/books` is faster (0.4 s against 2.6 s
+  on average, 23 new books each), but a book needs two of those requests: one
+  form has the work id, the other the work's authors. The second request took
+  other people's turns, and a co-author missed then is missed for good, because
+  stored books are never updated.
+- **Authors** are those of the edition, then any others Open Library gives for
+  the work. Either list can lack someone. In a sample of 109 books, the
+  edition's missed a co-author of *American Prometheus*, and the work's missed
+  Jane Austen on three editions of *Pride and Prejudice*. The cost is an
+  illustrator or narrator too many.
 - **Open Library data is trimmed to fit** rather than rejected. The year
   is the first four-digit number in `publish_date`. A title has its
   subtitle appended. Over-long text is shortened, and an out-of-range year
@@ -301,10 +304,13 @@ The code is `internal/books`.
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see
   below). It carries no version: Open Library doesn't ask for one, and it
-  would tell a third party which release each server runs. Each request has
-  a 5 s timeout and a 1 MiB response cap. A transport error, a timeout, rate
-  limiting or a non-404 error status means Open Library is unavailable, and
-  the user can still enter the book by hand.
+  would tell a third party which release each server runs. A request may
+  take 12 s: some lookups take 8 s, and an overloaded Open Library takes 10 s
+  to answer a search with a 503. The response
+  cap is 1 MiB. A transport error, a timeout, rate limiting or a non-404 error
+  status means Open Library is unavailable (`ErrUnavailable`), and the user can
+  still enter the book by hand. Rate limiting and a 503 are `ErrBusy`, a kind
+  of `ErrUnavailable` with its own message: trying again in a minute helps.
 
 - **Manual entry** requires only a title. The limits are:
   - title 500 characters;
@@ -323,8 +329,16 @@ The code is `internal/books`.
   edition. A button then searches Open Library
   (`/search.json`, asking for each work's best-matching edition). Those
   results are not stored: each shows one edition with its ISBN, and
-  picking it runs the ISBN lookup, which stores it. Works whose matching
-  edition has no ISBN are left out; add those by hand.
+  picking it runs the ISBN lookup, which stores it. The query ends with
+  `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
+  of 20 results were lost. A query with quotes or brackets, or ending
+  in an operator such as `NOT`, goes without it, because it would then mean
+  something else. So does one with `OR`, which Open Library answers with a
+  503 when `isbn:*` follows. The request must ask for the field `key`, or
+  every result comes without its edition. An ISBN that Open Library
+  has under two works is listed once, so a search can still return a few
+  results fewer than `limit`. Works without any ISBN are left out; add those by
+  hand.
 
 ### Open Library etiquette
 
@@ -344,15 +358,15 @@ Every request goes through `openLibrary.get`:
   - Setting `BIBLIOBUD_OPENLIBRARY_CONTACT` adds `; contact: <email>` to the
     User-Agent, and the spacing becomes ⅓ s. It's opt-in, because it names
     whoever runs the server.
-  - A request waits at most 2 s for its turn. Past that it fails at once
-    as unavailable.
+  - A request waits at most 2 s for its turn. Past that it fails at once as
+    busy.
   - The limiter, negative cache and metrics belong to a `books.Service`.
     `main` builds one per process and hands it to both the web UI and the
     API, so they share one budget.
 - **Backoff.**
   - A 429 stops all requests for its `Retry-After`: seconds or an
     HTTP-date, 60 s if missing or zero, capped at 10 min.
-  - A 503 with `Retry-After` does the same.
+  - A 503 with `Retry-After` does the same, and without one stops nothing.
   - Nothing is retried automatically.
 - **Negative cache.** An ISBN Open Library doesn't know is answered "not
   found" without asking again for 1 h. At most 1000 are kept, oldest
@@ -366,7 +380,7 @@ Every request goes through `openLibrary.get`:
   traffic, and at shutdown. It has totals since start:
   - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
     `search`, and the outcome is `ok`, `not_found`, `unavailable`,
-    `rate_limited` or `cached_not_found`;
+    `busy` or `cached_not_found`;
   - average and maximum upstream latency by endpoint;
   - the longest wait in the limiter.
 
@@ -874,13 +888,14 @@ GET    /export                       full JSON export
   `openlibrary_work` (such as `"OL45804W"`) are null when unknown.
   - `GET /books/isbn/{isbn}` takes either ISBN form and returns `200`
     with the book. Errors: `400 invalid_isbn`, `404 not_found` (unknown to
-    Open Library too), `502 upstream_unavailable`.
+    Open Library too), `502 upstream_unavailable`, `503 upstream_busy` (try
+    again in a minute).
   - `GET /books/search` has `source` `local` (the default) or
     `openlibrary`, and `limit` 1–50 (default 20). Results come as one page,
     so `next_cursor` is null. Open Library results have `null` for `id`,
     `work_id`, `openlibrary_work` and `created_at` and are not stored; look one up by `isbn13` to
     store it. Errors: `400` `missing_query`, `invalid_source` or
-    `invalid_limit`; `502 upstream_unavailable`.
+    `invalid_limit`; `502 upstream_unavailable`; `503 upstream_busy`.
   - `POST /books` takes `{"isbn", "title", "authors", "publisher",
     "published_year", "page_count"}` (only `title` is required) and
     returns `201` with the book. Errors: the body errors below, `422
