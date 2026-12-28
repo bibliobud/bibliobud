@@ -133,6 +133,7 @@ func TestSearchTranslatedTitle(t *testing.T) {
 
 	// The book's page leads to the other editions.
 	body = e.page(t, 0, bookURL(b.ID))
+	wantContains(t, body, "See other editions")
 	body = e.page(t, 0, href(t, body, "/search/editions/OL1W"))
 	wantContains(t, body, "<cite>The Hobbit</cite> by J.R.R. Tolkien", "Der kleine Hobbit")
 	wantNotContains(t, body, "Back to the search results")
