@@ -1,30 +1,20 @@
 package library
 
 import (
-	"database/sql"
 	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/bibliobud/bibliobud/internal/auth/authtest"
 )
 
-// twoReaders gives two people the same book, each with an entry, a copy, a
-// shelf, a tag and two readings of their own. A test then lets me change
-// something, and compares what they have before and after.
-func twoReaders(t *testing.T) (s *Service, db *sql.DB, me, they, bookID int64) {
+// twoReadersWithReadings is twoReaders with two readings for each of them.
+func twoReadersWithReadings(t *testing.T) (s *Service, me, they, bookID int64) {
 	t.Helper()
-	s, db, me = newRegroupService(t)
-	other, _ := authtest.Login(t, db)
-	they = other.ID
-	bookID = insertBook(t, db, "Dune")
-	record(t, s, me, bookID, "mine", Patch{Status: ptr(StatusRead), Rating: ptr(Rating(4)), Notes: ptr("mine")})
-	record(t, s, they, bookID, "theirs", Patch{Status: ptr(StatusRead), Rating: ptr(Rating(2)), Notes: ptr("theirs")})
+	s, _, me, they, bookID, _ = twoReaders(t)
 	addReadings(t, s, me, bookID, ReadingDates{"2020-01-01", "2020-02-01"}, ReadingDates{"2022-01-01", "2022-02-01"})
 	addReadings(t, s, they, bookID, ReadingDates{"2021-01-01", "2021-02-01"}, ReadingDates{"2023-01-01", "2023-02-01"})
-	return s, db, me, they, bookID
+	return s, me, they, bookID
 }
 
 func addReadings(t *testing.T, s *Service, uid, bookID int64, dates ...ReadingDates) {
@@ -136,7 +126,7 @@ func TestUpdateNewestReading(t *testing.T) {
 // A Patch can say which reading its dates are for, so that a page that is out
 // of date doesn't change another one.
 func TestUpdateNamedReading(t *testing.T) {
-	s, _, me, they, book := twoReaders(t)
+	s, me, they, book := twoReadersWithReadings(t)
 	update := func(reading int64, started, finished string) error {
 		t.Helper()
 		_, _, err := s.Update(t.Context(), me, book, Patch{Reading: &reading, StartedOn: &started, FinishedOn: &finished})
@@ -171,15 +161,10 @@ func TestUpdateNamedReading(t *testing.T) {
 // Nothing I do to a book changes what someone else recorded about it, or
 // puts it in my export.
 func TestReadingsOfTwoPeople(t *testing.T) {
-	s, _, me, they, book := twoReaders(t)
+	s, me, they, book := twoReadersWithReadings(t)
 	ctx := t.Context()
 	theirs := must[Detail](t)(s.Get(ctx, they, book))
-	unchanged := func(what string) {
-		t.Helper()
-		if got := must[Detail](t)(s.Get(ctx, they, book)); !reflect.DeepEqual(got, theirs) {
-			t.Fatalf("%s changed someone else's entry:\n got %+v\nwant %+v", what, got, theirs)
-		}
-	}
+	unchanged := theirsUnchanged(t, s, they)
 	wantReadings(t, s, me, book, "2022-01-01/2022-02-01", "2020-01-01/2020-02-01")
 	wantReadings(t, s, they, book, "2023-01-01/2023-02-01", "2021-01-01/2021-02-01")
 
