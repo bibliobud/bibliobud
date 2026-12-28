@@ -21,6 +21,8 @@
 <p class="notice" role="status">Linked. {{if .Data.InLibrary}}The editions of this book now share one entry.{{else}}This is now one of the editions of a book on this server. It isn't in your library yet.{{end}}</p>
 {{- else if eq .Data.Notice "copy-deleted"}}
 <p class="notice" role="status">Copy deleted.</p>
+{{- else if eq .Data.Notice "reading-deleted"}}
+<p class="notice" role="status">That time is deleted.</p>
 {{- end}}
 <article class="book-page">
   <header class="book-head">
@@ -201,13 +203,18 @@
   again" would add it twice.
 */}}
 
-{{/* The status, rating, dates and notes. */}}
+{{/*
+  The status, the times you read it, the rating and the notes. Saving or
+  deleting a time swaps the whole list, so dates typed in two of them at once
+  need two saves, and the second one is typed again.
+*/}}
 {{define "entry"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
 <section id="entry" class="card">
-  <h2>Reading</h2>
+  {{/* "Read again" and deleting a time remove their button, so the focus goes to this heading. */}}
+  <h2 tabindex="-1">Reading</h2>
   <form id="entry-status" method="post" action="/books/{{$id}}/entry"
-        hx-post="/books/{{$id}}/entry" hx-target="#entry-status" hx-select="#entry-status" hx-swap="outerHTML" hx-select-oob="#answer">
+        hx-post="/books/{{$id}}/entry" hx-target="#entry-status" hx-select="#entry-status" hx-swap="outerHTML" hx-select-oob="#answer,#read-again">
     <fieldset class="status-buttons">
       <legend>Status</legend>
       {{- range $d.Statuses}}
@@ -218,6 +225,43 @@
     </fieldset>
     {{- with index $d.EntryErrors "status"}}<p class="field-error">{{.}}</p>{{end}}
   </form>
+
+  <h3>Times you read it</h3>
+  <div id="readings">
+    <p class="form-status"></p>
+    {{- if $d.Readings}}
+    <ul class="copy-list">
+      {{- range $d.Readings}}
+      {{template "reading" .}}
+      {{- end}}
+    </ul>
+    {{- else}}
+    <p>None recorded.</p>
+    {{- end}}
+  </div>
+  <div id="read-again">
+    {{- if $d.Entry.Status.CanReadAgain}}
+    <form id="read-again-form" method="post" action="/books/{{$id}}/read-again"
+          hx-post="/books/{{$id}}/read-again" hx-target="#readings" hx-select="#readings" hx-swap="outerHTML"
+          hx-select-oob="#entry-status,#read-again,#answer" data-saved="Started again" data-status="#readings > .form-status">
+      <button id="read-again-button" type="submit" class="button-secondary">Read again</button>
+    </form>
+    {{- end}}
+  </div>
+  <details class="fold add-reading"{{if $d.NewReading.Open}} open{{end}}>
+    <summary>Add a time you read it</summary>
+    <form id="add-reading" method="post" action="/books/{{$id}}/readings"
+          hx-post="/books/{{$id}}/readings" hx-target="#add-reading" hx-select="#add-reading" hx-swap="outerHTML"
+          hx-select-oob="#readings" data-saved="Added"
+          data-changed="Added without your last changes. Edit it in the list above.">
+      {{template "reading-fields" $d.NewReading}}
+      <p class="field-hint">Leave out a date that you don't know.</p>
+      <div class="form-actions">
+        <button id="add-reading-button" type="submit">Add</button>
+        <p class="form-status"></p>
+      </div>
+    </form>
+  </details>
 
   <form id="entry-details" method="post" action="/books/{{$id}}/entry" class="entry-details"
         hx-post="/books/{{$id}}/entry" hx-target="#entry-details" hx-select="#entry-details" hx-swap="outerHTML">
@@ -231,29 +275,63 @@
       </select>
       {{- with index $d.EntryErrors "rating"}}<p class="field-error" id="rating-error">{{.}}</p>{{end}}
     </div>
-    {{- /* So that Save can't change a newer reading, added meanwhile. */}}
-    <input type="hidden" name="reading" value="{{$d.EntryForm.Reading}}">
-    <div class="field">
-      <label for="started_on">Started</label>
-      <input id="started_on" name="started_on" type="date" value="{{$d.EntryForm.StartedOn}}"{{with index $d.EntryErrors "started_on"}} aria-invalid="true" aria-describedby="started_on-error"{{end}}>
-      {{- with index $d.EntryErrors "started_on"}}<p class="field-error" id="started_on-error">{{.}}</p>{{end}}
-    </div>
-    <div class="field">
-      <label for="finished_on">Finished</label>
-      <input id="finished_on" name="finished_on" type="date" value="{{$d.EntryForm.FinishedOn}}"{{with index $d.EntryErrors "finished_on"}} aria-invalid="true" aria-describedby="finished_on-error"{{end}}>
-      {{- with index $d.EntryErrors "finished_on"}}<p class="field-error" id="finished_on-error">{{.}}</p>{{end}}
-    </div>
     <div class="field field-wide">
       <label for="notes">Notes</label>
       <textarea id="notes" name="notes" rows="4" maxlength="10000"{{with index $d.EntryErrors "notes"}} aria-invalid="true" aria-describedby="notes-error"{{end}}>{{$d.EntryForm.Notes}}</textarea>
       {{- with index $d.EntryErrors "notes"}}<p class="field-error" id="notes-error">{{.}}</p>{{end}}
     </div>
     <div class="field-wide form-actions">
-      <button id="entry-save" type="submit">Save</button>
+      <button id="entry-save" type="submit">Save rating and notes</button>
       <p class="form-status"></p>
     </div>
   </form>
 </section>
+{{- end}}
+
+{{/* One time in the list. Its data is a readingView. */}}
+{{define "reading"}}
+<li>
+  <details class="fold"{{if .Open}} open{{end}}>
+    <summary>{{.Name}}</summary>
+    <form id="{{.Prefix}}-form" method="post" action="/books/{{.BookID}}/readings/{{.ID}}"
+          hx-post="/books/{{.BookID}}/readings/{{.ID}}" hx-target="#readings" hx-select="#readings" hx-swap="outerHTML">
+      {{template "reading-fields" .}}
+      {{- if .FinishHint}}
+      <p class="field-hint finish-hint">Finished the book? Also tap “Read” above.</p>
+      {{- end}}
+      <div class="form-actions">
+        <button id="{{.Prefix}}-save" type="submit">Save dates</button>
+        <p class="form-status"></p>
+      </div>
+    </form>
+    <details class="fold">
+      <summary>Delete this time…<span class="visually-hidden"> {{.Name}}</span></summary>
+      <p>This deletes this time from the list ({{.Name}}). This can't be undone. The book stays in your library, with its status, rating and notes.</p>
+      <form id="{{.Prefix}}-delete-form" class="form-actions" method="post" action="/books/{{.BookID}}/readings/{{.ID}}/delete"
+            hx-post="/books/{{.BookID}}/readings/{{.ID}}/delete" hx-target="#readings" hx-select="#readings" hx-swap="outerHTML"
+            data-saved="Deleted" data-status="#readings > .form-status">
+        <button id="{{.Prefix}}-delete-button" type="submit" class="button-danger">Delete this time</button>
+        <p class="form-status"></p>
+      </form>
+    </details>
+  </details>
+</li>
+{{- end}}
+
+{{/* The two dates of one time. Its data is a readingView. */}}
+{{define "reading-fields"}}
+<div class="copy-fields">
+  <div class="field">
+    <label for="{{.Prefix}}-started_on">Started</label>
+    <input id="{{.Prefix}}-started_on" name="started_on" type="date" value="{{.Form.StartedOn}}"{{with index .Errors "started_on"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-started_on-error"{{end}}>
+    {{- with index .Errors "started_on"}}<p class="field-error" id="{{$.Prefix}}-started_on-error">{{.}}</p>{{end}}
+  </div>
+  <div class="field">
+    <label for="{{.Prefix}}-finished_on">Finished</label>
+    <input id="{{.Prefix}}-finished_on" name="finished_on" type="date" value="{{.Form.FinishedOn}}"{{with index .Errors "finished_on"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-finished_on-error"{{end}}>
+    {{- with index .Errors "finished_on"}}<p class="field-error" id="{{$.Prefix}}-finished_on-error">{{.}}</p>{{end}}
+  </div>
+</div>
 {{- end}}
 
 {{/* Shelf and tag toggles and the "new shelf"/"new tag" boxes. */}}

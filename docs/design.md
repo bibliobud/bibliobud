@@ -544,6 +544,14 @@ The code is `internal/library`. It owns `user_books`, `readings`, `copies`,
   date if there is none, then those without dates; the one added last wins a
   tie. An `Entry` carries the newest one's dates, so that the library list
   needs no second query.
+- **Read again** (`ReadAgain`) is the only action that changes both the status
+  and the readings. It is offered when the status is `read` or `dnf`: the status
+  becomes `reading`, and a reading that starts today is added. If the book was
+  `read` or `dnf` without any readings, one without dates comes first, for the
+  earlier time. Pressing it twice does nothing more, and an unfinished reading
+  from today is used again. On a page that is out of date it works from any
+  status but `reading`. "Today" is the server's date, which can be a day off for
+  the reader.
 - **Copies.** `format` is `hardcover`, `paperback`, `ebook`, `audiobook`,
   `other` or `""` (not set). `condition` is `new`, `like_new`,
   `very_good`, `good`, `fair`, `poor` or `""`. E-books and audiobooks
@@ -739,7 +747,7 @@ Book pages:
 - `/books/{id}` is the book detail page: the book's facts, and the
   library controls (see the library pages below). After the add-book
   form, `?notice=added` or `?notice=exists` shows a banner; so does
-  `?notice=saved` or `copy-deleted` after an edit without HTMX, and `bought`,
+  `?notice=saved`, `copy-deleted` or `reading-deleted` after an edit without HTMX, and `bought`,
   `shown`, `linked`, `joined` or `separated` after the buttons for editions. The page is about one edition,
   and the entry and copies are those of its work. A box under the title
   answers "do I have this?", followed by the likely matches
@@ -782,8 +790,11 @@ GET  /books/{id}/join?same_as=                owner: who joining the two books a
 POST /books/{id}/join                         owner: join them (`edition`: each edition shown, `both`: people with both)
 GET  /books/{id}/separate                     owner: who separating this edition affects
 POST /books/{id}/separate                     owner: give it a work of its own (`edition` as above)
-POST /books/{id}/entry                        set the posted fields of status, rating,
-                                              started_on, finished_on, notes
+POST /books/{id}/entry                        set the posted fields of status, rating, notes
+POST /books/{id}/read-again                   status reading, and a reading that starts today
+POST /books/{id}/readings                     add a reading, unless one has the same dates
+POST /books/{id}/readings/{reading_id}        set both dates of a reading
+POST /books/{id}/readings/{reading_id}/delete delete a reading
 POST /books/{id}/copies                       add a copy
 POST /books/{id}/copies/{copy_id}             edit a copy (the form posts every field)
 POST /books/{id}/copies/{copy_id}/delete      delete a copy
@@ -808,8 +819,8 @@ library filtered by it, and the library page has a shelf and tag filter
 form when the user has any.
 
 **Deleting takes two steps** and needs no JavaScript. Each delete button is in a
-closed `<details class="fold">` that says what is lost. Only deleting a copy uses
-HTMX, because it stays on the page. The others are plain forms that redirect to
+closed `<details class="fold">` that says what is lost. Only deleting a copy or
+a reading uses HTMX, because it stays on the page. The others are plain forms that redirect to
 `/library?notice=removed`, or to the shelves or tags page with `?notice=deleted`.
 
 "Same book" links at once only while that changes nobody else's library.
@@ -834,7 +845,10 @@ text are updated with `hx-select-oob`. So is the answer box, by everything
 that can change it. Adding or deleting a copy also updates `#editions`, because
 the likely matches, and "Link another edition" with them, depend on whether you
 own the book. Saving a copy also updates its delete fold, which names the copy.
-Adding a copy also sends the new copy by itself, for the end of the list. Buttons have ids, so HTMX puts the focus
+Adding a copy also sends the new copy by itself, for the end of the list.
+The list of readings is the exception: every change to one swaps all of it,
+because a new date can change the order. Dates typed in a second reading at the
+same time are lost. Buttons have ids, so HTMX puts the focus
 back on the one that was pressed. If that button is gone, `feedback.js`
 moves the focus to the section's heading.
 
@@ -847,7 +861,7 @@ layout has two hidden live regions that repeat the message for screen
 readers. If someone types or presses another button of the form while it is
 saving, the form isn't replaced: HTMX then still sends the second press, and
 later text stays, with a message that it isn't saved. After adding a copy,
-shelf or tag, that message says where to edit it, not "Save again", which
+reading, shelf or tag, that message says where to edit it, not "Save again", which
 would add another. No answer from the server doesn't prove that nothing was
 saved, so that message only says it may not have been. A failed request never
 changes the form.
@@ -1063,7 +1077,8 @@ GET    /export                       full JSON export
 - **Readings.** `started_on` and `finished_on` of an entry are those of its
   newest reading. `POST /library/{book_id}/readings` takes `{"started_on",
   "finished_on"}`, both optional, adds the book if needed, and answers `201`
-  with the reading. `PUT /readings/{id}` sets both dates and answers `200`;
+  with the reading. If one with the same dates is there already, that is the
+  answer, so sending it twice is safe. `PUT /readings/{id}` sets both dates and answers `200`;
   `DELETE /readings/{id}` answers `204`. None of them changes the status.
 - `GET /library` takes `status` (`wanted`, `reading`, `read`, `dnf` or
   `none`), `shelf` and `tag` (ids), `cursor` and `limit` (1–200, default

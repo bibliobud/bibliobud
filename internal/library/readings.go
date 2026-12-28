@@ -97,7 +97,9 @@ func readingsOf(ctx context.Context, q queryer, userID, workID int64) ([]Reading
 }
 
 // AddReading records a time the user read a book. If the book isn't in the
-// user's library yet, it is added first (the anchor rule). It returns a
+// user's library yet, it is added first (the anchor rule). If a time with the
+// same dates is there already, as when a form is sent twice, it returns that
+// one. Without dates, it always adds one. It returns a
 // *ValidationError for a bad date and ErrBookNotFound if the book doesn't
 // exist.
 func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d ReadingDates) (Reading, error) {
@@ -113,7 +115,7 @@ func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d Readin
 	if err != nil {
 		return Reading{}, err
 	}
-	r, err := insertReading(ctx, tx, userID, workID, d)
+	r, err := ensureReading(ctx, tx, userID, workID, d)
 	if err != nil {
 		return Reading{}, err
 	}
@@ -121,6 +123,22 @@ func (s *Service) AddReading(ctx context.Context, userID, bookID int64, d Readin
 		return Reading{}, fmt.Errorf("library: commit add reading: %w", err)
 	}
 	return r, nil
+}
+
+// ensureReading returns the user's reading of a work with exactly these dates,
+// and adds it if there is none. Several can have no dates, so it always adds
+// one of those.
+func ensureReading(ctx context.Context, tx *sql.Tx, userID, workID int64, d ReadingDates) (Reading, error) {
+	if d != (ReadingDates{}) {
+		readings, err := readingsOf(ctx, tx, userID, workID)
+		if err != nil {
+			return Reading{}, err
+		}
+		if i := slices.IndexFunc(readings, func(r Reading) bool { return r.ReadingDates == d }); i >= 0 {
+			return readings[i], nil
+		}
+	}
+	return insertReading(ctx, tx, userID, workID, d)
 }
 
 // insertReading stores a reading, already validated, of a work that is in
@@ -178,45 +196,76 @@ func (s *Service) DeleteReading(ctx context.Context, userID, readingID int64) er
 	return nil
 }
 
-// patchReading writes the dates of p, already validated, to the reading that
-// p names. A new reading needs a date. If the same time is there already, as
-// when a form is sent twice, that one is filled instead. It returns
-// ErrReadingNotFound if the reading is gone.
-func patchReading(ctx context.Context, tx *sql.Tx, userID, workID int64, p Patch) error {
+// patchNewestReading writes the dates of p, already validated, to the user's
+// newest reading of a work. If there is none, it adds one, unless p has no
+// date.
+func patchNewestReading(ctx context.Context, tx *sql.Tx, userID, workID int64, p Patch) error {
 	readings, err := readingsOf(ctx, tx, userID, workID)
 	if err != nil {
 		return err
 	}
-	var r Reading // the one to change; ID 0 for a new one
-	switch {
-	case p.Reading == nil && len(readings) > 0:
-		r = readings[0]
-	case p.Reading != nil && *p.Reading != 0:
-		i := slices.IndexFunc(readings, func(r Reading) bool { return r.ID == *p.Reading })
-		if i < 0 {
-			return ErrReadingNotFound
-		}
-		r = readings[i]
+	var newest Reading // ID 0 if there is none
+	if len(readings) > 0 {
+		newest = readings[0]
 	}
 	if p.StartedOn != nil {
-		r.StartedOn = *p.StartedOn
+		newest.StartedOn = *p.StartedOn
 	}
 	if p.FinishedOn != nil {
-		r.FinishedOn = *p.FinishedOn
+		newest.FinishedOn = *p.FinishedOn
 	}
-	if r.ID != 0 {
-		_, err = updateReading(ctx, tx, userID, r.ID, r.ReadingDates)
-		return err
+	switch {
+	case newest.ID != 0:
+		_, err = updateReading(ctx, tx, userID, newest.ID, newest.ReadingDates)
+	case newest.ReadingDates != ReadingDates{}:
+		_, err = insertReading(ctx, tx, userID, workID, newest.ReadingDates)
 	}
-	if r.ReadingDates == (ReadingDates{}) {
-		return nil
-	}
-	if i := slices.IndexFunc(readings, func(o Reading) bool { return o.sameTime(r.ReadingDates) }); i >= 0 {
-		_, err = updateReading(ctx, tx, userID, readings[i].ID, r.filledFrom(readings[i].ReadingDates))
-		return err
-	}
-	_, err = insertReading(ctx, tx, userID, workID, r.ReadingDates)
 	return err
+}
+
+// CanReadAgain reports whether to offer someone with this status to start the
+// book again: they are done with it, one way or the other.
+func (st Status) CanReadAgain() bool { return st == StatusRead || st == StatusDNF }
+
+// ReadAgain starts a book again: its status becomes "reading", and it gets a
+// reading that starts today. If the user was done with the book but no reading
+// was recorded, one without dates is added first, so that the earlier time still
+// counts. If the status is "reading" already, as when the button is pressed
+// twice, nothing changes. Any other status will do, because the page that
+// offered it can be out of date. An unfinished reading that started today is
+// used again: someone went back to another status by mistake. It returns
+// ErrNotInLibrary if the book isn't there.
+func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: begin read again: %w", err)
+	}
+	defer tx.Rollback()
+	workID, err := workOf(ctx, tx, bookID)
+	if err != nil {
+		return err
+	}
+	e, err := s.entry(ctx, tx, userID, workID)
+	if err != nil || e.Status == StatusReading {
+		return err
+	}
+	if e.Status.CanReadAgain() {
+		if err := addUndated(ctx, tx, userID, workID, 1); err != nil {
+			return err
+		}
+	}
+	e.Status = StatusReading
+	if err := saveEntry(ctx, tx, userID, workID, e); err != nil {
+		return err
+	}
+	today := ReadingDates{StartedOn: s.now().Format(dateLayout)}
+	if _, err := ensureReading(ctx, tx, userID, workID, today); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: commit read again: %w", err)
+	}
+	return nil
 }
 
 // moveReadings moves the user's readings of one work to another. One that
@@ -305,13 +354,9 @@ func (d ReadingDates) keptInstead(has ReadingDates) string {
 	return strings.Join(out, ", ")
 }
 
-// importReadCount adds readings without dates until the user has as many
-// readings of the work as a file says. Once adds none: it says no more than
-// the status does.
-func importReadCount(ctx context.Context, tx *sql.Tx, userID, workID int64, want int) error {
-	if want <= 1 {
-		return nil
-	}
+// addUndated adds readings without dates until the user has want readings of
+// the work.
+func addUndated(ctx context.Context, tx *sql.Tx, userID, workID int64, want int) error {
 	readings, err := readingsOf(ctx, tx, userID, workID)
 	if err != nil {
 		return err
