@@ -20,7 +20,7 @@ func TestUpdateChangesOnlySetFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	full := Patch{
-		Status: ptr(StatusRead), Rating: ptr(4), StartedOn: ptr("2024-01-02"),
+		Status: ptr(StatusRead), Rating: ptr(Rating(4)), StartedOn: ptr("2024-01-02"),
 		FinishedOn: ptr("2024-02-29"), Notes: ptr("great"),
 	}
 	for _, tc := range []struct {
@@ -30,12 +30,12 @@ func TestUpdateChangesOnlySetFields(t *testing.T) {
 	}{
 		{"nothing", Patch{}, func(e *Entry) {}},
 		{"status", Patch{Status: ptr(StatusDNF)}, func(e *Entry) { e.Status = StatusDNF }},
-		{"rating", Patch{Rating: ptr(1)}, func(e *Entry) { e.Rating = 1 }},
+		{"rating", Patch{Rating: ptr(Rating(1))}, func(e *Entry) { e.Rating = 1 }},
 		{"started_on", Patch{StartedOn: ptr("2023-12-31")}, func(e *Entry) { e.StartedOn = "2023-12-31" }},
 		{"finished_on", Patch{FinishedOn: ptr("2025-01-01")}, func(e *Entry) { e.FinishedOn = "2025-01-01" }},
 		{"notes", Patch{Notes: ptr("a\x00b\né")}, func(e *Entry) { e.Notes = "a\x00b\né" }},
 		{"clear status", Patch{Status: ptr(StatusNone)}, func(e *Entry) { e.Status = StatusNone }},
-		{"clear rating", Patch{Rating: ptr(0)}, func(e *Entry) { e.Rating = 0 }},
+		{"clear rating", Patch{Rating: ptr(Rating(0))}, func(e *Entry) { e.Rating = 0 }},
 		{"clear started_on", Patch{StartedOn: ptr("")}, func(e *Entry) { e.StartedOn = "" }},
 		{"clear finished_on", Patch{FinishedOn: ptr("")}, func(e *Entry) { e.FinishedOn = "" }},
 		{"clear notes", Patch{Notes: ptr("")}, func(e *Entry) { e.Notes = "" }},
@@ -65,7 +65,7 @@ func TestUpdateChangesOnlySetFields(t *testing.T) {
 
 	// Cleared fields are stored as NULL, which the status filter relies on.
 	if _, _, err := s.Update(ctx, uid, bid, Patch{
-		Status: ptr(StatusNone), Rating: ptr(0), StartedOn: ptr(""), FinishedOn: ptr(""),
+		Status: ptr(StatusNone), Rating: ptr(Rating(0)), StartedOn: ptr(""), FinishedOn: ptr(""),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestImportOntoExistingEntry(t *testing.T) {
 	added := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return added }
 	want, _, err := s.Update(ctx, uid, bid, Patch{
-		Status: ptr(StatusReading), Rating: ptr(3), StartedOn: ptr("2024-01-02"), Notes: ptr("mine"),
+		Status: ptr(StatusReading), Rating: ptr(Rating(3)), StartedOn: ptr("2024-01-02"), Notes: ptr("mine"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +290,7 @@ func TestSimultaneousEdits(t *testing.T) {
 	for round := range 20 {
 		// Alternate between two sets of values, so every round changes
 		// every field.
-		status, rating, date, notes, format, signed, name, position := StatusRead, 5, "2024-01-02", "odd", "ebook", true, "odd", 1
+		status, rating, date, notes, format, signed, name, position := StatusRead, Rating(4.5), "2024-01-02", "odd", "ebook", true, "odd", 1
 		if round%2 == 0 {
 			status, rating, date, notes, format, signed, name, position = StatusNone, 0, "", "", "", false, "even", 0
 		}

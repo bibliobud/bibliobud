@@ -14,7 +14,7 @@ func TestImport(t *testing.T) {
 	book := insertBook(t, db, "Dune")
 	added := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC)
 	in := ImportEntry{
-		Patch:   Patch{Status: ptr(StatusRead), Rating: ptr(5), FinishedOn: ptr("2020-06-01"), Notes: ptr("great")},
+		Patch:   Patch{Status: ptr(StatusRead), Rating: ptr(Rating(5)), FinishedOn: ptr("2020-06-01"), Notes: ptr("great")},
 		AddedAt: added,
 		Shelves: []string{"Favourites", "sci-fi"},
 		Tags:    []string{"classic"},
@@ -72,7 +72,7 @@ func TestImportErrors(t *testing.T) {
 		t.Errorf("unknown book: %v", err)
 	}
 	for _, in := range []ImportEntry{
-		{Patch: Patch{Rating: ptr(6)}},
+		{Patch: Patch{Rating: ptr(Rating(6))}},
 		{Shelves: []string{"  "}},
 		{Tags: []string{"a\nb"}},
 		{Copy: &CopyInput{Format: "scroll"}},

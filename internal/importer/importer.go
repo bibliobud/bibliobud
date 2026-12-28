@@ -44,10 +44,10 @@ type Record struct {
 	Pages     int
 
 	Status     library.Status
-	Rating     int    // 1–5, or 0 for none
-	StartedOn  string // YYYY-MM-DD
-	FinishedOn string // YYYY-MM-DD
-	AddedOn    string // YYYY-MM-DD: when it was added at the source
+	Rating     library.Rating // 0 for none
+	StartedOn  string         // YYYY-MM-DD
+	FinishedOn string         // YYYY-MM-DD
+	AddedOn    string         // YYYY-MM-DD: when it was added at the source
 	Notes      string
 	Shelves    []string
 	Tags       []string
@@ -247,6 +247,9 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	}
 	if !done.FilledOnly {
 		full[b.WorkID] = true
+	}
+	if done.ReplacedRating != 0 {
+		res.addError(rec.Row, fmt.Sprintf("your rating %v was replaced by %v from the file", done.ReplacedRating, rec.Rating))
 	}
 	if len(done.Kept) > 0 {
 		reason := "your library shows another edition of this book"

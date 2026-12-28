@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"math"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
 
 	"github.com/bibliobud/bibliobud/internal/auth"
+	"github.com/bibliobud/bibliobud/internal/library"
 )
 
 // view is the value every template executes with. Page data from the
@@ -76,7 +78,7 @@ func (s *Web) funcs() template.FuncMap {
 		"navlink": newNavLink,
 		// field builds the data for the "field" template.
 		"field": newFormField,
-		// stars shows a 1-5 rating as "★★★☆☆", or "" for no rating.
+		// stars shows a rating of 3.5 as "★★★½☆", or "" for no rating.
 		"stars": stars,
 		// label turns a value such as "very_good" into "Very good".
 		"label": label,
@@ -99,11 +101,15 @@ func (s *Web) funcs() template.FuncMap {
 	}
 }
 
-func stars(rating int) string {
-	if rating < 1 || rating > 5 {
+// stars rounds to the nearest half star, but never to none. "½" is a half
+// star: many fonts lack the character for one.
+func stars(rating library.Rating) string {
+	if rating == 0 {
 		return ""
 	}
-	return strings.Repeat("★", rating) + strings.Repeat("☆", 5-rating)
+	halves := max(1, int(math.Round(float64(rating)*2)))
+	full, half := halves/2, halves%2
+	return strings.Repeat("★", full) + strings.Repeat("½", half) + strings.Repeat("☆", library.MaxRating-full-half)
 }
 
 func label(value string) string {

@@ -93,6 +93,13 @@ func (s Status) Label() string {
 	return "No status"
 }
 
+// Rating is a number of stars, above 0 and up to MaxRating, kept exactly as
+// it was given: 3.7 is fine. The zero value means no rating.
+type Rating float64
+
+// Valid reports whether r is a rating or none.
+func (r Rating) Valid() bool { return r >= 0 && r <= MaxRating }
+
 // Copy formats and conditions. "" means unspecified.
 var (
 	Formats    = []string{"hardcover", "paperback", "ebook", "audiobook", "other"}
@@ -102,7 +109,6 @@ var (
 // Limits on input.
 const (
 	MaxNotes  = 10000 // characters, for entry and copy notes
-	MinRating = 1
 	MaxRating = 5
 )
 
@@ -116,7 +122,7 @@ const dateLayout = "2006-01-02"
 type Entry struct {
 	Book       books.Book
 	Status     Status
-	Rating     int
+	Rating     Rating
 	StartedOn  string
 	FinishedOn string
 	Notes      string

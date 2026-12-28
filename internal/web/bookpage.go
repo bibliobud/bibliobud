@@ -7,8 +7,10 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -44,7 +46,7 @@ type bookData struct {
 	Separate bool
 
 	Statuses []library.Status
-	Ratings  []int
+	Ratings  []library.Rating // see ratingChoices
 
 	// Form state for the entry and copies sections, with errors keyed by
 	// field name.
@@ -78,7 +80,7 @@ func (d bookData) LastCopy() []copyView {
 func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bookData, bool) {
 	u, _ := auth.UserFrom(r.Context())
 	data := bookData{
-		Statuses: library.Statuses, Ratings: []int{1, 2, 3, 4, 5},
+		Statuses: library.Statuses, Ratings: ratingChoices(0),
 		NewCopy: newCopyView(bookID, 0, copyForm{}),
 	}
 	var err error
@@ -110,7 +112,8 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 			StartedOn: d.StartedOn, FinishedOn: d.FinishedOn, Notes: d.Notes,
 		}
 		if d.Rating != 0 {
-			data.EntryForm.Rating = strconv.Itoa(d.Rating)
+			data.EntryForm.Rating = fmt.Sprint(d.Rating)
+			data.Ratings = ratingChoices(d.Rating)
 		}
 		if err := s.loadEditions(r, &data); err != nil {
 			s.serverError(w, r, err)
@@ -276,6 +279,21 @@ func (s *Web) removeFromLibrary(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/library?notice=removed", http.StatusSeeOther)
 }
 
+// ratingChoices are the ratings to choose from: every half, and the stored
+// one if it is something else, such as 3.7. Without that, saving the form's
+// other fields would clear it.
+func ratingChoices(stored library.Rating) []library.Rating {
+	var choices []library.Rating
+	for r := library.Rating(0.5); r <= library.MaxRating; r += 0.5 {
+		choices = append(choices, r)
+	}
+	i, found := slices.BinarySearch(choices, stored)
+	if stored != 0 && !found {
+		choices = slices.Insert(choices, i, stored)
+	}
+	return choices
+}
+
 // readEntryForm copies the entry fields that f posted (rating,
 // started_on, finished_on, notes) into form and returns a Patch of just
 // the posted fields, status included. Fields f didn't post are left
@@ -288,13 +306,13 @@ func readEntryForm(f url.Values, form *entryForm) library.Patch {
 	}
 	if f.Has("rating") {
 		form.Rating = f.Get("rating")
-		rating := 0
+		var rating library.Rating
 		if v := strings.TrimSpace(form.Rating); v != "" {
-			n, err := strconv.Atoi(v)
+			n, err := strconv.ParseFloat(v, 64)
 			if err != nil {
 				n = -1 // reported by Validate as out of range
 			}
-			rating = n
+			rating = library.Rating(n)
 		}
 		p.Rating = &rating
 	}

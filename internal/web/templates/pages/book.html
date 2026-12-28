@@ -223,7 +223,7 @@
       <select id="rating" name="rating"{{with index $d.EntryErrors "rating"}} aria-invalid="true" aria-describedby="rating-error"{{end}}>
         <option value="">No rating</option>
         {{- range $d.Ratings}}
-        <option value="{{.}}"{{if eq (print .) $d.EntryForm.Rating}} selected{{end}}>{{stars .}}</option>
+        <option value="{{.}}"{{if eq (print .) $d.EntryForm.Rating}} selected{{end}}>{{.}} {{if eq . 1.0}}star{{else}}stars{{end}}</option>
         {{- end}}
       </select>
       {{- with index $d.EntryErrors "rating"}}<p class="field-error" id="rating-error">{{.}}</p>{{end}}

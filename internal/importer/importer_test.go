@@ -104,8 +104,9 @@ func TestImportBothSourcesTwice(t *testing.T) {
 	}
 	checkCounts(t, "hardcover again", f.run(t, hardcover.Source, hardcoverCSV), importer.Result{Updated: 8, Skipped: 1, ErrorCount: 3})
 
-	// Two Goodreads rows match books the Hardcover import stored.
-	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 2})
+	// Two Goodreads rows match books the Hardcover import stored, and
+	// replace their ratings, which is reported.
+	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 4})
 	checkCounts(t, "goodreads again", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Updated: 6, ErrorCount: 2})
 
 	if n := f.count(t, `SELECT count(*) FROM books`); n != 12 {
@@ -390,10 +391,34 @@ func TestTooManyRows(t *testing.T) {
 	}
 }
 
+// TestImportCorrectsRoundedRating imports a file again over ratings that an
+// older version rounded up, or that the user changed: the file's rating
+// replaces them, and the result says so, once.
+func TestImportCorrectsRoundedRating(t *testing.T) {
+	f := newFixture(t)
+	first := f.run(t, hardcover.Source, hardcoverCSV)
+	b := f.entry(t, "9780000000019").Book
+	rounded := library.Rating(5)
+	if _, _, err := f.lib.Update(t.Context(), f.uid, b.ID, library.Patch{Rating: &rounded}); err != nil {
+		t.Fatal(err)
+	}
+
+	again := f.run(t, hardcover.Source, hardcoverCSV)
+	if got := f.entry(t, "9780000000019").Rating; got != 4.5 {
+		t.Errorf("rating = %v, want 4.5", got)
+	}
+	if want := (importer.RowError{Row: 2, Message: "your rating 5 was replaced by 4.5 from the file"}); again.Errors[0] != want {
+		t.Errorf("first problem = %+v, want %+v", again.Errors[0], want)
+	}
+	if third := f.run(t, hardcover.Source, hardcoverCSV); third.ErrorCount != first.ErrorCount {
+		t.Errorf("importing once more reports %+v", third.Errors)
+	}
+}
+
 func TestHelpers(t *testing.T) {
-	for in, want := range map[string]int{"": 0, "0": 0, "0.0": 0, "0.5": 1, "1.4": 1, "2.5": 3, "4.5": 5, "5": 5} {
+	for in, want := range map[string]library.Rating{"": 0, "0": 0, "0.0": 0, "0.5": 0.5, "3.7": 3.7, "4.5": 4.5, "5": 5, "5.0": 5} {
 		if got, err := importer.Rating(in); err != nil || got != want {
-			t.Errorf("Rating(%q) = %d, %v; want %d", in, got, err, want)
+			t.Errorf("Rating(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"x", "-1", "5.5", "NaN"} {

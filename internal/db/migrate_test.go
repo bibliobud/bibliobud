@@ -258,9 +258,10 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 // "Migrations"): never change an entry here to make the test pass. A new
 // migration gets a new entry.
 var shippedMigrations = map[string]string{
-	"0001_init.sql":  "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
-	"0002_owner.sql": "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
-	"0003_works.sql": "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
+	"0001_init.sql":            "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
+	"0002_owner.sql":           "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
+	"0003_works.sql":           "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
+	"0004_decimal_ratings.sql": "ceccc3ab3f2fff9960724410efbda5f494b4c10f715a726c3d45eae742c5635c",
 }
 
 func TestShippedMigrations(t *testing.T) {

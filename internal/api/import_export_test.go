@@ -155,6 +155,10 @@ func TestExportAPI(t *testing.T) {
 		t.Errorf("first = %+v", first)
 	}
 
+	if first.Rating == nil || *first.Rating != 4.5 {
+		t.Errorf("rating = %v, want Hardcover's 4.5", first.Rating)
+	}
+
 	// Empty library: arrays, not null.
 	_, token := authtest.Login(t, srv.db)
 	resp = request(t, srv, "GET", Prefix+"/export", token, "")

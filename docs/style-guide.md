@@ -254,7 +254,12 @@ Don't grey out a button to stop a mistake. Let it be pressed and say what is wro
   rating save when tapped. Dates and notes have Save, so half-typed text is
   never stored.
 - **Rating** is a row of five stars, each a toggle named "1 star" to "5 stars", and
-  "No rating". Half stars ([#55](https://github.com/bibliobud/bibliobud/issues/55)) will need another look at this.
+  "No rating". That doesn't cover half stars yet. Until the redesign
+  ([#125](https://github.com/bibliobud/bibliobud/issues/125)) settles it, rating is a
+  drop-down from "0.5 stars" to "5 stars", with Save.
+- **Showing a rating:** five stars, to the nearest half, with "½" for a half: ★★★½☆. Many
+  fonts lack a half-star character. Its name for screen readers has the stored number:
+  "Rated 3.5 out of 5".
 - **Things you rarely change are one line with Edit.** A copy reads "Hardcover,
   signed", then "Good · from 4 May 2025". When the book has several editions, the second
   line starts with the edition: "Larkspur Press 1999 · Good · from 4 May 2025". Edit
