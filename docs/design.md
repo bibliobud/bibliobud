@@ -548,8 +548,9 @@ The code is `internal/library`. It owns `user_books`, `readings`, `copies`,
   and the readings. It is offered when the status is `read` or `dnf`: the status
   becomes `reading`, and a reading that starts today is added. If the book had no
   readings, one without dates comes first, for the earlier time. Pressing it
-  twice does nothing more, and an unfinished reading from today is used again. "Today" is the server's date, which can be a day off
-  for the reader.
+  twice does nothing more, and an unfinished reading from today is used again.
+  On a page that is out of date it works from any status but `reading`. "Today"
+  is the server's date, which can be a day off for the reader.
 - **Copies.** `format` is `hardcover`, `paperback`, `ebook`, `audiobook`,
   `other` or `""` (not set). `condition` is `new`, `like_new`,
   `very_good`, `good`, `fair`, `poor` or `""`. E-books and audiobooks

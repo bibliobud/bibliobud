@@ -137,8 +137,10 @@ func TestReadAgain(t *testing.T) {
 			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
 		{"nothing recorded", StatusRead, nil, []string{"2026-12-27/", "/"}, StatusReading},
 		{"given up before", StatusDNF, []ReadingDates{{"2020-01-01", ""}}, []string{"2026-12-27/", "2020-01-01/"}, StatusReading},
-		{"never read", StatusWanted, nil, []string{}, StatusWanted},
-		{"no status", StatusNone, nil, []string{}, StatusNone},
+		{"reading it already", StatusReading, []ReadingDates{{"2026-12-01", ""}}, []string{"2026-12-01/"}, StatusReading},
+		{"changed on another page", StatusWanted, []ReadingDates{{"2020-01-01", "2020-02-01"}},
+			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
+		{"status cleared on another page", StatusNone, nil, []string{"2026-12-27/", "/"}, StatusReading},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, db, uid := newRegroupService(t)

@@ -205,17 +205,17 @@ func patchNewestReading(ctx context.Context, tx *sql.Tx, userID, workID int64, p
 	return err
 }
 
-// CanReadAgain reports whether someone with this status can start the book
-// again: they are done with it, one way or the other.
+// CanReadAgain reports whether to offer someone with this status to start the
+// book again: they are done with it, one way or the other.
 func (st Status) CanReadAgain() bool { return st == StatusRead || st == StatusDNF }
 
 // ReadAgain starts a book again: its status becomes "reading", and it gets a
 // reading that starts today. If no earlier reading was recorded, one without
-// dates is added first, so that the earlier time still counts. If the status
-// isn't one to read again from, as when the button is pressed twice, nothing
-// changes. An unfinished reading that started today is used again: someone went
-// back to another status by mistake. It returns ErrNotInLibrary if the book
-// isn't there.
+// dates is added first, so that the earlier time still counts. If the status is
+// "reading" already, as when the button is pressed twice, nothing changes. Any
+// other status will do, because the page that offered it can be out of date. An
+// unfinished reading that started today is used again: someone went back to
+// another status by mistake. It returns ErrNotInLibrary if the book isn't there.
 func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -227,7 +227,7 @@ func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 		return err
 	}
 	e, err := s.entry(ctx, tx, userID, workID)
-	if err != nil || !e.Status.CanReadAgain() {
+	if err != nil || e.Status == StatusReading {
 		return err
 	}
 	e.Status = StatusReading

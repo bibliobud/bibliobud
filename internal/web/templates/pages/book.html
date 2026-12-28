@@ -243,7 +243,7 @@
     {{- if $d.Entry.Status.CanReadAgain}}
     <form id="read-again-form" method="post" action="/books/{{$id}}/read-again"
           hx-post="/books/{{$id}}/read-again" hx-target="#readings" hx-select="#readings" hx-swap="outerHTML"
-          hx-select-oob="#entry-status,#read-again,#answer" data-saved="Started again today" data-status="#readings > .form-status">
+          hx-select-oob="#entry-status,#read-again,#answer" data-saved="Started again" data-status="#readings > .form-status">
       <button id="read-again-button" type="submit" class="button-secondary">Read again</button>
     </form>
     {{- end}}
