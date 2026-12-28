@@ -62,11 +62,11 @@ func TestMigrateEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != len(shippedMigrations) {
-		t.Fatalf("version = %d, want %d", v, len(shippedMigrations))
+	if vs := appliedVersions(t, conn); len(vs) != len(shippedMigrations) || v != vs[len(vs)-1] {
+		t.Fatalf("version = %d, applied %v, want all %d", v, vs, len(shippedMigrations))
 	}
 	for _, table := range []string{"works", "books", "users", "sessions", "user_books", "copies",
-		"shelves", "shelf_books", "tags", "book_tags"} {
+		"shelves", "shelf_books", "tags", "book_tags", "openlibrary_works", "openlibrary_editions"} {
 		if !tableExists(t, conn, table) {
 			t.Errorf("table %s missing", table)
 		}
@@ -77,12 +77,12 @@ func TestMigrateEmbedded(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, `SELECT CAST(applied_at AS TEXT) FROM schema_migrations WHERE version = 1`).Scan(&appliedAt); err != nil {
 		t.Fatal(err)
 	}
-	v, err = Migrate(ctx, conn)
+	rerun, err := Migrate(ctx, conn)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != len(shippedMigrations) {
-		t.Fatalf("version after rerun = %d, want %d", v, len(shippedMigrations))
+	if rerun != v {
+		t.Fatalf("version after rerun = %d, want %d", rerun, v)
 	}
 	if got := appliedVersions(t, conn); len(got) != len(shippedMigrations) {
 		t.Fatalf("applied = %v, want %d versions", got, len(shippedMigrations))
@@ -258,9 +258,10 @@ func TestLoadMigrationsRejectsBadNames(t *testing.T) {
 // "Migrations"): never change an entry here to make the test pass. A new
 // migration gets a new entry.
 var shippedMigrations = map[string]string{
-	"0001_init.sql":  "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
-	"0002_owner.sql": "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
-	"0003_works.sql": "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
+	"0001_init.sql":        "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
+	"0002_owner.sql":       "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
+	"0003_works.sql":       "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
+	"0005_openlibrary.sql": "cd475656270292e4cbc463351da1946a4fcb8afd7f6f4aae67a0d230005e9b99",
 }
 
 func TestShippedMigrations(t *testing.T) {

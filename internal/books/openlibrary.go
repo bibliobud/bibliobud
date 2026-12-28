@@ -63,6 +63,13 @@ type Result struct {
 	// Only in a list of editions.
 	PageCount int
 	Format    string // as someone typed it, such as "Paperback"
+
+	// For the local copy; see kept.go. authorIDs are the work's in a search
+	// result, in the order of Authors, and the edition's own in a list.
+	id        string // Open Library's id for the edition, or ""
+	workTitle string // only in search results
+	authorIDs []string
+	language  string // "eng", or ""
 }
 
 // openLibrary is one Service's Open Library client, with its rate limiter,
@@ -111,7 +118,8 @@ func newOpenLibrary(opts Options, now func() time.Time, sleep func(context.Conte
 // Callers count the outcome (see metrics.count), since only they know
 // whether an answer found anything. 404 is ErrNotFound. Rate limiting and
 // 503 are ErrBusy; transport failures, timeouts and other error statuses
-// are ErrUnavailable.
+// are ErrUnavailable. If ctx ends once the request is sent, it still finishes,
+// so that the answer can be kept.
 func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) error {
 	waited, err := o.limiter.acquire(ctx)
 	if err == nil || waited > 0 {
@@ -122,7 +130,7 @@ func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) err
 	}
 	start := o.now()
 	defer func() { o.metrics.observeLatency(endpoint, o.now().Sub(start)) }()
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+path, nil)
@@ -237,8 +245,11 @@ func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, erro
 // overloaded search takes 10 to say so with a 503.
 const requestTimeout = 12 * time.Second
 
-// workIDRE matches Open Library's work ids.
-var workIDRE = regexp.MustCompile(`^OL[0-9]{1,15}W$`)
+// Open Library's ids for works and editions.
+var (
+	workIDRE    = regexp.MustCompile(`^OL[0-9]{1,15}W$`)
+	editionIDRE = regexp.MustCompile(`^OL[0-9]{1,15}M$`)
+)
 
 // fetchEdition asks Open Library for isbn13, which also finds editions filed
 // under only the ISBN-10. This Read API is slower than /api/books, but that
@@ -264,15 +275,13 @@ func (o *openLibrary) fetchEdition(ctx context.Context, isbn13 string) (NewBook,
 	// Either list can lack someone: the edition's a co-author, the work's
 	// the author of a retold classic.
 	for _, a := range slices.Concat(e.Authors, record.Data.Authors) {
-		if !hasAuthor(nb.Authors, a.Name) {
-			nb.Authors = append(nb.Authors, a.Name)
-		}
+		nb.Authors = addAuthor(nb.Authors, a.Name)
 	}
 	if len(e.Publishers) > 0 {
 		nb.Publisher = e.Publishers[0]
 	}
 	if len(e.Works) > 0 {
-		nb.OpenLibraryWork = workID(e.Works[0].Key)
+		nb.OpenLibraryWork = lastPart(e.Works[0].Key)
 	}
 	sanitize(&nb, o.now().Year()+1)
 	if nb.Title == "" {
@@ -288,14 +297,18 @@ type olSearch struct {
 		EditionCount     looseInt `json:"edition_count"`
 		Title            string   `json:"title"`
 		AuthorName       []string `json:"author_name"`
+		AuthorKey        []string `json:"author_key"` // "OL10269822A", in the same order
 		FirstPublishYear looseInt `json:"first_publish_year"`
 		Editions         struct {
 			Docs []struct {
+				Key         string   `json:"key"` // "/books/OL63614558M"
 				Title       string   `json:"title"`
 				ISBN        []string `json:"isbn"`
 				Publisher   []string `json:"publisher"`
 				PublishDate []string `json:"publish_date"`
 				CoverI      looseInt `json:"cover_i"`
+				Language    []string `json:"language"`
+				Format      []string `json:"format"`
 			} `json:"docs"`
 		} `json:"editions"`
 	} `json:"docs"`
@@ -304,8 +317,9 @@ type olSearch struct {
 // searchFields asks for each work's best-matching edition, so every
 // result comes with one edition's ISBN instead of the work's hundreds.
 // Open Library sends no editions unless it is asked for key too.
-const searchFields = "key,edition_count,title,author_name,first_publish_year," +
-	"editions,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i"
+const searchFields = "key,edition_count,title,author_name,author_key,first_publish_year," +
+	"editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i," +
+	"editions.language,editions.format"
 
 // openEndedRE matches searches that a condition can't be added to: with a
 // quote or bracket, which may be unclosed, or ending in an operator, which
@@ -366,7 +380,9 @@ func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Resu
 		out = append(out, Result{
 			ISBN13: isbn, Title: nb.Title, Authors: nb.Authors, Publisher: nb.Publisher,
 			PublishedYear: nb.PublishedYear, CoverURL: nb.CoverURL,
-			Work: workID(d.Key), Editions: int(d.EditionCount),
+			Work: lastPart(d.Key), Editions: int(d.EditionCount),
+			Format: format(first(ed.Format)), id: lastPart(ed.Key), workTitle: truncate(strings.TrimSpace(d.Title), MaxTitleLen),
+			authorIDs: d.AuthorKey, language: first(ed.Language),
 		})
 		if len(out) == limit {
 			break
@@ -382,6 +398,7 @@ const EditionsPageSize = 50
 type olEditions struct {
 	Size    int `json:"size"` // of the whole list
 	Entries []struct {
+		Key           string     `json:"key"` // "/books/OL63614558M"
 		Title         string     `json:"title"`
 		Subtitle      string     `json:"subtitle"`
 		ISBN13        []string   `json:"isbn_13"`
@@ -391,17 +408,24 @@ type olEditions struct {
 		NumberOfPages looseInt   `json:"number_of_pages"`
 		Format        string     `json:"physical_format"`
 		Covers        []looseInt `json:"covers"`
+		Authors       []olKey    `json:"authors"`
+		Languages     []olKey    `json:"languages"`
 	} `json:"entries"`
 }
 
-// editions lists the editions of a work from offset on. more reports
-// whether there are others after them.
-func (o *openLibrary) editions(ctx context.Context, work string, offset int) (out []Result, more bool, err error) {
+// olKey refers to another record, such as "/authors/OL10269822A".
+type olKey struct {
+	Key string `json:"key"`
+}
+
+// editions lists the editions of a work from offset on. size is the length
+// of the whole list.
+func (o *openLibrary) editions(ctx context.Context, work string, offset int) (out []Result, size int, err error) {
 	defer func() { o.metrics.count(endpointEditions, outcome(err)) }()
 	path := fmt.Sprintf("/works/%s/editions.json?limit=%d&offset=%d", work, EditionsPageSize, offset)
 	var resp olEditions
 	if err := o.get(ctx, endpointEditions, path, &resp); err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	for _, e := range resp.Entries {
 		nb := NewBook{
@@ -413,17 +437,31 @@ func (o *openLibrary) editions(ctx context.Context, work string, offset int) (ou
 			nb.Publisher = e.Publishers[0]
 		}
 		sanitize(&nb, o.now().Year()+1)
-		out = append(out, Result{
+		r := Result{
 			ISBN13: firstISBN(append(e.ISBN13, e.ISBN10...)), Title: nb.Title, Publisher: nb.Publisher,
 			PublishedYear: nb.PublishedYear, PageCount: nb.PageCount, CoverURL: coverURL(e.Covers),
-			Format: truncate(strings.TrimSpace(e.Format), maxFormatLen), Work: work,
-		})
+			Format: format(e.Format), Work: work, id: lastPart(e.Key), language: lastPart(first(e.Languages).Key),
+		}
+		for _, a := range e.Authors {
+			r.authorIDs = append(r.authorIDs, lastPart(a.Key))
+		}
+		out = append(out, r)
 	}
-	return out, offset+len(resp.Entries) < resp.Size && len(resp.Entries) > 0, nil
+	return out, resp.Size, nil
 }
 
 // maxFormatLen bounds Result.Format, in characters.
 const maxFormatLen = 50
+
+func format(s string) string { return truncate(strings.TrimSpace(s), maxFormatLen) }
+
+// first returns the first of s, or the zero value.
+func first[T any](s []T) (v T) {
+	if len(s) > 0 {
+		v = s[0]
+	}
+	return v
+}
 
 // firstISBN returns the first valid ISBN as an ISBN-13, or "".
 func firstISBN(isbns []string) string {
@@ -435,8 +473,8 @@ func firstISBN(isbns []string) string {
 	return ""
 }
 
-// workID takes the id out of a key such as "/works/OL27413855W".
-func workID(key string) string { return strings.TrimPrefix(key, "/works/") }
+// lastPart takes the id out of a key such as "/works/OL27413855W".
+func lastPart(key string) string { return key[strings.LastIndexByte(key, '/')+1:] }
 
 // looseInt decodes a JSON number or numeric string as a whole number.
 // Open Library's data is hand-entered, so a field that is usually a

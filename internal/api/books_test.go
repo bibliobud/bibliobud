@@ -181,10 +181,10 @@ func TestSearchBooks(t *testing.T) {
 	}
 
 	srv.ol.FailWith(http.StatusServiceUnavailable)
-	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=openlibrary", srv.token, ""), 503, "upstream_busy")
+	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=emma&source=openlibrary", srv.token, ""), 503, "upstream_busy")
 	wantError(t, request(t, srv, "GET", Prefix+"/books/isbn/9780306406157", srv.token, ""), 503, "upstream_busy")
 	srv.ol.FailWith(http.StatusBadGateway)
-	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=openlibrary", srv.token, ""), 502, "upstream_unavailable")
+	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=emma&source=openlibrary", srv.token, ""), 502, "upstream_unavailable")
 	wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&source=amazon", srv.token, ""), 400, "invalid_source")
 	for _, l := range []string{"0", "51", "x", "-1"} {
 		wantError(t, request(t, srv, "GET", Prefix+"/books/search?q=dune&limit="+l, srv.token, ""), 400, "invalid_limit")

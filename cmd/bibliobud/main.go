@@ -86,12 +86,12 @@ type services struct {
 }
 
 // newServices builds the services on conn, which must already be migrated.
-func newServices(conn *sql.DB, cfg config) (services, error) {
+func newServices(logger *slog.Logger, conn *sql.DB, cfg config) (services, error) {
 	authSvc, err := auth.New(conn, auth.Options{Signup: cfg.Signup, SessionLifetime: cfg.SessionLifetime})
 	if err != nil {
 		return services{}, err
 	}
-	booksSvc, err := books.New(conn, books.Options{Contact: cfg.OpenLibraryContact})
+	booksSvc, err := books.New(conn, books.Options{Contact: cfg.OpenLibraryContact, Logger: logger})
 	if err != nil {
 		return services{}, err
 	}
@@ -150,7 +150,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	}
 	logger.Info("database ready", "path", cfg.DB, "schema_version", version)
 
-	svc, err := newServices(conn, cfg)
+	svc, err := newServices(logger, conn, cfg)
 	if err != nil {
 		return err
 	}

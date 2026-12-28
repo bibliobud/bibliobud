@@ -39,6 +39,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Only the server's owner can regroup editions, with one exception: anyone can group an edition that is alone in its work and that nobody else has | Maintainer | 2026-12-26 |
 | When joining two works gives someone two entries, they become one. Values that don't stay go into that person's notes | Maintainer | 2026-12-26 |
 | API requests name a work by one of its editions, because an emptied work's id can be reused | Maintainer | 2026-12-26 |
+| Every search result and list of editions from Open Library is kept for good, used or not, to build up a local copy from what people look for. It is apart from `books`, has nothing about who searched, and never fetches more than someone asked for ([details](../design.md#the-local-copy-of-open-library)) | Maintainer | 2026-12-27 |
 
 ## Imports
 
