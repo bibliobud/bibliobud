@@ -82,13 +82,13 @@ func TestLinkEdition(t *testing.T) {
 
 	body := page(path + "?from=scan")
 	wantContains(t, body, "You may own another edition", "Different book: add it", `href="/scan">Scan another`,
-		fmt.Sprintf(`action="%s/work?from=scan"`, path), fmt.Sprintf(`name="same_as" value="%d"`, hard), "Look for another book")
+		fmt.Sprintf(`action="%s/work?from=scan"`, path), fmt.Sprintf(`name="same_as" value="%d"`, hard), "Link another edition")
 	wantNotContains(t, body, "answer-box owned", "I bought it")
 
 	wantRedirect(t, post(t, e.mux, path+"/work?from=scan", url.Values{"same_as": {fmt.Sprint(hard)}}, e.cookie()), path+"?notice=linked&from=scan")
 	body = page(path + "?notice=linked&from=scan")
 	wantContains(t, body, "Linked.", "answer-box owned", "You own another edition", "I bought it", "Show this edition in my library", "Scan another")
-	wantNotContains(t, body, "Look for another book", "Same book")
+	wantNotContains(t, body, "Link another edition", "Same book")
 
 	for range 2 {
 		wantRedirect(t, post(t, e.mux, path+"/bought", nil, e.cookie()), path+"?notice=bought")
@@ -136,7 +136,7 @@ func TestLinkEditionOfOthers(t *testing.T) {
 	path := fmt.Sprintf("/books/%d", paper)
 	body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 	wantContains(t, body, "It may be another edition of a book on this server", "Add to library")
-	wantNotContains(t, body, "Same book", "Different book", "Look for another book")
+	wantNotContains(t, body, "Same book", "Different book", "Link another edition")
 	body = wantHTML(t, get(t, e.mux, path+"/match", e.cookie()), http.StatusOK)
 	wantContains(t, body, "can't be linked from here")
 	wantNotContains(t, body, "same_as")
@@ -186,9 +186,81 @@ func TestSeveralMatches(t *testing.T) {
 	for range 7 {
 		last = e.insertBook(t, "Dune")
 	}
-	body := wantHTML(t, get(t, e.mux, fmt.Sprintf("/books/%d", last), e.cookie()), http.StatusOK)
+	path := fmt.Sprintf("/books/%d", last)
+	body := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 	if n := strings.Count(body, `name="same_as"`); n != library.MaxMatches {
 		t.Errorf("%d buttons, want %d", n, library.MaxMatches)
+	}
+	// The question comes before its answer.
+	at := 0
+	for _, part := range []string{"Likely matches", "Same book<", linkAnother, "Different book: add it", `id="editions"`} {
+		i := strings.Index(body[at:], part)
+		if i < 0 {
+			t.Fatalf("%q is missing or too early in:\n%s", part, body)
+		}
+		at += i
+	}
+
+	// Someone who may not link has only one answer, so it stays on top.
+	other, _ := authtest.Login(t, e.db)
+	if _, _, err := library.New(e.db).Add(t.Context(), other.ID, last); err != nil {
+		t.Fatal(err)
+	}
+	e.useOrdinaryUser(t)
+	body = wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
+	if add, list := strings.Index(body, "Add to library"), strings.Index(body, "Likely matches"); add < 0 || add > list {
+		t.Errorf("Add to library at %d, the matches at %d", add, list)
+	}
+}
+
+const linkAnother = `/match">Link another edition</a>`
+
+// The link to the match page is there once: with the likely matches if there
+// are any, or else in Editions. A changed copy can move it.
+func TestLinkAnotherEditionOnce(t *testing.T) {
+	e := newTestEnv(t)
+	id := e.insertBook(t, "Dune")
+	path := fmt.Sprintf("/books/%d", id)
+	check := func(when, body, in string) {
+		t.Helper()
+		_, editions, ok := strings.Cut(body, `<section id="editions"`)
+		if !ok {
+			t.Fatalf("%s: no editions section", when)
+		}
+		if n := strings.Count(body, linkAnother); n != 1 || strings.Contains(editions, linkAnother) != (in == "editions") {
+			t.Errorf("%s: the link is there %d times, want once, in %s", when, n, in)
+		}
+	}
+	page := func() string { return wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK) }
+	check("no matches", page(), "editions")
+	e.insertBook(t, "Dune")
+	check("one match", page(), "answer")
+	e.insertBook(t, "Dune")
+	check("two matches", page(), "answer")
+
+	check("bought", wantHTML(t, post(t, e.mux, path+"/bought", nil, e.hx()), http.StatusOK), "editions")
+	check("deleted", wantHTML(t, post(t, e.mux, path+"/copies/1/delete", nil, e.hx()), http.StatusOK), "answer")
+}
+
+// Linking doesn't add the book to a library, so the message mustn't sound
+// like it.
+func TestLinkedNoticeIsTrue(t *testing.T) {
+	e := newTestEnv(t)
+	path := fmt.Sprintf("/books/%d", e.insertBook(t, "Dune"))
+	page := func(notice string) string {
+		return wantHTML(t, get(t, e.mux, path+"?notice="+notice, e.cookie()), http.StatusOK)
+	}
+	const oneOf, entry = "This is now one of the editions of a book on this server. It isn't in your library", "now share one entry"
+	for _, notice := range []string{"linked", "joined"} {
+		body := page(notice)
+		wantContains(t, body, oneOf)
+		wantNotContains(t, body, entry)
+	}
+	wantRedirect(t, post(t, e.mux, path+"/library", nil, e.cookie()), path)
+	for _, notice := range []string{"linked", "joined"} {
+		body := page(notice)
+		wantContains(t, body, entry)
+		wantNotContains(t, body, oneOf)
 	}
 }
 

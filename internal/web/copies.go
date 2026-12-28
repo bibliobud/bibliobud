@@ -32,6 +32,7 @@ type copyView struct {
 	BookID     int64
 	ID         int64
 	Prefix     string // makes the form's element ids unique
+	Name       string // the stored copy, "hardcover, Ace 1965", in its delete text
 	Form       copyForm
 	Errors     fieldErrors
 	Formats    []string
@@ -166,6 +167,10 @@ func (s *Web) deleteCopy(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	if err := s.lib.DeleteCopy(r.Context(), u.ID, copyID); err != nil {
 		s.libraryErr(w, r, err)
+		return
+	}
+	if !isFragment(r) {
+		http.Redirect(w, r, bookPageURL(r, bookID, "copy-deleted"), http.StatusSeeOther)
 		return
 	}
 	s.afterBookPost(w, r, bookID, "copies-changed")

@@ -43,7 +43,7 @@ func startServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(h)
-	srv.Config = newServer(logger, "", h, nil)
+	srv.Config = newServer(logger, h, nil)
 	srv.Start()
 	t.Cleanup(srv.Close)
 	_, token := authtest.Login(t, conn)
@@ -52,9 +52,9 @@ func startServer(t *testing.T) (*httptest.Server, string) {
 
 // rawPost sends a POST's head and the first part of its body on a raw
 // connection, and returns it for sending the rest, or nothing.
-func rawPost(t *testing.T, srv *httptest.Server, path string, header http.Header, body []byte, sent int) (net.Conn, *bufio.Reader) {
+func rawPost(t *testing.T, addr, path string, header http.Header, body []byte, sent int) (net.Conn, *bufio.Reader) {
 	t.Helper()
-	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	c, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestTrickledBodies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()
-			c, br := rawPost(t, srv, tt.path, tt.header, tt.body, len(tt.body)/2)
+			c, br := rawPost(t, srv.Listener.Addr().String(), tt.path, tt.header, tt.body, len(tt.body)/2)
 			resp, b := readResponse(t, c, br)
 			if resp.StatusCode != tt.status {
 				t.Fatalf("status = %d, want %d; body %q", resp.StatusCode, tt.status, b)
@@ -169,7 +169,7 @@ func TestTrickledBodies(t *testing.T) {
 func TestSlowUploadCompletes(t *testing.T) {
 	srv, token := startServer(t)
 	body, contentType := multipartBody(t)
-	c, br := rawPost(t, srv, "/api/v1/import/goodreads",
+	c, br := rawPost(t, srv.Listener.Addr().String(), "/api/v1/import/goodreads",
 		http.Header{"Content-Type": {contentType}, "Authorization": {"Bearer " + token}}, body, len(body)/2)
 	time.Sleep(3 * shortLimits.Body)
 	if _, err := c.Write(body[len(body)/2:]); err != nil {
