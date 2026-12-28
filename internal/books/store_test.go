@@ -100,6 +100,11 @@ func TestAddValidation(t *testing.T) {
 		{"page_count", func(b *books.NewBook) { b.PageCount = -5 }},
 		{"page_count", func(b *books.NewBook) { b.PageCount = books.MaxPageCount + 1 }},
 		{"cover_url", func(b *books.NewBook) { b.CoverURL = "https://evil.example/x.jpg" }},
+		{"cover_url", func(b *books.NewBook) { b.CoverURL = cover + "?x=1" }},
+		{"cover_url", func(b *books.NewBook) { b.CoverURL = "https://covers.openlibrary.org/a/id/1-M.jpg" }},
+		{"cover_url", func(b *books.NewBook) {
+			b.CoverURL = "https://covers.openlibrary.org/b/id/" + strings.Repeat("1", 40000) + "-M.jpg"
+		}},
 		{"source", func(b *books.NewBook) { b.Source = "amazon" }},
 	}
 	for _, tt := range tests {

@@ -302,9 +302,10 @@ The code is `internal/books`.
   or page count is dropped.
 - **Covers** are linked, not downloaded: `cover_url` is the medium image
   Open Library reports (`covers.openlibrary.org/b/id/…`), and empty when it
-  has none. A stored cover URL must be on `https://covers.openlibrary.org/`,
-  so manual entry can't add arbitrary image links. The add-book form has a
-  hidden field for one, and the API doesn't accept one.
+  has none. A stored cover URL must have exactly that form, so manual entry
+  can't add arbitrary image links. The add-book form has hidden fields for the
+  cover and the work id, and drops both if the ISBN was changed, because it is
+  another book then. The API doesn't accept a cover.
 - **Requests** send `User-Agent: BiblioBud
   (+https://github.com/bibliobud/bibliobud; self-hosted book tracker)`, which
   names the project and not the person running it unless they opt in (see

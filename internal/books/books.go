@@ -14,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
+	"regexp"
 	"time"
 )
 
@@ -37,10 +37,13 @@ const (
 )
 
 // coverPrefix is the only place cover images are linked from.
-const coverPrefix = "https://covers.openlibrary.org/"
+const coverPrefix = "https://covers.openlibrary.org/b/id/"
+
+// coverRE matches what coverURL returns.
+var coverRE = regexp.MustCompile(`^` + regexp.QuoteMeta(coverPrefix) + `[0-9]{1,15}-M\.jpg$`)
 
 // IsCover reports whether url may be a book's CoverURL.
-func IsCover(url string) bool { return strings.HasPrefix(url, coverPrefix) }
+func IsCover(url string) bool { return coverRE.MatchString(url) }
 
 // Book is one edition. Zero PublishedYear or PageCount means unknown, and
 // ISBN13 is "" for a book without an ISBN.
