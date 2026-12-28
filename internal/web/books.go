@@ -40,15 +40,6 @@ type newBookData struct {
 	Answer *answer // "do I have this?", or nil if the form started out empty
 }
 
-type searchData struct {
-	Q           string
-	Local       []library.Found // one per book, whatever its editions
-	More        bool            // Local was cut off at books.MaxSearchLimit
-	OpenLibrary bool            // the Open Library search was asked for
-	Remote      []searchResult
-	Unavailable string // as in scanData
-}
-
 // bookURL is the path of a book's page.
 func bookURL(id int64) string { return "/books/" + strconv.FormatInt(id, 10) }
 
@@ -226,42 +217,6 @@ func optionalPositive(s string) (int, bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n > 0
-}
-
-// searchPage serves GET /search?q=: books stored here, and with
-// source=openlibrary, Open Library's results too (see newSearchResult).
-func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
-	data := searchData{
-		Q:           strings.TrimSpace(r.URL.Query().Get("q")),
-		OpenLibrary: r.URL.Query().Get("source") == "openlibrary",
-	}
-	if data.Q == "" {
-		data.OpenLibrary = false
-		s.render(w, r, http.StatusOK, "search", data)
-		return
-	}
-	u, _ := auth.UserFrom(r.Context())
-	var err error
-	if data.Local, err = s.lib.Search(r.Context(), u.ID, data.Q, books.MaxSearchLimit); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	data.More = len(data.Local) == books.MaxSearchLimit
-	if data.OpenLibrary {
-		found, err := s.books.SearchOpenLibrary(r.Context(), data.Q, books.DefaultSearchLimit)
-		switch {
-		case errors.Is(err, books.ErrUnavailable):
-			s.log.Warn("open library search failed", "err", err)
-			data.Unavailable = unavailable(err)
-		case err != nil:
-			s.serverError(w, r, err)
-			return
-		}
-		for _, res := range found {
-			data.Remote = append(data.Remote, newSearchResult(res, data.Q))
-		}
-	}
-	s.render(w, r, http.StatusOK, "search", data)
 }
 
 // lookupURL is the scan page's lookup for isbn: it stores the book and

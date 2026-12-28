@@ -292,7 +292,7 @@ func (s *Service) lookup(ctx context.Context, isbn string, needAuthor bool) (b B
 // characters " [ ] , and \ separate words. Results are ordered by title.
 func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, error) {
 	limit = clampLimit(limit)
-	where, args := searchWhere(q)
+	where, args := searchWhere(q, "title", "authors")
 	if where == "" {
 		return []Book{}, nil
 	}
@@ -307,7 +307,7 @@ func (s *Service) Search(ctx context.Context, q string, limit int) ([]Book, erro
 // the user's library shows.
 func SearchWorks(ctx context.Context, db querier, q string, limit int) ([]Book, error) {
 	limit = clampLimit(limit)
-	where, args := searchWhere(q)
+	where, args := searchWhere(q, "title", "authors")
 	if where == "" {
 		return []Book{}, nil
 	}
@@ -318,8 +318,9 @@ func SearchWorks(ctx context.Context, db querier, q string, limit int) ([]Book, 
 }
 
 // searchWhere is the condition of Search with its arguments, numbered from
-// $1. It is "" if q has nothing to search for.
-func searchWhere(q string) (string, []any) {
+// $1. columns are where each word can be. It is "" if q has nothing to search
+// for.
+func searchWhere(q string, columns ...string) (string, []any) {
 	var (
 		where []string
 		args  []any
@@ -342,8 +343,11 @@ func searchWhere(q string) (string, []any) {
 	}
 	for _, w := range words {
 		args = append(args, "%"+escapeLike(asciiLower(w))+"%")
-		n := len(args)
-		where = append(where, fmt.Sprintf(`(lower(title) LIKE $%d ESCAPE '\' OR lower(authors) LIKE $%d ESCAPE '\')`, n, n))
+		var in []string
+		for _, c := range columns {
+			in = append(in, fmt.Sprintf(`lower(%s) LIKE $%d ESCAPE '\'`, c, len(args)))
+		}
+		where = append(where, "("+strings.Join(in, " OR ")+")")
 	}
 	return strings.Join(where, " AND "), args
 }
@@ -357,13 +361,30 @@ func searchWhere(q string) (string, []any) {
 // under two works is listed once, so there can be fewer than limit. It can
 // fail with ErrUnavailable, which can be ErrBusy.
 func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([]Result, error) {
+	return s.searchOpenLibrary(ctx, endpointSearch, q, limit)
+}
+
+// ErrPaused is a kind of ErrUnavailable: AutoSearch asked nothing.
+var ErrPaused = fmt.Errorf("%w: automatic searches are paused", ErrUnavailable)
+
+// AutoSearch is SearchOpenLibrary for a search that nobody pressed a button
+// for. It fails with ErrPaused for autoPause after any request failed, and
+// while Open Library asked to be left alone.
+func (s *Service) AutoSearch(ctx context.Context, q string, limit int) ([]Result, error) {
+	return s.searchOpenLibrary(ctx, endpointAuto, q, limit)
+}
+
+func (s *Service) searchOpenLibrary(ctx context.Context, endpoint, q string, limit int) ([]Result, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return []Result{}, nil
 	}
 	limit = clampLimit(limit)
 	results, asked, err := s.searches.get(ctx, fmt.Sprintf("%d %s", limit, searchKey(q)), func() ([]Result, error) {
-		found, err := s.ol.search(ctx, q, limit)
+		if endpoint == endpointAuto && s.ol.limiter.paused() {
+			return nil, ErrPaused
+		}
+		found, err := s.ol.search(ctx, endpoint, q, limit)
 		if err == nil {
 			if err := s.keepSearch(context.WithoutCancel(ctx), found); err != nil {
 				s.log.Error("keeping search results failed", "err", err)
@@ -372,7 +393,7 @@ func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([
 		return found, err
 	})
 	if !asked && err == nil {
-		s.ol.metrics.count(endpointSearch, outcomeKept)
+		s.ol.metrics.count(endpoint, outcomeKept)
 	}
 	return results, err
 }

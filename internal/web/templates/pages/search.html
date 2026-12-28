@@ -1,74 +1,51 @@
-{{/* Data is searchData. */}}
+{{/* Data is searchData (internal/web/search.go). */}}
 {{define "title"}}{{with .Data.Q}}{{.}} · {{end}}Search{{end}}
 
 {{define "content"}}
+{{- $d := .Data}}
 <section>
   <h1>Search books</h1>
   <form class="search-form" method="get" action="/search" role="search">
     <label for="q" class="visually-hidden">Title, author or ISBN</label>
-    <input id="q" name="q" type="search" value="{{.Data.Q}}" placeholder="Title, author or ISBN" required>
+    <input id="q" name="q" type="search" value="{{$d.Q}}" placeholder="Title, author or ISBN" required>
     <button type="submit">Search</button>
   </form>
 
-  {{with .Data.Q}}
-  <h2>On this server</h2>
-  {{with $.Data.Local}}
+  {{- if $d.Q}}
+  {{- with $d.Unavailable}}
+  <p class="notice" role="alert">{{.}}, or <a href="/books/new">add the book by hand</a>.</p>
+  {{- end}}
+  {{- if $d.Rows}}
+  <h2 class="visually-hidden">Results</h2>
   <ul class="book-list">
-    {{range .}}
-    <li>
-      <a class="book-item" href="{{bookURL .Book.ID}}">
-        {{template "bookcover" .Book}}
-        <div>
-          <span class="book-title">{{.Book.Title}}</span>
-          {{template "bookbyline" .Book}}
-          {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
-        </div>
-      </a>
-    </li>
-    {{end}}
-  </ul>
-  {{if $.Data.More}}<p class="field-hint">Showing the first {{len .}} matches. Add words to narrow the search.</p>{{end}}
-  {{else}}
-  <p>No books here match “{{$.Data.Q}}”.</p>
-  {{end}}
-
-  {{if $.Data.OpenLibrary}}
-  <h2>On Open Library</h2>
-  {{with $.Data.Unavailable}}
-  <p class="notice" role="alert">{{.}}, or add the book by hand.</p>
-  {{else}}
-  {{with $.Data.Remote}}
-  <ul class="book-list">
-    {{range .}}
+    {{- range $d.Rows}}
     <li>
       <a class="book-item" href="{{.URL}}">
         {{template "bookcover" .}}
         <div>
           <span class="book-title">{{.Title}}</span>
-          {{- if .Pick}}
-          <p class="book-byline">{{with .Authors}}{{authors .}}{{else}}No author listed{{end}}</p>
-          <p class="book-byline">{{.Editions}} editions</p>
-          {{- else}}
           {{template "bookbyline" .}}
-          {{- end}}
+          {{- if gt .Editions 1}}<p class="book-byline">{{.Editions}} editions</p>{{end}}
         </div>
       </a>
     </li>
-    {{end}}
+    {{- end}}
   </ul>
-  {{else}}
-  <p>Open Library has no editions with an ISBN that match “{{$.Data.Q}}”.</p>
-  {{end}}
-  {{end}}
-  {{else}}
+  {{- if $d.Cut}}<p class="field-hint">Showing the first {{len $d.Rows}} matches. Add words to narrow the search.</p>{{end}}
+  {{- else if not $d.Unavailable}}
+  <p>No books match “{{$d.Q}}”.</p>
+  {{- end}}
+
+  {{- if not $d.Asked}}
   <form class="stack" method="get" action="/search">
-    <input type="hidden" name="q" value="{{$.Data.Q}}">
+    <input type="hidden" name="q" value="{{$d.Q}}">
     <input type="hidden" name="source" value="openlibrary">
-    <div><button type="submit" class="button-secondary" aria-describedby="wait-hint">Search Open Library</button></div>
+    {{- if $d.Rows}}<p>Not here?</p>{{end}}
+    <div><button type="submit" class="button-secondary" aria-describedby="wait-hint">Find more books</button></div>
     <p class="field-hint" id="wait-hint">This can take 10 seconds or more.</p>
   </form>
-  {{end}}
-  <p class="form-alt">Not finding it? <a href="/books/new">Add a book by hand</a> or <a href="/scan">scan a barcode</a>.</p>
-  {{end}}
+  {{- end}}
+  <p class="form-alt">{{if $d.Asked}}Not finding it? Add{{else}}Or add{{end}} <a href="/books/new">a book by hand</a> or <a href="/scan">scan a barcode</a>.</p>
+  {{- end}}
 </section>
 {{end}}

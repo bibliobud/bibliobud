@@ -340,16 +340,22 @@ The code is `internal/books`.
 
   An ISBN that is already stored is refused (books are never overwritten);
   the web form then opens the stored book.
-- **Search** looks in local books first. Every word must appear, ignoring
+- **Search** shows one list: stored books, then others from
+  [the local copy](#the-local-copy-of-open-library). It doesn't say which is which,
+  because that makes no difference to someone looking for a book (maintainer,
+  2026-12-27). Every word must appear, ignoring
   ASCII case, in the title or an author's name; a query that is a valid
   ISBN matches that ISBN. The page has one result per work, with its number of
   editions. It shows the edition the user's library shows, or else the oldest
-  that matches; an ISBN always shows its own edition. The API lists every
-  edition. A button then searches Open Library
-  (`/search.json`, asking for each work's best-matching edition). Its
-  results are kept in the local copy, not stored as books: each comes with one
-  edition's ISBN, and choosing an edition runs the ISBN lookup, which stores it.
-  The query ends with
+  that matches; an ISBN always shows its own edition. A stored book leads to its
+  page, any other to its editions. The API's `source=local` has only stored books,
+  and lists every edition.
+- **Searching Open Library** (`/search.json`, asking for each work's best-matching
+  edition) happens by itself only if nothing here matches. Otherwise a button does
+  it. What it finds comes right after the stored books, in its own order. Each
+  result comes with one edition's ISBN, and choosing an edition runs the ISBN lookup,
+  which stores it. An ISBN that isn't stored goes straight to that lookup: one
+  request instead of two. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
   of 20 results were lost. A query with quotes or brackets, or ending
   in an operator such as `NOT`, goes without it, because it would then mean
@@ -362,7 +368,8 @@ The code is `internal/books`.
 - **Other editions** of a result come from Open Library's
   `/works/<id>/editions.json`, 50 at a time and only when someone asks for
   them, because *Pride and Prejudice* has 4000. The list has no author names,
-  so the page's address carries those of the search result. An edition
+  so the page's address carries those of the search result. The book page links to
+  it too, for someone with another edition than the stored one. An edition
   without an ISBN can't be looked up; it opens the filled-in add-book form.
 
 ### The local copy of Open Library
@@ -399,6 +406,12 @@ because a search has no page count.
 last 200 searches are in memory (`searchcache.go`), so a restart forgets them, but
 not the books they found. The same search at the same time is asked once.
 
+**Searching the copy** also finds a work by the title of any of its editions, such
+as a translation. It reads every row, because an
+ordinary index can't find words inside a title. With 100,000 editions that took 0.2
+to 0.6 s on a laptop (2026-12-27); that many takes about 2000 opened lists. If it
+ever gets slow, use the database's full-text search, which isn't portable SQL.
+
 ### Open Library etiquette
 
 Open Library's guidelines (openlibrary.org/developers/api, read
@@ -429,6 +442,9 @@ Every request goes through `openLibrary.get`:
     HTTP-date, 60 s if missing or zero, capped at 10 min.
   - A 503 with `Retry-After` does the same, and without one stops nothing.
   - Nothing is retried automatically.
+- **Automatic searches pause.** After any request fails, a search that finds nothing
+  here doesn't ask by itself for a minute, or for as long as Open Library asked. The
+  button shows instead.
 - **No wasted answers.** Someone who leaves while waiting for their turn gives it
   back. Once the request is sent, it finishes, and the answer is kept.
 - **Negative cache.** An ISBN Open Library doesn't know is answered "not
@@ -442,7 +458,7 @@ Every request goes through `openLibrary.get`:
   to serve them to. The server logs a summary every 15 min when there was
   traffic, and at shutdown. It has totals since start:
   - requests by `<endpoint>.<outcome>`, where the endpoint is `books`,
-    `search` or `editions`, and the outcome is `ok`, `not_found`, `unavailable`,
+    `search`, `auto_search` (nobody pressed the button) or `editions`, and the outcome is `ok`, `not_found`, `unavailable`,
     `busy`, `cached_not_found` or `kept` (these two asked nothing);
   - average and maximum upstream latency by endpoint;
   - the longest wait in the limiter.

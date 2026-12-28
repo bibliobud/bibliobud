@@ -152,7 +152,7 @@
 {{define "editions"}}
 {{- $d := .Data}}{{$id := $d.Book.ID}}
 {{- $many := gt (len $d.Editions) 1}}
-{{- if or $many $d.MayLink}}
+{{- if or $many $d.MayLink $d.ChooseURL}}
 <section id="editions" class="card">
   <h2>Editions</h2>
   {{- if $many}}
@@ -170,7 +170,10 @@
   </form>
   {{- end}}
   {{- else}}
-  <p>This is the only edition linked here.{{if not $d.LinkMatches}} Is another one listed as a separate book?{{end}}</p>
+  <p>This is the only edition linked here.{{if and $d.MayLink (not $d.LinkMatches)}} Is another one listed as a separate book?{{end}}</p>
+  {{- end}}
+  {{- with $d.ChooseURL}}
+  <p><a class="lone-link" href="{{.}}">Choose another edition</a></p>
   {{- end}}
   {{- if and $d.MayLink (not $d.LinkMatches)}}
   <p><a class="lone-link" href="/books/{{$id}}/match">Link another edition</a></p>

@@ -222,7 +222,7 @@ func TestAnswers(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = w.Write([]byte(`{}`))
 			})
-			search := func() error { _, err := o.search(t.Context(), "fox", 5); return err }
+			search := func() error { _, err := o.search(t.Context(), endpointSearch, "fox", 5); return err }
 
 			if err := search(); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
@@ -315,7 +315,7 @@ func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) { ret
 func TestOneRequestWithTimeout(t *testing.T) {
 	for name, call := range map[string]func(*openLibrary) error{
 		"lookup": func(o *openLibrary) error { _, err := o.edition(t.Context(), "9780306406157"); return err },
-		"search": func(o *openLibrary) error { _, err := o.search(t.Context(), "fox", 5); return err },
+		"search": func(o *openLibrary) error { _, err := o.search(t.Context(), endpointSearch, "fox", 5); return err },
 	} {
 		var timeouts []time.Duration
 		transport := roundTripper(func(req *http.Request) (*http.Response, error) {
@@ -353,5 +353,28 @@ func TestWithISBN(t *testing.T) {
 		if got := withISBN(q); got != want {
 			t.Errorf("withISBN(%q) = %q, want %q", q, got, want)
 		}
+	}
+}
+
+func TestLimiterPaused(t *testing.T) {
+	clock := newFakeClock()
+	l := newLimiter(time.Second, clock.now, clock.sleep)
+	if l.paused() {
+		t.Error("paused before any failure")
+	}
+	l.failed()
+	clock.advance(autoPause - time.Second)
+	if !l.paused() {
+		t.Error("not paused just before the minute is over")
+	}
+	clock.advance(time.Second)
+	if l.paused() {
+		t.Error("still paused after a minute")
+	}
+	l.failed()
+	l.backoff(5 * time.Minute)
+	clock.advance(autoPause)
+	if !l.paused() {
+		t.Error("not paused, although Open Library asked for longer")
 	}
 }

@@ -5,7 +5,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,7 +14,7 @@ import (
 type pickEditionData struct {
 	Title       string
 	Authors     []string
-	Q           string // the search to go back to, or ""
+	Back        string // address of the search results, or ""
 	Rows        []editionRow
 	More        string // address of the next page, or ""
 	Unavailable string // as in scanData
@@ -30,31 +29,6 @@ type editionRow struct {
 	ByHand     string // address of the filled-in form for one without an ISBN
 }
 
-// searchResult is a book that Open Library found.
-type searchResult struct {
-	books.Result
-	URL  string
-	Pick bool // it has several editions, and URL lists them
-}
-
-// newSearchResult decides where a result leads: to the list of its editions,
-// or straight to the book if there is only one or q is its ISBN.
-func newSearchResult(res books.Result, q string) searchResult {
-	isbn, err := books.NormalizeISBN(q)
-	if res.Work == "" || res.Editions < 2 || err == nil && isbn == res.ISBN13 {
-		return searchResult{Result: res, URL: lookupURL(res.ISBN13, res.Authors)}
-	}
-	return searchResult{Result: res, URL: pickEditionURL(res, q), Pick: true}
-}
-
-// pickEditionURL is the page that lists the editions of a search result. The
-// address carries the title and authors, because Open Library's list of
-// editions has no author names.
-func pickEditionURL(res books.Result, q string) string {
-	v := url.Values{"title": {res.Title}, "author": res.Authors, "q": {q}}
-	return "/search/editions/" + url.PathEscape(res.Work) + "?" + v.Encode()
-}
-
 // pickEditionPage serves GET /search/editions/{work}: every edition Open
 // Library has of a work. Choosing one looks up its ISBN, like a search
 // result. One without an ISBN opens the add-book form, filled in.
@@ -64,7 +38,10 @@ func (s *Web) pickEditionPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil || offset < 0 {
 		offset = 0
 	}
-	data := pickEditionData{Title: strings.TrimSpace(query.Get("title")), Authors: query["author"], Q: query.Get("q")}
+	data := pickEditionData{Title: strings.TrimSpace(query.Get("title")), Authors: query["author"]}
+	if q := query.Get("q"); q != "" {
+		data.Back = searchURL(q, query.Get("source") == "openlibrary")
+	}
 	found, more, err := s.books.OpenLibraryEditions(r.Context(), work, offset)
 	switch {
 	case errors.Is(err, books.ErrNotFound):

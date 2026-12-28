@@ -36,8 +36,8 @@
   {{- with $d.More}}
   <p><a class="button button-secondary" href="{{.}}">More editions</a></p>
   {{- end}}
-  {{- with $d.Q}}
-  <p><a class="lone-link" href="/search?q={{.}}&amp;source=openlibrary">Back to the search results</a></p>
+  {{- with $d.Back}}
+  <p><a class="lone-link" href="{{.}}">Back to the search results</a></p>
   {{- end}}
   {{- if not $d.Unavailable}}
   <p class="form-alt">Not in the list? <a href="/books/new">Add a book by hand</a>.</p>
