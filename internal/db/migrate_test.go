@@ -66,7 +66,7 @@ func TestMigrateEmbedded(t *testing.T) {
 		t.Fatalf("version = %d, want %d", v, len(shippedMigrations))
 	}
 	for _, table := range []string{"works", "books", "users", "sessions", "user_books", "copies",
-		"shelves", "shelf_books", "tags", "book_tags"} {
+		"shelves", "shelf_books", "tags", "book_tags", "readings", "openlibrary_works", "openlibrary_editions"} {
 		if !tableExists(t, conn, table) {
 			t.Errorf("table %s missing", table)
 		}
@@ -262,6 +262,7 @@ var shippedMigrations = map[string]string{
 	"0002_owner.sql":           "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
 	"0003_works.sql":           "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
 	"0004_decimal_ratings.sql": "ceccc3ab3f2fff9960724410efbda5f494b4c10f715a726c3d45eae742c5635c",
+	"0005_openlibrary.sql":     "28cd83b28260267856c946a3b4cfed38a3bc46fb80f2afc65de21d2372099e4f",
 	"0006_readings.sql":        "9928c113bb13b4ce3255c2a1279667aeb0a224f934a304ed4af187471850c4bf",
 }
 

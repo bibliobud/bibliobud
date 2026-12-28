@@ -65,7 +65,7 @@ func TestHandlerCrossOrigin(t *testing.T) {
 // session to add a user.
 func TestAddUserCrossOrigin(t *testing.T) {
 	conn := dbtest.Open(t)
-	svc, err := newServices(conn, config{Signup: "closed"})
+	svc, err := newServices(slog.New(slog.DiscardHandler), conn, config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func testHandler(t *testing.T) http.Handler {
 // testHandlerLogging is testHandler with its log written to logTo.
 func testHandlerLogging(t *testing.T, logTo io.Writer) http.Handler {
 	t.Helper()
-	svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
+	svc, err := newServices(slog.New(slog.DiscardHandler), dbtest.Open(t), config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,10 +117,10 @@ func testHandlerLogging(t *testing.T, logTo io.Writer) http.Handler {
 // books service: books.New rejects a contact that isn't a bare address.
 func TestNewServicesContact(t *testing.T) {
 	conn := dbtest.Open(t)
-	if _, err := newServices(conn, config{Signup: "closed", OpenLibraryContact: "admin@example.org"}); err != nil {
+	if _, err := newServices(slog.New(slog.DiscardHandler), conn, config{Signup: "closed", OpenLibraryContact: "admin@example.org"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newServices(conn, config{Signup: "closed", OpenLibraryContact: "Admin <admin@example.org>"}); err == nil {
+	if _, err := newServices(slog.New(slog.DiscardHandler), conn, config{Signup: "closed", OpenLibraryContact: "Admin <admin@example.org>"}); err == nil {
 		t.Error("newServices accepted a bad contact; is it passed to books.New?")
 	}
 }
@@ -221,7 +221,7 @@ func TestHandlerTrustedProxies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		svc, err := newServices(dbtest.Open(t), config{Signup: "closed"})
+		svc, err := newServices(slog.New(slog.DiscardHandler), dbtest.Open(t), config{Signup: "closed"})
 		if err != nil {
 			t.Fatal(err)
 		}

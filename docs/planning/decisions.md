@@ -42,6 +42,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | Every time someone reads a book is a record of its own, with a start and a finish date that can both be empty. Status, rating and notes stay on the entry. An entry had one of each date before | Maintainer | 2026-12-27 |
 | The status and the readings are independent: neither is worked out from the other | Maintainer | 2026-12-27 |
 | Ratings are stored as full decimals, exactly as given, and turned into stars only when shown. People choose halves for now | Maintainer | 2026-12-27 |
+| Every search result and list of editions from Open Library is kept for good, used or not, to build up a local copy from what people look for. It is apart from `books`, has nothing about who searched, and never fetches more than someone asked for ([details](../design.md#the-local-copy-of-open-library)) | Maintainer | 2026-12-27 |
 
 ## Imports
 

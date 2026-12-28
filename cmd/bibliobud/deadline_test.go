@@ -33,7 +33,7 @@ const slack = 5 * time.Second
 func startServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	conn := dbtest.Open(t)
-	svc, err := newServices(conn, config{Signup: "closed"})
+	svc, err := newServices(slog.New(slog.DiscardHandler), conn, config{Signup: "closed"})
 	if err != nil {
 		t.Fatal(err)
 	}
