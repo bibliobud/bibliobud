@@ -98,9 +98,9 @@ func newOpenLibrary(opts Options, now func() time.Time, sleep func(context.Conte
 	}
 }
 
-// get sends a request for path to Open Library and decodes the JSON body into v. It is the
-// only place requests are sent: it waits its turn in the rate limiter,
-// honours backoffs and records the limiter wait and upstream latency.
+// get sends a request for path to Open Library and decodes the JSON body
+// into v. It is the only place requests are sent: it waits its turn in the
+// rate limiter, honours backoffs and records the limiter wait and upstream latency.
 // Callers count the outcome (see metrics.count), since only they know
 // whether an answer found anything. 404 is ErrNotFound. Rate limiting and
 // 503 are ErrBusy; transport failures, timeouts and other error statuses
@@ -226,7 +226,7 @@ func (o *openLibrary) edition(ctx context.Context, isbn13 string) (NewBook, erro
 }
 
 // requestTimeout bounds one request, not counting the wait for its turn. Open
-// Library is slow: lookups can take 8 seconds and searches 7, and an
+// Library is slow: lookups can take 10 seconds and searches 7, and an
 // overloaded search takes 10 to say so with a 503.
 const requestTimeout = 12 * time.Second
 
@@ -409,7 +409,7 @@ func parseYear(s string) int {
 func coverURL(ids []looseInt) string {
 	for _, id := range ids {
 		if id > 0 {
-			return fmt.Sprintf("%sb/id/%d-M.jpg", coverPrefix, id)
+			return fmt.Sprintf("%s%d-M.jpg", coverPrefix, id)
 		}
 	}
 	return ""

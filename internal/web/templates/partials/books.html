@@ -1,7 +1,7 @@
 {{/*
-  Book display blocks for the search page's two lists: stored books
-  (books.Book) and Open Library results (books.Result). Both types have
-  Title, Authors, Publisher, PublishedYear, CoverURL and ISBN13.
+  Book display blocks for lists of stored books (books.Book) and of Open
+  Library's (books.Result). Both types have Title, Authors, Publisher,
+  PublishedYear, CoverURL and ISBN13.
 */}}
 
 {{/* "bookcover" is the cover image, or a plain placeholder. */}}
@@ -10,13 +10,26 @@
 {{- else}}<span class="book-cover book-cover-none" aria-hidden="true"></span>{{end}}
 {{- end}}
 
-{{/* "bookbyline" is "Author · Publisher · Year", skipping what's unknown. */}}
+{{/*
+  "bookbyline" is "Author · Publisher · Year". It skips an unknown publisher
+  or year, but says that there is no author.
+*/}}
 {{define "bookbyline" -}}
 <p class="book-byline">
-  {{- with .Authors}}<span>{{authors .}}</span>{{end}}
+  <span>{{with .Authors}}{{authors .}}{{else}}No author listed{{end}}</span>
   {{- with .Publisher}}<span>{{.}}</span>{{end}}
   {{- with .PublishedYear}}<span>{{.}}</span>{{end -}}
 </p>
+{{- end}}
+
+{{/* The box that answers "do I have this?". Its data is an answer. */}}
+{{define "answer-box" -}}
+<div class="answer-box{{if .Owned}} owned{{end}}">
+  {{/* The pressed button can be gone after a save, so the focus goes here. */}}
+  <h2 tabindex="-1">{{.Heading}}</h2>
+  {{- with .Text}}<p>{{.}}</p>{{end}}
+  {{- if .Lead}}<p>{{.Lead}} <cite>{{.Match}}</cite>{{with .Detail}}: {{.}}{{end}}</p>{{end}}
+</div>
 {{- end}}
 
 {{/* The editions of a books.Work, for the owner's pages. */}}

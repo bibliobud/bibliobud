@@ -101,7 +101,12 @@ func Matches(ctx context.Context, q querier, bookID int64) ([]int64, error) {
 	if len(own) == 0 {
 		return nil, ErrNotFound
 	}
-	b := own[0]
+	return MatchesFor(ctx, q, own[0])
+}
+
+// MatchesFor is Matches for a book that need not be stored: b then has no
+// WorkID.
+func MatchesFor(ctx context.Context, q querier, b Book) ([]int64, error) {
 	// SQL narrows the search down, and LooksLike decides. SQLite only
 	// ignores the case of ASCII letters, so any other letter matches any
 	// character.

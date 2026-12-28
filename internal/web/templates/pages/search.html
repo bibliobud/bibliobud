@@ -43,7 +43,7 @@
       <div>
         <span class="book-title">{{.Title}}</span>
         {{template "bookbyline" .}}
-        <p class="book-isbn">ISBN {{.ISBN13}} · <a href="{{lookupURL .ISBN13}}">Add this edition</a></p>
+        <p class="book-isbn">ISBN {{.ISBN13}} · <a href="{{lookupURL .ISBN13 .Authors}}">Add this edition</a></p>
       </div>
     </li>
     {{end}}

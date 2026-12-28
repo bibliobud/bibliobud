@@ -169,7 +169,7 @@ func TestTemplatesRender(t *testing.T) {
 		"shelves_tags": collectionsData{Text: kindTexts[library.Shelf], NewName: "x", NewError: "bad",
 			Rows: []collectionRow{{Collection: library.Collection{Kind: library.Shelf, ID: 1, Name: "SF", BookCount: 1}, Form: "S", Error: "bad"}}},
 		"scan":     scanData{ISBN: "123", Errors: fieldErrors{"isbn": "bad"}, NotFound: true},
-		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
+		"book_new": newBookData{Form: bookForm{Title: "T", Authors: "A\nB", Source: "openlibrary", From: "scan", OpenLibraryWork: "OL1W"}, Answer: &answer{Heading: "H", Lead: "L", Match: "M"}, Errors: fieldErrors{"": "bad", "title": "bad", "authors": "bad"}},
 		"match": matchData{Book: books.Book{ID: 1, Title: "T"}, Q: "q", MayLink: true, Error: "e", More: true,
 			Rows: []matchView{{Book: books.Book{ID: 2, Title: "R"}, Detail: "d", Editions: 2, JoinsEntries: true}}},
 		"join": joinData{Error: "e", JoinPreview: library.JoinPreview{Both: 1,

@@ -4,7 +4,15 @@
 {{define "content"}}
 <section class="narrow-page">
   <h1>Add a book</h1>
+  {{- if .Data.Answer}}
+  <div class="book-item book-draft">
+    {{template "bookcover" .Data.Form}}
+    {{template "answer-box" .Data.Answer}}
+  </div>
+  <p>{{if not .Data.Form.Authors}}No author was found: add one if you know it. {{end}}These details are from Open Library. Check them now, because a book can't be edited later. Only the title is required.</p>
+  {{- else}}
   <p>For books Open Library doesn't have. Only the title is required.</p>
+  {{- end}}
   {{with .Data.Errors}}{{with index . ""}}<p class="form-error" role="alert">{{.}}</p>{{end}}{{end}}
   <form class="stack" method="post" action="/books">
     {{template "field" (field "title" "Title" "text" .Data.Form.Title "off" .Data.Errors true)}}
@@ -23,6 +31,13 @@
       {{template "field" (field "published_year" "Year" "number" .Data.Form.PublishedYear "off" .Data.Errors false)}}
       {{template "field" (field "page_count" "Pages" "number" .Data.Form.PageCount "off" .Data.Errors false)}}
     </div>
+    {{- with .Data.Form}}
+    {{with .Source}}<input type="hidden" name="source" value="{{.}}">{{end}}
+    {{with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
+    {{with .CoverURL}}<input type="hidden" name="cover_url" value="{{.}}">{{end}}
+    {{with .CoverISBN}}<input type="hidden" name="cover_isbn" value="{{.}}">{{end}}
+    {{with .OpenLibraryWork}}<input type="hidden" name="openlibrary_work" value="{{.}}">{{end}}
+    {{- end}}
     <div><button type="submit">Add book</button></div>
   </form>
 </section>

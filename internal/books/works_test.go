@@ -157,3 +157,33 @@ func TestLookupWorkAndAuthors(t *testing.T) {
 		}
 	}
 }
+
+// Someone who can fill in the author gets what is known, and nothing is
+// stored. The plain Lookup stores such a book.
+func TestLookupWithAuthor(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	ol.AddEdition("9780306406157", bookstest.Edition{Title: "A", Work: "OL1W", CoverID: 7})
+	ol.AddEdition("9781861972712", bookstest.Edition{Title: "B", Work: "OL2W", WorkAuthors: []string{"Ann"}})
+
+	_, err := svc.LookupWithAuthor(t.Context(), "9780306406157")
+	var noAuthor *books.NoAuthorError
+	if !errors.As(err, &noAuthor) {
+		t.Fatalf("err = %v, want a NoAuthorError", err)
+	}
+	if nb := noAuthor.Book; nb.ISBN != "9780306406157" || nb.Title != "A" || nb.OpenLibraryWork != "OL1W" || !books.IsCover(nb.CoverURL) {
+		t.Errorf("known about it: %+v", nb)
+	}
+	if _, err := svc.ByISBN(t.Context(), "9780306406157"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("it was stored: %v", err)
+	}
+	if b, err := svc.LookupWithAuthor(t.Context(), "9781861972712"); err != nil || !slices.Equal(b.Authors, []string{"Ann"}) {
+		t.Errorf("with an author = %+v, %v", b, err)
+	}
+	stored, created, err := svc.Lookup(t.Context(), "9780306406157")
+	if err != nil || !created {
+		t.Fatalf("Lookup = %+v, %v, %v", stored, created, err)
+	}
+	if b, err := svc.LookupWithAuthor(t.Context(), "9780306406157"); err != nil || b.ID != stored.ID {
+		t.Errorf("already stored = %+v, %v", b, err)
+	}
+}

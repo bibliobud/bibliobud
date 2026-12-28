@@ -685,6 +685,17 @@ textarea {
   content: " · ";
 }
 
+/* The cover and the answer above the add-book form. */
+.book-draft {
+  margin-bottom: var(--space-3);
+}
+
+.book-draft > .answer-box {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .error-page {
   padding: var(--space-4) 0;
 }

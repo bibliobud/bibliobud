@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 )
 
@@ -36,7 +37,13 @@ const (
 )
 
 // coverPrefix is the only place cover images are linked from.
-const coverPrefix = "https://covers.openlibrary.org/"
+const coverPrefix = "https://covers.openlibrary.org/b/id/"
+
+// coverRE matches what coverURL returns.
+var coverRE = regexp.MustCompile(`^` + regexp.QuoteMeta(coverPrefix) + `[0-9]{1,15}-M\.jpg$`)
+
+// IsCover reports whether url may be a book's CoverURL.
+func IsCover(url string) bool { return coverRE.MatchString(url) }
 
 // Book is one edition. Zero PublishedYear or PageCount means unknown, and
 // ISBN13 is "" for a book without an ISBN.
@@ -105,6 +112,15 @@ type ExistsError struct {
 func (e *ExistsError) Error() string {
 	return fmt.Sprintf("a book with this ISBN already exists (id %d)", e.ID)
 }
+
+// NoAuthorError means Open Library knows the book but no author was found
+// for it. Book is what it does know, for a person to complete: a stored
+// book can't be edited.
+type NoAuthorError struct {
+	Book NewBook
+}
+
+func (e *NoAuthorError) Error() string { return "no author found for ISBN " + e.Book.ISBN }
 
 // Options configures a Service.
 type Options struct {
