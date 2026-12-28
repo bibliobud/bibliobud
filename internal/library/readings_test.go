@@ -133,6 +133,8 @@ func TestReadAgain(t *testing.T) {
 	}{
 		{"with an earlier time", StatusRead, []ReadingDates{{"2020-01-01", "2020-02-01"}},
 			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
+		{"started again today already", StatusRead, []ReadingDates{{"2020-01-01", "2020-02-01"}, {"2026-12-27", ""}},
+			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
 		{"nothing recorded", StatusRead, nil, []string{"2026-12-27/", "/"}, StatusReading},
 		{"given up before", StatusDNF, []ReadingDates{{"2020-01-01", ""}}, []string{"2026-12-27/", "2020-01-01/"}, StatusReading},
 		{"never read", StatusWanted, nil, []string{}, StatusWanted},

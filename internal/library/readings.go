@@ -213,7 +213,9 @@ func (st Status) CanReadAgain() bool { return st == StatusRead || st == StatusDN
 // reading that starts today. If no earlier reading was recorded, one without
 // dates is added first, so that the earlier time still counts. If the status
 // isn't one to read again from, as when the button is pressed twice, nothing
-// changes. It returns ErrNotInLibrary if the book isn't there.
+// changes. An unfinished reading that started today is used again: someone went
+// back to another status by mistake. It returns ErrNotInLibrary if the book
+// isn't there.
 func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -236,8 +238,14 @@ func (s *Service) ReadAgain(ctx context.Context, userID, bookID int64) error {
 		return err
 	}
 	today := ReadingDates{StartedOn: s.now().Format(dateLayout)}
-	if _, err := insertReading(ctx, tx, userID, workID, today); err != nil {
+	readings, err := readingsOf(ctx, tx, userID, workID)
+	if err != nil {
 		return err
+	}
+	if !slices.ContainsFunc(readings, func(r Reading) bool { return r.ReadingDates == today }) {
+		if _, err := insertReading(ctx, tx, userID, workID, today); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: commit read again: %w", err)
