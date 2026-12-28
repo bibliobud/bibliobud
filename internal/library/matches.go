@@ -136,16 +136,27 @@ type Found struct {
 // that the user's library shows, or else the oldest one that matches. An
 // ISBN always shows the edition it belongs to.
 func (s *Service) Search(ctx context.Context, userID int64, q string, limit int) ([]Found, error) {
+	bs, err := books.SearchWorks(ctx, s.db, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	_, isbnErr := books.NormalizeISBN(strings.TrimSpace(q))
+	return s.found(ctx, userID, bs, isbnErr == nil)
+}
+
+// Found describes the works of bs as search results.
+func (s *Service) Found(ctx context.Context, userID int64, bs []books.Book) ([]Found, error) {
+	return s.found(ctx, userID, bs, false)
+}
+
+// found is Found. If exact is true, it shows bs even if the user's library
+// shows other editions.
+func (s *Service) found(ctx context.Context, userID int64, bs []books.Book, exact bool) ([]Found, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("library: begin search: %w", err)
 	}
 	defer tx.Rollback()
-	bs, err := books.SearchWorks(ctx, tx, q, limit)
-	if err != nil {
-		return nil, err
-	}
-	_, isbnErr := books.NormalizeISBN(strings.TrimSpace(q))
 	out := make([]Found, 0, len(bs))
 	for _, b := range bs {
 		f := Found{Book: b}
@@ -156,7 +167,7 @@ func (s *Service) Search(ctx context.Context, userID int64, q string, limit int)
 		switch {
 		case err == nil:
 			f.InLibrary = true
-			if isbnErr != nil {
+			if !exact {
 				f.Book = e.Book
 			}
 		case !errors.Is(err, ErrNotInLibrary):

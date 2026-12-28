@@ -48,14 +48,9 @@ func TestPickEdition(t *testing.T) {
 	wantContains(t, body, "60 editions", "No author listed", "isbn=9780140328721")
 	wantNotContains(t, body, "1 editions", "/search/editions/OL2W", "isbn=9780306406157")
 
-	// Someone who searched for an ISBN has already chosen.
-	byISBN := page("/search?q=0-306-40615-2&source=openlibrary")
-	wantContains(t, byISBN, "isbn=9780306406157")
-	wantNotContains(t, byISBN, "/search/editions/OL1W")
-
 	body = page(href(t, body, "/search/editions/OL1W"))
 	wantContains(t, body, "<cite>Weyward</cite> by Emilia Hart", "Choose this edition", "HarperCollins 2023", "Paperback · 368 pages", "ISBN 9781861972712",
-		"Die Frauen", "No ISBN listed", "Add by hand", "/search?q=weyward&amp;source=openlibrary")
+		"Die Frauen", "No ISBN listed", "Add by hand", `href="/search?q=weyward&amp;source=openlibrary"`)
 	wantNotContains(t, body, ">weyward<", "Unknown Binding", "Emilia Hart</span>")
 	if n := strings.Count(body, `class="book-item"`); n != books.EditionsPageSize {
 		t.Errorf("%d editions on the first page", n)

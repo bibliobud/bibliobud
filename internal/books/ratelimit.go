@@ -48,6 +48,7 @@ type limiter struct {
 	maxWait      time.Duration
 	next         time.Time // earliest start of the next request
 	blockedUntil time.Time // no requests before this
+	pausedUntil  time.Time // no automatic requests before this
 }
 
 func newLimiter(interval time.Duration, now func() time.Time, sleep func(context.Context, time.Duration) error) *limiter {
@@ -92,6 +93,25 @@ func (l *limiter) acquire(ctx context.Context) (time.Duration, error) {
 		}
 	}
 	return wait, nil
+}
+
+// autoPause is how long automatic requests stop after a failure.
+const autoPause = time.Minute
+
+// failed pauses automatic requests, because Open Library is in trouble.
+func (l *limiter) failed() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.pausedUntil = l.now().Add(autoPause)
+}
+
+// paused reports whether automatic requests must wait: after a failure, or
+// while Open Library asked for a backoff.
+func (l *limiter) paused() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	return now.Before(l.pausedUntil) || now.Before(l.blockedUntil)
 }
 
 // backoff stops requests for d (capped at maxBackoff) from now. A longer

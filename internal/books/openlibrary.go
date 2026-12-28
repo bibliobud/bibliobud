@@ -131,7 +131,16 @@ func (o *openLibrary) get(ctx context.Context, endpoint, path string, v any) err
 		return err
 	}
 	start := o.now()
-	defer func() { o.metrics.observeLatency(endpoint, o.now().Sub(start)) }()
+	err = o.send(ctx, path, v)
+	o.metrics.observeLatency(endpoint, o.now().Sub(start))
+	if errors.Is(err, ErrUnavailable) {
+		o.limiter.failed()
+	}
+	return err
+}
+
+// send is the part of get after waiting.
+func (o *openLibrary) send(ctx context.Context, path string, v any) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
 	defer cancel()
 
@@ -339,11 +348,13 @@ func withISBN(q string) string {
 	return q + " isbn:*"
 }
 
-func (o *openLibrary) search(ctx context.Context, q string, limit int) (_ []Result, err error) {
-	defer func() { o.metrics.count(endpointSearch, outcome(err)) }()
+// search asks for the works that match q. endpoint is endpointSearch or
+// endpointAuto.
+func (o *openLibrary) search(ctx context.Context, endpoint, q string, limit int) (_ []Result, err error) {
+	defer func() { o.metrics.count(endpoint, outcome(err)) }()
 	v := url.Values{"q": {withISBN(q)}, "limit": {strconv.Itoa(limit)}, "fields": {searchFields}}
 	var resp olSearch
-	if err := o.get(ctx, endpointSearch, "/search.json?"+v.Encode(), &resp); err != nil {
+	if err := o.get(ctx, endpoint, "/search.json?"+v.Encode(), &resp); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, fmt.Errorf("%w: search answered 404", ErrUnavailable)
 		}
