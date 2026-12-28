@@ -276,20 +276,24 @@ func TestExitCodes(t *testing.T) {
 		{"failed start", []string{"--db", filepath.Join(notADir, "bibliobud.db")}, 1, "create directory"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var out output
-			cmd := command(t, &out, tt.args...)
-			var exit *exec.ExitError
-			if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
-				t.Fatal(err)
-			}
-			if code := cmd.ProcessState.ExitCode(); code != tt.code {
-				t.Errorf("exit code %d, want %d", code, tt.code)
-			}
-			if !strings.Contains(out.String(), tt.want) {
-				t.Errorf("output lacks %q:\n%s", tt.want, out.String())
-			}
-		})
+		t.Run(tt.name, func(t *testing.T) { requireExit(t, tt.args, tt.code, tt.want) })
+	}
+}
+
+// requireExit runs bibliobud and checks its exit code and output.
+func requireExit(t *testing.T, args []string, code int, want string) {
+	t.Helper()
+	var out output
+	cmd := command(t, &out, args...)
+	var exit *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	if got := cmd.ProcessState.ExitCode(); got != code {
+		t.Errorf("exit code %d, want %d", got, code)
+	}
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks %q:\n%s", want, out.String())
 	}
 }
 
