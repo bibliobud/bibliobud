@@ -68,9 +68,10 @@ func (s *Service) keepList(ctx context.Context, work string, offset, size int, e
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	// The list may have shifted since it was last kept.
-	if _, err := tx.ExecContext(ctx, `UPDATE openlibrary_editions SET place = NULL WHERE work_id = $1 AND place >= $2 AND place < $3`,
-		work, offset, offset+len(editions)); err != nil {
+	// The list may have shifted or become shorter since it was last kept.
+	end := offset + len(editions)
+	if _, err := tx.ExecContext(ctx, `UPDATE openlibrary_editions SET place = NULL WHERE work_id = $1 AND place >= $2 AND (place < $3 OR place >= $4)`,
+		work, offset, end, size); err != nil {
 		return err
 	}
 	for i, r := range editions {
@@ -95,7 +96,7 @@ func (s *Service) keepEdition(ctx context.Context, tx *sql.Tx, r Result, place s
 		INSERT INTO openlibrary_editions (id, work_id, place, from_list, isbn13, title, author_ids, publisher,
 			published_year, page_count, format, language, cover_url, fetched_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		ON CONFLICT (id) DO UPDATE SET work_id = excluded.work_id, place = excluded.place, from_list = excluded.from_list,
+		ON CONFLICT (id, work_id) DO UPDATE SET place = excluded.place, from_list = excluded.from_list,
 			isbn13 = excluded.isbn13, title = excluded.title, author_ids = excluded.author_ids, publisher = excluded.publisher,
 			published_year = excluded.published_year, page_count = excluded.page_count, format = excluded.format,
 			language = excluded.language, cover_url = excluded.cover_url, fetched_at = excluded.fetched_at
@@ -106,8 +107,8 @@ func (s *Service) keepEdition(ctx context.Context, tx *sql.Tx, r Result, place s
 }
 
 // keptList returns the part of a work's list of editions that starts at
-// offset, and the length of the whole list. It is empty unless all of that
-// part was kept. fresh reports whether that was within listMaxAge.
+// offset, and the length of the whole list. fresh reports whether all of that
+// part was kept within listMaxAge.
 func (s *Service) keptList(ctx context.Context, work string, offset int) (editions []Result, size int, fresh bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT editions FROM openlibrary_works WHERE id = $1`, work).Scan(&size)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -142,10 +143,8 @@ func (s *Service) keptList(ctx context.Context, work string, offset int) (editio
 	if err := rows.Err(); err != nil {
 		return nil, 0, false, err
 	}
-	if len(editions) == 0 || len(editions) != min(EditionsPageSize, size-offset) {
-		return nil, 0, false, nil
-	}
-	return editions, size, fresh, nil
+	complete := len(editions) > 0 && len(editions) == min(EditionsPageSize, size-offset)
+	return editions, size, fresh && complete, nil
 }
 
 // keptEdition returns the edition with isbn13 if what was kept is all that a

@@ -381,6 +381,8 @@ export has far more than anyone needs. The code is `internal/books/kept.go`.
 - **A list of editions** is kept in pages, as it was asked for, and only for a work
   that a search found. After a year it is asked for again, so that new editions
   appear; if that fails, the old one is used.
+- **An edition of two works,** such as an omnibus, is kept once for each, and
+  always looked up, because it isn't clear whose authors it has.
 
 **A lookup is skipped if the copy has all that it would find.** That needs one
 edition with the ISBN, from a list, with a title, and a name for each of its

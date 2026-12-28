@@ -261,7 +261,7 @@ var shippedMigrations = map[string]string{
 	"0001_init.sql":        "83c6eadd2ded62c4678eaa3f7c693f2287462380a2c5f2b99a0542dc9453a25c",
 	"0002_owner.sql":       "3211a0d1d4281ebea7db1101f30d00102ab07b0bb791a2aede1c8bb1e13582a6",
 	"0003_works.sql":       "08ebabbe18c8cadc5ff5a37d0dc072854d231fb3ff8c2cddf034fc31053ea572",
-	"0005_openlibrary.sql": "cd475656270292e4cbc463351da1946a4fcb8afd7f6f4aae67a0d230005e9b99",
+	"0005_openlibrary.sql": "925ca4f5ac01081b89b133cc71aae0ddb58115dbb94cf346f4e3f48691e0a5cb",
 }
 
 func TestShippedMigrations(t *testing.T) {

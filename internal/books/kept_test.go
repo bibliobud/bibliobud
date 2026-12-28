@@ -135,7 +135,7 @@ func TestKeptList(t *testing.T) {
 		}
 	})
 	e.ol.FailWith(0)
-	// Two editions are gone and the first is now second.
+	// The list is shorter, and the first edition is now second.
 	editions = append([]bookstest.WorkEdition{{Title: "New", ISBN: isbnB}}, editions[:books.EditionsPageSize-1]...)
 	e.ol.SetWorkEditions("OL1W", editions...)
 	e.wantRequests(1, "an old list", func() { e.list(0) })
@@ -267,4 +267,62 @@ func TestAnswerKeptAfterLeaving(t *testing.T) {
 	// The work is only known, and its list only kept, because the search was.
 	_, _, _ = svc.OpenLibraryEditions(ctx, "OL1W", 0)
 	e.wantRequests(0, "the list again", func() { e.list(0) })
+}
+
+// A search can say that a work has more editions than its kept list. The list
+// is asked for again, but still used if that fails.
+func TestKeptListCountChanges(t *testing.T) {
+	e := newKeptEnv(t, bookstest.WorkEdition{Title: "Weyward", ISBN: isbnA})
+	e.search("weyward")
+	e.list(0)
+	e.ol.SetSearch(bookstest.SearchDoc{Title: "Weyward", Authors: []string{"Emilia Hart"}, ISBNs: []string{isbnB}, Work: "OL1W", Editions: 2})
+	e.search("hart")
+	e.ol.FailWith(http.StatusServiceUnavailable)
+	e.wantRequests(1, "a list with a new count", func() {
+		if old, _ := e.list(0); len(old) != 1 || old[0].ISBN13 != isbnA {
+			t.Errorf("the kept list = %+v", old)
+		}
+	})
+	e.ol.FailWith(0)
+
+	// The list grows, and shrinks again.
+	e.ol.SetWorkEditions("OL1W", bookstest.WorkEdition{Title: "New", ISBN: isbnB}, bookstest.WorkEdition{Title: "Weyward", ISBN: isbnA})
+	e.wantRequests(1, "a longer list", func() { e.list(0); e.list(0) })
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE openlibrary_editions SET fetched_at = $1`, time.Now().AddDate(-2, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	e.ol.SetWorkEditions("OL1W", bookstest.WorkEdition{Title: "New", ISBN: isbnB})
+	e.wantRequests(1, "a shorter list", func() {
+		e.list(0)
+		if got, more := e.list(0); len(got) != 1 || more {
+			t.Errorf("the shorter list = %+v, more %v", got, more)
+		}
+	})
+}
+
+// An edition of two works stays in both lists. Which authors it has is then
+// unclear, so it is looked up.
+func TestEditionOfTwoWorks(t *testing.T) {
+	both := bookstest.WorkEdition{Title: "Two in one", ISBN: isbnA}
+	e := newKeptEnv(t, both)
+	e.ol.SetSearch(
+		bookstest.SearchDoc{Title: "One", Authors: []string{"A. Writer"}, ISBNs: []string{isbnB}, Work: "OL1W", Editions: 1},
+		bookstest.SearchDoc{Title: "Two", Authors: []string{"B. Writer"}, ISBNs: []string{isbnC}, Work: "OL2W", Editions: 1})
+	e.ol.SetWorkEditions("OL2W", both)
+	e.ol.AddEdition(isbnA, bookstest.Edition{Title: "Two in one", Authors: []string{"A. Writer", "B. Writer"}})
+	e.search("in one")
+	lists := func() {
+		for _, work := range []string{"OL1W", "OL2W"} {
+			if _, _, err := e.svc.OpenLibraryEditions(t.Context(), work, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	e.wantRequests(2, "both lists", lists)
+	e.wantRequests(0, "both lists again", lists)
+	e.wantRequests(1, "the lookup", func() {
+		if b, _, err := e.svc.Lookup(t.Context(), isbnA); err != nil || len(b.Authors) != 2 {
+			t.Errorf("stored %+v, %v", b, err)
+		}
+	})
 }

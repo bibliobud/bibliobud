@@ -408,14 +408,31 @@ type olEditions struct {
 		NumberOfPages looseInt   `json:"number_of_pages"`
 		Format        string     `json:"physical_format"`
 		Covers        []looseInt `json:"covers"`
-		Authors       []olKey    `json:"authors"`
-		Languages     []olKey    `json:"languages"`
+		Authors       olIDs      `json:"authors"`
+		Languages     olIDs      `json:"languages"`
 	} `json:"entries"`
 }
 
-// olKey refers to another record, such as "/authors/OL10269822A".
-type olKey struct {
-	Key string `json:"key"`
+// olIDs are the ids in a list such as [{"key": "/authors/OL10269822A"}].
+type olIDs []string
+
+// UnmarshalJSON never fails, because this data is entered by hand: whatever
+// has another form becomes the id "", which matches nothing.
+func (ids *olIDs) UnmarshalJSON(b []byte) error {
+	var list []json.RawMessage
+	if err := json.Unmarshal(b, &list); err != nil {
+		*ids = olIDs{""}
+		return nil
+	}
+	*ids = nil
+	for _, item := range list {
+		var ref struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal(item, &ref)
+		*ids = append(*ids, lastPart(ref.Key))
+	}
+	return nil
 }
 
 // editions lists the editions of a work from offset on. size is the length
@@ -437,15 +454,11 @@ func (o *openLibrary) editions(ctx context.Context, work string, offset int) (ou
 			nb.Publisher = e.Publishers[0]
 		}
 		sanitize(&nb, o.now().Year()+1)
-		r := Result{
+		out = append(out, Result{
 			ISBN13: firstISBN(append(e.ISBN13, e.ISBN10...)), Title: nb.Title, Publisher: nb.Publisher,
 			PublishedYear: nb.PublishedYear, PageCount: nb.PageCount, CoverURL: coverURL(e.Covers),
-			Format: format(e.Format), Work: work, id: lastPart(e.Key), language: lastPart(first(e.Languages).Key),
-		}
-		for _, a := range e.Authors {
-			r.authorIDs = append(r.authorIDs, lastPart(a.Key))
-		}
-		out = append(out, r)
+			Format: format(e.Format), Work: work, id: lastPart(e.Key), language: first(e.Languages), authorIDs: e.Authors,
+		})
 	}
 	return out, resp.Size, nil
 }

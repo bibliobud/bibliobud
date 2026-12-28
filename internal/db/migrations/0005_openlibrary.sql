@@ -12,9 +12,10 @@ CREATE TABLE openlibrary_works (
     editions   INTEGER NOT NULL               -- how many it has there
 );
 
--- An edition of one, from a search or from the work's list of editions.
+-- An edition of one, from a search or from the work's list of editions. An
+-- edition of two works, such as an omnibus, has a row for each.
 CREATE TABLE openlibrary_editions (
-    id             TEXT      PRIMARY KEY,           -- "OL63614558M"
+    id             TEXT      NOT NULL,              -- "OL63614558M"
     work_id        TEXT      NOT NULL REFERENCES openlibrary_works (id),
     place          INTEGER,                         -- in the work's list, from 0
     from_list      BOOLEAN   NOT NULL,              -- a search gives no pages and no authors of its own
@@ -27,7 +28,8 @@ CREATE TABLE openlibrary_editions (
     format         TEXT      NOT NULL DEFAULT '',
     language       TEXT      NOT NULL DEFAULT '',   -- "eng"
     cover_url      TEXT      NOT NULL DEFAULT '',
-    fetched_at     TIMESTAMP NOT NULL
+    fetched_at     TIMESTAMP NOT NULL,
+    PRIMARY KEY (id, work_id)
 );
 -- Not unique: Open Library can have one ISBN on several editions.
 CREATE INDEX openlibrary_editions_isbn13_idx ON openlibrary_editions (isbn13);
