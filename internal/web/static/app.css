@@ -1060,7 +1060,9 @@ a.book-item:hover .book-title {
   margin-top: var(--space-3);
 }
 
-/* Focused by feedback.js after a copy is deleted, not by the user. */
+/* Focused by feedback.js when the button that was pressed is gone, not by the
+   user. */
+#entry h2:focus,
 #copies-summary h2:focus {
   outline: none;
 }
@@ -1078,6 +1080,26 @@ a.book-item:hover .book-title {
 
 #add-copy {
   margin-top: var(--space-3);
+}
+
+/* The times you read a book. */
+#readings li {
+  border-bottom: 1px solid var(--border);
+}
+
+#readings .fold .fold,
+.add-reading {
+  margin-block: var(--space-2) var(--space-3);
+}
+
+/* A long time takes two lines on a phone, so the height is not its line's. */
+#readings summary {
+  padding-block: calc((var(--target) - 1.5em) / 2);
+  line-height: 1.5;
+}
+
+#add-reading .field-hint {
+  margin-block: var(--space-2) var(--space-3);
 }
 
 /* Room for the summary's focus ring. */

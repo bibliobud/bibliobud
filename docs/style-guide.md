@@ -265,6 +265,10 @@ Don't grey out a button to stop a mistake. Let it be pressed and say what is wro
   line starts with the edition: "Larkspur Press 1999 · Good · from 4 May 2025". Edit
   opens its fields, in a `<details>`. Always-open fields make saved facts look like an
   unfinished form.
+- **The times you read a book** are lines too, newest first: "3 May 2025 to 1 June 2025",
+  "Started 3 May 2025", "Finished 1 June 2025" or "Dates not recorded". The line itself
+  opens its two dates. One without a finish date is open while the status is "Reading".
+  Call one "a time you read it" on the site, not "a reading".
 - **Deleting takes two steps on the page.** The first opens a fold ("Remove from
   library…"), and pressing it again closes it. Inside, say everything that will be lost
   and that it can't be undone, then the red button. No browser pop-ups: they do nothing without JavaScript, and

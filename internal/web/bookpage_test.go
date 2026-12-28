@@ -15,11 +15,14 @@ import (
 )
 
 func sampleBook() bookData {
-	errs := fieldErrors{"status": "bad", "rating": "bad", "started_on": "bad", "finished_on": "bad", "notes": "bad"}
+	errs := fieldErrors{"status": "bad", "rating": "bad", "notes": "bad"}
 	cv := newCopyView(1, 7, copyForm{Format: "hardcover", Condition: "good", Signed: true, AcquiredOn: "2020-01-01", Notes: "n"})
 	cv.Errors = fieldErrors{"format": "bad", "book_id": "bad"}
 	cv.Editions = []books.Book{{ID: 1, Publisher: "Ace"}, {ID: 9, ISBN13: "9780306406157"}}
+	rv := newReadingView(1, library.Reading{ID: 4, ReadingDates: library.ReadingDates{StartedOn: "2025-05-03"}})
+	rv.Errors = fieldErrors{"started_on": "bad", "finished_on": "bad"}
 	return bookData{
+		Readings: []readingView{rv}, NewReading: newReadingView(1, library.Reading{}),
 		Book:      books.Book{ID: 1, ISBN13: "9780441013593", Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", PublishedYear: 1965, PageCount: 600},
 		InLibrary: true,
 		Entry: library.Detail{
@@ -91,13 +94,13 @@ func TestUpdateEntry(t *testing.T) {
 	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{"status": {"reading"}}, e.cookie()), path+"?notice=saved")
 	wantContains(t, wantHTML(t, get(t, e.mux, path+"?notice=saved", e.cookie()), http.StatusOK), `role="status">Saved.</p>`)
 	wantRedirect(t, post(t, e.mux, path+"/entry", url.Values{
-		"rating": {"5"}, "started_on": {"2024-01-02"}, "finished_on": {""}, "notes": {"line 1\r\nline 2"},
+		"rating": {"5"}, "notes": {"line 1\r\nline 2"},
 	}, e.cookie()), path+"?notice=saved")
 	d, err := lib.Get(t.Context(), e.user.ID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Status != library.StatusReading || d.Rating != 5 || d.StartedOn != "2024-01-02" || d.Notes != "line 1\nline 2" {
+	if d.Status != library.StatusReading || d.Rating != 5 || d.Notes != "line 1\nline 2" {
 		t.Fatalf("entry = %+v", d.Entry)
 	}
 
@@ -110,8 +113,8 @@ func TestUpdateEntry(t *testing.T) {
 	// Errors: 422 with the message, as a section or a whole page.
 	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"9"}}, e.hx()), http.StatusUnprocessableEntity)
 	wantContains(t, body, `<section id="entry"`, "Rating must be a number above 0, up to 5.")
-	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"started_on": {"2024-02-30"}, "notes": {"kept"}}, e.cookie()), http.StatusUnprocessableEntity)
-	wantContains(t, body, "<!DOCTYPE html>", "Start date must be a date written YYYY-MM-DD.", ">kept</textarea>")
+	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"9"}, "notes": {"kept"}}, e.cookie()), http.StatusUnprocessableEntity)
+	wantContains(t, body, "<!DOCTYPE html>", "Rating must be a number above 0, up to 5.", ">kept</textarea>")
 	if d, _ := lib.Get(t.Context(), e.user.ID, id); d.Rating != 5 || d.Notes != "line 1\nline 2" {
 		t.Fatalf("a rejected form changed the entry: %+v", d.Entry)
 	}
@@ -119,48 +122,10 @@ func TestUpdateEntry(t *testing.T) {
 	// A rejected status-only form shows the stored values in the details
 	// form, so saving it afterwards doesn't clear them.
 	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"status": {"owned"}}, e.hx()), http.StatusUnprocessableEntity)
-	wantContains(t, body, `<option value="5" selected>`, `value="2024-01-02"`, ">line 1\nline 2</textarea>")
+	wantContains(t, body, `<option value="5" selected>`, ">line 1\nline 2</textarea>")
 
 	wantHTML(t, post(t, e.mux, "/books/9999/entry", url.Values{"status": {"read"}}, e.cookie()), http.StatusNotFound)
 
-}
-
-// TestStaleEntryForm saves a page that was opened before another reading was
-// added: the new one stays as it is.
-func TestStaleEntryForm(t *testing.T) {
-	e := newTestEnv(t)
-	id := e.insertBook(t, "Dune")
-	path := fmt.Sprintf("/books/%d", id)
-	lib := library.New(e.db)
-	add := func(started string) library.Reading {
-		t.Helper()
-		r, err := lib.AddReading(t.Context(), e.user.ID, id, library.ReadingDates{StartedOn: started})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r
-	}
-	old := add("2019-01-01")
-	hidden := fmt.Sprintf(`name="reading" value="%d"`, old.ID)
-	wantContains(t, wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK), hidden)
-	newer := add("2025-01-01")
-	form := url.Values{"reading": {fmt.Sprint(old.ID)}, "rating": {"4"}, "started_on": {"2019-01-01"}, "finished_on": {"2019-02-01"}, "notes": {""}}
-	wantRedirect(t, post(t, e.mux, path+"/entry", form, e.cookie()), path+"?notice=saved")
-	d, err := lib.Get(t.Context(), e.user.ID, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(d.Readings) != 2 || d.Readings[0] != newer || d.Readings[1].FinishedOn != "2019-02-01" || d.Rating != 4 {
-		t.Errorf("entry = %+v, want the 2025 reading unchanged", d)
-	}
-
-	// An error keeps the reading that the form was for.
-	form.Set("finished_on", "2019-02-30")
-	wantContains(t, wantHTML(t, post(t, e.mux, path+"/entry", form, e.hx()), http.StatusUnprocessableEntity), hidden)
-	for _, reading := range []string{"999", "x"} {
-		form = url.Values{"reading": {reading}, "started_on": {"2024-01-01"}}
-		wantHTML(t, post(t, e.mux, path+"/entry", form, e.hx()), http.StatusNotFound)
-	}
 }
 
 // TestRatingChoices checks that the form offers every half, and keeps a
@@ -195,7 +160,7 @@ func TestRatingChoices(t *testing.T) {
 
 	// A rejected form keeps it too, even if the stored rating changed since.
 	set(4)
-	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "started_on": {"2024-02-30"}}, e.cookie()), http.StatusUnprocessableEntity)
+	body = wantHTML(t, post(t, e.mux, path+"/entry", url.Values{"rating": {"3.7"}, "status": {"owned"}}, e.cookie()), http.StatusUnprocessableEntity)
 	wantContains(t, body, `<option value="3.7" selected>`)
 
 	for _, bad := range []string{"NaN", "five", "-1"} {
@@ -212,13 +177,11 @@ func TestUpdateEntryRefill(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := fmt.Sprintf("/books/%d/entry", id)
-	form := url.Values{
-		"rating": {"2"}, "started_on": {"2024-02-30"}, "finished_on": {"2024-03-01"}, "notes": {"a\r\nb"},
-	}
+	long := strings.Repeat("x", library.MaxNotes)
+	form := url.Values{"rating": {"2"}, "notes": {long + "\r\nb"}}
 	for _, h := range []map[string]string{e.cookie(), e.hx()} {
 		body := wantHTML(t, post(t, e.mux, path, form, h), http.StatusUnprocessableEntity)
-		wantContains(t, body, "Start date must be a date written YYYY-MM-DD.",
-			`<option value="2" selected>`, `value="2024-02-30"`, `value="2024-03-01"`, ">a\nb</textarea>")
+		wantContains(t, body, `id="notes-error"`, `<option value="2" selected>`, ">"+long+"\nb</textarea>")
 	}
 }
 
@@ -345,7 +308,8 @@ func element(t *testing.T, body, id string) string {
 // TestBookFormsSwapThemselves submits every HTMX form of the book page and
 // checks that the page and the answer both have the parts it swaps, and
 // that no part holds a field of another form: that field's unsaved text
-// would be lost.
+// would be lost. The list of readings is the exception: it is swapped whole,
+// because a new date can change the order.
 func TestBookFormsSwapThemselves(t *testing.T) {
 	e := newTestEnv(t)
 	lib := library.New(e.db)
@@ -359,10 +323,13 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 	if _, err := lib.AddToNamedCollection(t.Context(), e.user.ID, library.Shelf, "SF", id); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := lib.AddReading(t.Context(), e.user.ID, id, library.ReadingDates{}); err != nil {
+		t.Fatal(err)
+	}
 	page := wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusOK)
 
 	forms := htmxForms(page)
-	if len(forms) != 10 { // status, details, 1 shelf, 2 "new" boxes, 2 x 2 copy forms, new copy
+	if len(forms) != 13 { // status, 2 for a reading, new reading, details, 1 shelf, 2 "new" boxes, 2 x 2 copy forms, new copy
 		t.Fatalf("found %d HTMX forms: %+v", len(forms), forms)
 	}
 	for _, f := range forms {
@@ -375,6 +342,9 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 				t.Errorf("%s: hx-select %q, want the target %q", f.post, f.sel, f.target)
 			}
 			part := element(t, answer, f.sel)
+			if f.sel == "#readings" {
+				continue
+			}
 			if strings.Contains(part, "<input") || strings.Contains(part, "<textarea") {
 				if n := strings.Count(part, "<form"); n != 1 || !strings.HasPrefix(part, "<form") {
 					t.Errorf("%s swaps fields of another form:\n%s", f.post, part)
@@ -384,6 +354,8 @@ func TestBookFormsSwapThemselves(t *testing.T) {
 		for _, oob := range strings.Split(f.oob, ",") {
 			if oob != "" {
 				element(t, page, oob)
+			}
+			if oob != "" && oob != "#readings" {
 				wantNotContains(t, element(t, answer, oob), "<input", "<textarea", "<select")
 			}
 		}
@@ -426,7 +398,7 @@ func TestBookFormStatus(t *testing.T) {
 			t.Errorf("status with an id: %s", tag)
 		}
 	}
-	for _, id := range []string{"add-copy", "shelves-add", "tags-add"} {
+	for _, id := range []string{"add-copy", "add-reading", "shelves-add", "tags-add"} {
 		wantContains(t, element(t, buf.String(), id), ` data-changed="`)
 	}
 }

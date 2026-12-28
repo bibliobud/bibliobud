@@ -23,11 +23,8 @@ import (
 // entryForm holds the values of the entry form, to show them again with
 // errors.
 type entryForm struct {
-	Rating     string
-	Reading    int64 // the reading that the dates are of, 0 for a new one
-	StartedOn  string
-	FinishedOn string
-	Notes      string
+	Rating string
+	Notes  string
 }
 
 type bookData struct {
@@ -48,6 +45,10 @@ type bookData struct {
 
 	Statuses []library.Status
 	Ratings  []library.Rating // see ratingChoices
+
+	// Every time the user read the book, and the form that adds one.
+	Readings   []readingView
+	NewReading readingView
 
 	// Form state for the entry and copies sections, with errors keyed by
 	// field name.
@@ -82,7 +83,7 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 	u, _ := auth.UserFrom(r.Context())
 	data := bookData{
 		Statuses: library.Statuses, Ratings: ratingChoices(0),
-		NewCopy: newCopyView(bookID, 0, copyForm{}),
+		NewCopy: newCopyView(bookID, 0, copyForm{}), NewReading: newReadingView(bookID, library.Reading{}),
 	}
 	var err error
 	data.Book, err = s.books.ByID(r.Context(), bookID)
@@ -109,12 +110,9 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 	default:
 		data.InLibrary = true
 		data.Entry = d
-		data.EntryForm = entryForm{
-			StartedOn: d.StartedOn, FinishedOn: d.FinishedOn, Notes: d.Notes,
-		}
-		if len(d.Readings) > 0 {
-			data.EntryForm.Reading = d.Readings[0].ID
-		}
+		data.EntryForm = entryForm{Notes: d.Notes}
+		saved, _ := routing.ParseID(r.PathValue("reading_id")) // 0 for other requests
+		data.Readings = readingViews(bookID, saved, d)
 		if d.Rating != 0 {
 			data.EntryForm.Rating = fmt.Sprint(d.Rating)
 			data.Ratings = ratingChoices(d.Rating)
@@ -174,9 +172,9 @@ func (s *Web) pathID(w http.ResponseWriter, r *http.Request, name string) (int64
 }
 
 // bookPage serves GET /books/{id}: the book, and if it is in the user's
-// library, its status, rating, dates, notes and copies. ?notice= shows a
+// library, its status, readings, rating, notes and copies. ?notice= shows a
 // banner: added or exists after the add-book form, saved after an edit made
-// without HTMX, copy-deleted likewise, and bought, shown, linked, joined or
+// without HTMX, copy-deleted and reading-deleted likewise, and bought, shown, linked, joined or
 // separated after the buttons in editions.go and owner.go.
 func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r, "id")
@@ -188,7 +186,7 @@ func (s *Web) bookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch n := r.URL.Query().Get("notice"); n {
-	case "added", "exists", "saved", "bought", "shown", "linked", "joined", "separated", "copy-deleted":
+	case "added", "exists", "saved", "bought", "shown", "linked", "joined", "separated", "copy-deleted", "reading-deleted":
 		data.Notice = n
 	}
 	s.render(w, r, http.StatusOK, "book", data)
@@ -299,8 +297,8 @@ func ratingChoices(current library.Rating) []library.Rating {
 	return choices
 }
 
-// readEntryForm copies the entry fields that f posted (rating, reading,
-// started_on, finished_on, notes) into form and returns a Patch of just
+// readEntryForm copies the entry fields that f posted (rating, notes) into
+// form and returns a Patch of just
 // the posted fields, status included. Fields f didn't post are left
 // alone in both.
 func readEntryForm(f url.Values, form *entryForm) library.Patch {
@@ -321,21 +319,6 @@ func readEntryForm(f url.Values, form *entryForm) library.Patch {
 		}
 		p.Rating = &rating
 	}
-	if f.Has("reading") {
-		id, err := strconv.ParseInt(f.Get("reading"), 10, 64)
-		if err != nil {
-			id = -1 // no such reading
-		}
-		form.Reading, p.Reading = id, &id
-	}
-	if f.Has("started_on") {
-		v := f.Get("started_on")
-		form.StartedOn, p.StartedOn = v, &v
-	}
-	if f.Has("finished_on") {
-		v := f.Get("finished_on")
-		form.FinishedOn, p.FinishedOn = v, &v
-	}
 	if f.Has("notes") {
 		v := strings.ReplaceAll(f.Get("notes"), "\r\n", "\n")
 		form.Notes, p.Notes = v, &v
@@ -344,7 +327,7 @@ func readEntryForm(f url.Values, form *entryForm) library.Patch {
 }
 
 // updateEntry serves POST /books/{id}/entry. It changes only the fields
-// the form posted (status, rating, reading, started_on, finished_on, notes), so
+// the form posted (status, rating, notes), so
 // the status buttons and the details form can be separate forms. It adds
 // the book to the library if it isn't there.
 func (s *Web) updateEntry(w http.ResponseWriter, r *http.Request) {

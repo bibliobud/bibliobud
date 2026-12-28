@@ -123,39 +123,46 @@ func TestUpdateNewestReading(t *testing.T) {
 	}
 }
 
-// A Patch can say which reading its dates are for, so that a page that is out
-// of date doesn't change another one.
-func TestUpdateNamedReading(t *testing.T) {
-	s, me, they, book := twoReadersWithReadings(t)
-	update := func(reading int64, started, finished string) error {
-		t.Helper()
-		_, _, err := s.Update(t.Context(), me, book, Patch{Reading: &reading, StartedOn: &started, FinishedOn: &finished})
-		return err
+func TestReadAgain(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status Status
+		have   []ReadingDates
+		want   []string
+		after  Status
+	}{
+		{"with an earlier time", StatusRead, []ReadingDates{{"2020-01-01", "2020-02-01"}},
+			[]string{"2026-12-27/", "2020-01-01/2020-02-01"}, StatusReading},
+		{"nothing recorded", StatusRead, nil, []string{"2026-12-27/", "/"}, StatusReading},
+		{"given up before", StatusDNF, []ReadingDates{{"2020-01-01", ""}}, []string{"2026-12-27/", "2020-01-01/"}, StatusReading},
+		{"never read", StatusWanted, nil, []string{}, StatusWanted},
+		{"no status", StatusNone, nil, []string{}, StatusNone},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, db, uid := newRegroupService(t)
+			book := insertBook(t, db, "Dune")
+			if _, _, err := s.Update(t.Context(), uid, book, Patch{Status: &tt.status, Rating: ptr(Rating(4))}); err != nil {
+				t.Fatal(err)
+			}
+			addReadings(t, s, uid, book, tt.have...)
+			for range 2 { // pressed twice
+				if err := s.ReadAgain(t.Context(), uid, book); err != nil {
+					t.Fatal(err)
+				}
+				wantReadings(t, s, uid, book, tt.want...)
+				if e := must[Detail](t)(s.Get(t.Context(), uid, book)); e.Status != tt.after || e.Rating != 4 {
+					t.Errorf("entry = %+v, want status %q and the rating kept", e.Entry, tt.after)
+				}
+			}
+		})
 	}
-	mine := must[Detail](t)(s.Get(t.Context(), me, book)).Readings
-	theirs := must[Detail](t)(s.Get(t.Context(), they, book)).Readings
-	older := mine[1].ID
-	if err := update(older, "2020-01-01", "2020-02-02"); err != nil {
-		t.Fatal(err)
+	s, db, uid := newRegroupService(t)
+	if err := s.ReadAgain(t.Context(), uid, insertBook(t, db, "Dune")); !errors.Is(err, ErrNotInLibrary) {
+		t.Errorf("not in the library: %v", err)
 	}
-	wantReadings(t, s, me, book, "2022-01-01/2022-02-01", "2020-01-01/2020-02-02")
-
-	// 0 is a new one, if it has a date. Sent again with more, it is the same.
-	for _, finished := range []string{"", "", "2024-02-01", ""} {
-		if err := errors.Join(update(0, "", ""), update(0, "2024-01-01", finished)); err != nil {
-			t.Fatal(err)
-		}
+	if err := s.ReadAgain(t.Context(), uid, 999); !errors.Is(err, ErrBookNotFound) && !errors.Is(err, ErrNotInLibrary) {
+		t.Errorf("no such book: %v", err)
 	}
-	want := []string{"2024-01-01/2024-02-01", "2022-01-01/2022-02-01", "2020-01-01/2020-02-02"}
-	wantReadings(t, s, me, book, want...)
-
-	for _, id := range []int64{theirs[0].ID, 999, -1} {
-		if err := update(id, "2000-01-01", ""); !errors.Is(err, ErrReadingNotFound) {
-			t.Errorf("reading %d: %v, want ErrReadingNotFound", id, err)
-		}
-	}
-	wantReadings(t, s, me, book, want...)
-	wantReadings(t, s, they, book, "2023-01-01/2023-02-01", "2021-01-01/2021-02-01")
 }
 
 // Nothing I do to a book changes what someone else recorded about it, or
@@ -203,6 +210,10 @@ func TestReadingsOfTwoPeople(t *testing.T) {
 		t.Fatal(err)
 	}
 	unchanged("deleting")
+	if err := s.ReadAgain(ctx, me, book); err != nil {
+		t.Fatal(err)
+	}
+	unchanged("reading it again")
 	if err := s.Remove(ctx, me, book); err != nil {
 		t.Fatal(err)
 	}

@@ -154,7 +154,7 @@ func (s *Service) Import(ctx context.Context, userID, bookID int64, in ImportEnt
 	if out.KeptDate, err = importReading(ctx, tx, userID, workID, in.Reading); err != nil {
 		return Imported{}, err
 	}
-	if err := importReadCount(ctx, tx, userID, workID, in.ReadCount); err != nil {
+	if err := addUndated(ctx, tx, userID, workID, in.ReadCount); err != nil {
 		return Imported{}, err
 	}
 	for _, name := range shelfNames {

@@ -62,13 +62,11 @@ func (s *Service) Add(ctx context.Context, userID, bookID int64) (Entry, bool, e
 
 // Patch changes some fields of an entry. A nil field is left as it is; a
 // pointer to the zero value clears the field (no status, no rating, no
-// date, empty notes).
+// date, empty notes). The dates are those of the newest reading; if there is
+// none, setting one adds a reading.
 type Patch struct {
-	Status *Status
-	Rating *Rating
-	// Reading is the id of the reading that the dates are for, or 0 for a new
-	// one. Nil is the newest, or a new one if there is none.
-	Reading    *int64
+	Status     *Status
+	Rating     *Rating
 	StartedOn  *string // YYYY-MM-DD
 	FinishedOn *string // YYYY-MM-DD
 	Notes      *string
@@ -174,7 +172,7 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, workID int
 	if p.StartedOn == nil && p.FinishedOn == nil {
 		return e, nil
 	}
-	if err := patchReading(ctx, tx, userID, workID, p); err != nil {
+	if err := patchNewestReading(ctx, tx, userID, workID, p); err != nil {
 		return Entry{}, err
 	}
 	// Its dates may be the newest now, or no longer.
