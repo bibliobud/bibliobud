@@ -176,9 +176,8 @@ func TestTemplatesRender(t *testing.T) {
 			From: books.Work{Editions: []books.Book{{ID: 1, Title: "T"}}}, Into: books.Work{Editions: []books.Book{{ID: 2, Title: "R"}}}}},
 		"separate":   separateData{Error: "e", SeparatePreview: library.SeparatePreview{Have: 2, Split: 1, Work: books.Work{Editions: []books.Book{{ID: 1}, {ID: 2}}}}},
 		"duplicates": duplicatesData{Joined: true, Rows: []library.Duplicate{{Book: books.Book{ID: 2, Title: "T"}, Other: books.Book{ID: 1, Title: "T"}}}},
-		"search": searchData{Q: "q", Local: []library.Found{{Book: books.Book{ID: 1, Title: "T"}, Editions: 2}}, More: true, OpenLibrary: true,
-			Remote: []searchResult{newSearchResult(books.Result{ISBN13: "9780140328721", Title: "R", Authors: []string{"A"}, Work: "OL1W", Editions: 2}, "q")}},
-		"pick_edition": pickEditionData{Title: "T", Authors: []string{"A"}, Q: "q", More: "/x",
+		"search":     searchData{Q: "q", Cut: true, FindMore: true, Unavailable: "u", Rows: []searchRow{{URL: "/x", Title: "T", Authors: []string{"A"}, Editions: 2}}},
+		"pick_edition": pickEditionData{Title: "T", Authors: []string{"A"}, Back: "/y", More: "/x",
 			Rows: []editionRow{newEditionRow(books.Result{Title: "R", Format: "paperback"}, "T", nil)}},
 	}
 	if len(s.pages) == 0 {

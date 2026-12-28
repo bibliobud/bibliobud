@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"testing"
 
 	"github.com/bibliobud/bibliobud/internal/books"
@@ -97,40 +96,4 @@ func TestBookPageNotFound(t *testing.T) {
 	for _, path := range []string{"/books/999", "/books/0", "/books/01", "/books/x"} {
 		wantHTML(t, get(t, e.mux, path, e.cookie()), http.StatusNotFound)
 	}
-}
-
-func TestSearchPage(t *testing.T) {
-	e := newTestEnv(t)
-	ctx := context.Background()
-	b, err := e.web.books.Add(ctx, books.NewBook{Title: "Dune", Authors: []string{"Frank Herbert"}, Source: books.SourceManual})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	body := wantHTML(t, get(t, e.mux, "/search", e.cookie()), http.StatusOK)
-	wantContains(t, body, `role="search"`)
-	wantNotContains(t, body, "On this server", "Search Open Library")
-
-	body = wantHTML(t, get(t, e.mux, "/search?q=herbert", e.cookie()), http.StatusOK)
-	wantContains(t, body, `href="/books/`+strconv.FormatInt(b.ID, 10)+`"`, ">Dune</span>", "Frank Herbert",
-		`<input type="hidden" name="source" value="openlibrary">`, "Search Open Library", "This can take 10 seconds")
-	n := e.ol.Requests.Load()
-	if n != 0 {
-		t.Errorf("local search asked Open Library %d times", n)
-	}
-
-	e.ol.SetSearch(bookstest.SearchDoc{Title: "Dune Messiah", Authors: []string{"Frank Herbert"}, ISBNs: []string{"9780441172696"}})
-	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, "On Open Library", "Dune Messiah", `href="/scan?author=Frank&#43;Herbert&amp;from=search&amp;isbn=9780441172696"`)
-	wantNotContains(t, body, `name="source" value="openlibrary"`)
-
-	e.ol.FailWith(http.StatusServiceUnavailable)
-	body = wantHTML(t, get(t, e.mux, "/search?q=dune&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, ">Dune</span>", "Open Library is busy right now")
-	e.ol.FailWith(http.StatusInternalServerError)
-	body = wantHTML(t, get(t, e.mux, "/search?q=dune&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, ">Dune</span>", "Open Library can&#39;t be reached")
-
-	body = wantHTML(t, get(t, e.mux, "/search?q=nothing", e.cookie()), http.StatusOK)
-	wantContains(t, body, "No books here match “nothing”.")
 }

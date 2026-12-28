@@ -44,6 +44,7 @@ argument: see [`CLAUDE.md`](../../CLAUDE.md).
 | "Read again" is the one action that changes both: the status becomes "Reading", and a reading starts today. It is a button on a book that is "Read" or "Did not finish" | Maintainer | 2026-12-27 |
 | Ratings are stored as full decimals, exactly as given, and turned into stars only when shown. People choose halves for now | Maintainer | 2026-12-27 |
 | Every search result and list of editions from Open Library is kept for good, used or not, to build up a local copy from what people look for. It is apart from `books`, has nothing about who searched, and never fetches more than someone asked for ([details](../design.md#the-local-copy-of-open-library)) | Maintainer | 2026-12-27 |
+| Search shows one list and doesn't say whether a book was already here. It asks Open Library by itself only if nothing here matches; otherwise a button does | Maintainer | 2026-12-27 |
 
 ## Imports
 

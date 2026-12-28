@@ -200,3 +200,67 @@ func (s *Service) keptEdition(ctx context.Context, isbn13 string) (NewBook, erro
 	}
 	return nb, nil
 }
+
+// SearchKept returns the works in the local copy that match q, as Search does
+// for books, with at most limit of them, those with the most editions first.
+// The title can also be that of any edition, such as a translation. Each work
+// comes with one matching edition: if possible one with the work's title, an
+// ISBN and a cover.
+func (s *Service) SearchKept(ctx context.Context, q string, limit int) ([]Result, error) {
+	where, args := searchWhere(q, "e.title", "w.title", "w.authors")
+	if where == "" {
+		return nil, nil
+	}
+	args = append(args, clampLimit(limit))
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT work_id, authors, editions, isbn13, title, publisher, published_year, cover_url FROM (
+			SELECT e.work_id, w.authors, w.editions, e.isbn13, e.title, e.publisher, e.published_year, e.cover_url,
+				row_number() OVER (PARTITION BY e.work_id ORDER BY
+					CASE WHEN lower(e.title) = lower(w.title) THEN 0 ELSE 1 END,
+					CASE WHEN e.isbn13 IS NULL THEN 1 ELSE 0 END,
+					CASE WHEN e.cover_url = '' THEN 1 ELSE 0 END, e.id) AS n
+			FROM openlibrary_editions e JOIN openlibrary_works w ON w.id = e.work_id
+			WHERE `+where+`) AS matches
+		WHERE n = 1 ORDER BY editions DESC, work_id LIMIT `+fmt.Sprintf("$%d", len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("books: search the local copy: %w", err)
+	}
+	defer rows.Close()
+	var out []Result
+	for rows.Next() {
+		var (
+			r       Result
+			authors string
+			isbn    sql.NullString
+			year    sql.NullInt64
+		)
+		if err := rows.Scan(&r.Work, &authors, &r.Editions, &isbn, &r.Title, &r.Publisher, &year, &r.CoverURL); err != nil {
+			return nil, fmt.Errorf("books: search the local copy: %w", err)
+		}
+		if err := json.Unmarshal([]byte(authors), &r.Authors); err != nil {
+			return nil, fmt.Errorf("books: authors of %s: %w", r.Work, err)
+		}
+		r.ISBN13, r.PublishedYear = isbn.String, int(year.Int64)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Stored returns the stored book for each result: the one with its ISBN, or
+// else the oldest one of its Open Library work. A book that isn't stored is
+// the zero Book.
+func (s *Service) Stored(ctx context.Context, results []Result) ([]Book, error) {
+	out := make([]Book, len(results))
+	for i, r := range results {
+		found, err := scanBooks(s.db.QueryContext(ctx, `SELECT `+Columns("")+` FROM books
+			WHERE isbn13 = $1 OR openlibrary_work <> '' AND openlibrary_work = $2
+			ORDER BY CASE WHEN isbn13 = $1 THEN 0 ELSE 1 END, id LIMIT 1`, r.ISBN13, r.Work))
+		if err != nil {
+			return nil, err
+		}
+		if len(found) > 0 {
+			out[i] = found[0]
+		}
+	}
+	return out, nil
+}

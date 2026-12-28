@@ -40,6 +40,8 @@ type bookData struct {
 	MayLink  bool         // show "Same book"
 	Confirm  bool         // "Same book" opens the owner's page first; see owner.go
 	Editions []books.Book // every edition of the book, this one included
+	// ChooseURL lists the editions that Open Library has of the book, or "".
+	ChooseURL string
 	// Separate offers the owner to give this edition a book of its own.
 	Separate bool
 
@@ -96,6 +98,9 @@ func (s *Web) loadBook(w http.ResponseWriter, r *http.Request, bookID int64) (bo
 		return data, false
 	}
 	data.Scanned = fromScan(r)
+	if b := data.Book; b.OpenLibraryWork != "" {
+		data.ChooseURL = pickEditionURL(b.OpenLibraryWork, b.Title, b.Authors, "", false)
+	}
 	d, err := s.lib.Get(r.Context(), u.ID, bookID)
 	switch {
 	case errors.Is(err, library.ErrNotInLibrary):

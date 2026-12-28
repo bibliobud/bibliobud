@@ -160,7 +160,7 @@ The first item must be visible on a 390 by 844 px screen without scrolling.
 | Library | Status filter and the books | Shelf and tag filters, folded in one `<details>` that is open while one is in use |
 | Book | Cover, title, author, [the answer](#the-answer) | Reading, shelves and tags, copies, remove |
 | Scan | Start camera | ISBN field, then "Add a book by hand" |
-| Search | The search field | Results, saying which ones you own |
+| Search | The search field | One list of results, saying which ones you own but not where they were found, then "Find more books" |
 | Choose your edition | The editions, each with its cover and a "Choose this edition" button | More editions, back to the results |
 | Shelves, Tags | Names with book counts, each a link | Rename and delete, folded |
 | Forms | The first field | One main button at the end |
@@ -173,7 +173,7 @@ The first item must be visible on a 390 by 844 px screen without scrolling.
   row in the library and in search.
 - **One row per book, not per edition.** It shows the edition chosen for the library,
   and "Owned" if you have a copy of any edition. Search adds "3 editions" when there
-  is more than one. Open Library results say "Owned" too, when we know it is your book.
+  is more than one.
 - **Naming an edition:** publisher and year, "Larkspur Press 1999". If neither is
   known, its ISBN.
 - **Covers:** 48 by 72 px in lists, 88 by 132 on a phone's book page, 120 by 180 from
