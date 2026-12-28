@@ -44,12 +44,15 @@ func (c *searchCache) get(ctx context.Context, key string, ask func() ([]Result,
 	for {
 		e, mine := c.entry(key)
 		if mine {
+			e.err = ErrUnavailable // stays if ask panics
+			defer func() {
+				if e.err != nil {
+					c.forget(key)
+				}
+				close(e.done)
+			}()
 			e.results, e.err = ask()
 			e.abandoned = e.err != nil && ctx.Err() != nil
-			if e.err != nil {
-				c.forget(key)
-			}
-			close(e.done)
 			return e.results, true, e.err
 		}
 		select {

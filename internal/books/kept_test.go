@@ -161,6 +161,10 @@ func TestLookupKeptEdition(t *testing.T) {
 	strange.Authors = []string{"A. Writer", "Somebody Else"}
 	nameless.Title = ""
 	other := bookstest.WorkEdition{Title: "Weyward", ISBN: isbnB}
+	omnibus := complete
+	omnibus.OtherWorks = []string{"OL2W"}
+	typo := complete
+	typo.Title, typo.Pages = "Weyword (typo)", 1
 	for _, tt := range []struct {
 		name     string
 		editions []bookstest.WorkEdition
@@ -170,6 +174,14 @@ func TestLookupKeptEdition(t *testing.T) {
 		{"complete", []bookstest.WorkEdition{complete, other}, nil, 0},
 		{"no list", nil, func(e *keptEnv) { e.search("weyward") }, 1},
 		{"an author without a name", []bookstest.WorkEdition{strange}, nil, 1},
+		{"another work too, whose list isn't kept", []bookstest.WorkEdition{omnibus}, nil, 1},
+		{"kept over a year ago", []bookstest.WorkEdition{typo}, func(e *keptEnv) {
+			e.search("weyward")
+			e.list(0)
+			if _, err := e.db.ExecContext(e.Context(), `UPDATE openlibrary_editions SET fetched_at = $1`, time.Now().AddDate(-1, 0, -1)); err != nil {
+				e.Fatal(err)
+			}
+		}, 1},
 		{"no title", []bookstest.WorkEdition{nameless}, nil, 1},
 		{"no authors at all", []bookstest.WorkEdition{complete}, func(e *keptEnv) {
 			e.ol.SetSearch(bookstest.SearchDoc{Title: "Weyward", ISBNs: []string{isbnA}, Work: "OL1W", Editions: 1})

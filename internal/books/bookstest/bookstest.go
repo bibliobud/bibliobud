@@ -56,7 +56,8 @@ type SearchDoc struct {
 type WorkEdition struct {
 	Title       string
 	Authors     []string
-	ISBN        string // ISBN-10 or ISBN-13, or "" for none
+	OtherWorks  []string // without "/works/", for an edition of several works
+	ISBN        string   // ISBN-10 or ISBN-13, or "" for none
 	Publisher   string
 	PublishDate string
 	Pages       int
@@ -228,6 +229,11 @@ func page(path string, all []WorkEdition, q url.Values) []map[string]any {
 			authors = append(authors, map[string]string{"key": "/authors/" + id(a, "A")})
 		}
 		entry["authors"] = authors
+		works := []map[string]string{{"key": strings.TrimSuffix(path, "/editions.json")}}
+		for _, w := range e.OtherWorks {
+			works = append(works, map[string]string{"key": "/works/" + w})
+		}
+		entry["works"] = works
 		if e.Pages != 0 {
 			entry["number_of_pages"] = e.Pages
 		}

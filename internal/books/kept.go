@@ -93,15 +93,15 @@ func (s *Service) keepEdition(ctx context.Context, tx *sql.Tx, r Result, place s
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO openlibrary_editions (id, work_id, place, from_list, isbn13, title, author_ids, publisher,
-			published_year, page_count, format, language, cover_url, fetched_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		INSERT INTO openlibrary_editions (id, work_id, place, from_list, isbn13, title, author_ids, several_works,
+			publisher, published_year, page_count, format, language, cover_url, fetched_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (id, work_id) DO UPDATE SET place = excluded.place, from_list = excluded.from_list,
-			isbn13 = excluded.isbn13, title = excluded.title, author_ids = excluded.author_ids, publisher = excluded.publisher,
-			published_year = excluded.published_year, page_count = excluded.page_count, format = excluded.format,
+			isbn13 = excluded.isbn13, title = excluded.title, author_ids = excluded.author_ids,
+			several_works = excluded.several_works, publisher = excluded.publisher, published_year = excluded.published_year, page_count = excluded.page_count, format = excluded.format,
 			language = excluded.language, cover_url = excluded.cover_url, fetched_at = excluded.fetched_at
 		WHERE excluded.from_list OR NOT openlibrary_editions.from_list`,
-		r.id, r.Work, place, place.Valid, nullString(r.ISBN13), r.Title, ids, r.Publisher,
+		r.id, r.Work, place, place.Valid, nullString(r.ISBN13), r.Title, ids, r.severalWorks, r.Publisher,
 		nullInt(r.PublishedYear), nullInt(r.PageCount), r.Format, r.language, r.CoverURL, s.now().UTC())
 	return err
 }
@@ -149,12 +149,13 @@ func (s *Service) keptList(ctx context.Context, work string, offset int) (editio
 
 // keptEdition returns the edition with isbn13 if what was kept is all that a
 // lookup would find, and ErrNotFound if it isn't. A stored book is never
-// corrected later, so there must be no doubt: one edition with this ISBN,
-// from a list, and a name for every author on it. Only a search gives the
+// corrected later, so there must be no doubt: one edition with this ISBN, of
+// one work, from a list within listMaxAge, and a name for every author on it.
+// Only a search gives the
 // names, for the authors of the work.
 func (s *Service) keptEdition(ctx context.Context, isbn13 string) (NewBook, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.from_list, e.title, e.author_ids, e.publisher, e.published_year, e.page_count, e.cover_url,
+		SELECT e.from_list, e.several_works, e.fetched_at, e.title, e.author_ids, e.publisher, e.published_year, e.page_count, e.cover_url,
 			w.id, w.authors, w.author_ids
 		FROM openlibrary_editions e JOIN openlibrary_works w ON w.id = e.work_id
 		WHERE e.isbn13 = $1`, isbn13)
@@ -167,15 +168,16 @@ func (s *Service) keptEdition(ctx context.Context, isbn13 string) (NewBook, erro
 	}
 	var (
 		nb                           = NewBook{ISBN: isbn13, Source: SourceOpenLibrary}
-		fromList                     bool
+		fromList, severalWorks       bool
+		fetched                      time.Time
 		year, pages                  sql.NullInt64
 		editionIDs, names, authorIDs string
 	)
-	if err := rows.Scan(&fromList, &nb.Title, &editionIDs, &nb.Publisher, &year, &pages, &nb.CoverURL,
+	if err := rows.Scan(&fromList, &severalWorks, &fetched, &nb.Title, &editionIDs, &nb.Publisher, &year, &pages, &nb.CoverURL,
 		&nb.OpenLibraryWork, &names, &authorIDs); err != nil {
 		return NewBook{}, err
 	}
-	if rows.Next() || !fromList || nb.Title == "" {
+	if rows.Next() || !fromList || severalWorks || nb.Title == "" || s.now().Sub(fetched) >= listMaxAge {
 		return NewBook{}, errors.Join(rows.Err(), ErrNotFound)
 	}
 	nb.PublishedYear, nb.PageCount = int(year.Int64), int(pages.Int64)

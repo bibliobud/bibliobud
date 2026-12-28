@@ -13,7 +13,7 @@ CREATE TABLE openlibrary_works (
 );
 
 -- An edition of one, from a search or from the work's list of editions. An
--- edition of two works, such as an omnibus, has a row for each.
+-- edition has a row for each work whose list or search it was in.
 CREATE TABLE openlibrary_editions (
     id             TEXT      NOT NULL,              -- "OL63614558M"
     work_id        TEXT      NOT NULL REFERENCES openlibrary_works (id),
@@ -22,6 +22,7 @@ CREATE TABLE openlibrary_editions (
     isbn13         TEXT      CHECK (length(isbn13) = 13),
     title          TEXT      NOT NULL,
     author_ids     TEXT      NOT NULL DEFAULT '[]', -- JSON array; the names are on the work
+    several_works  BOOLEAN   NOT NULL,              -- it names other works too, such as an omnibus
     publisher      TEXT      NOT NULL DEFAULT '',
     published_year INTEGER,
     page_count     INTEGER,
