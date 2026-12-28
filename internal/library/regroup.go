@@ -275,7 +275,7 @@ func joinEntries(target, moved Entry, today string) Entry {
 	case keep.Rating == 0:
 		keep.Rating = other.Rating
 	case other.Rating != 0 && other.Rating != keep.Rating:
-		lost = append(lost, fmt.Sprintf("rating %d", other.Rating))
+		lost = append(lost, fmt.Sprintf("rating %v", other.Rating))
 	}
 	for _, d := range []struct {
 		name string

@@ -76,14 +76,14 @@ func (f *fixture) entry(t *testing.T, isbn string) library.Detail {
 }
 
 // checkCounts compares got's counts with want's. Errors and Matches are
-// ignored, but got must list as many errors as it counts.
+// ignored, as is Replaced, but got must list as many errors as it counts.
 func checkCounts(t *testing.T, name string, got, want importer.Result) {
 	t.Helper()
 	if len(got.Errors) != got.ErrorCount {
 		t.Errorf("%s: %d errors listed, %d counted", name, len(got.Errors), got.ErrorCount)
 	}
 	errs := got.Errors
-	got.Errors, want.Errors, got.Matches = nil, nil, nil
+	got.Errors, want.Errors, got.Matches, got.Replaced = nil, nil, nil, nil
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: %+v, want %+v; errors: %+v", name, got, want, errs)
 	}
@@ -104,7 +104,8 @@ func TestImportBothSourcesTwice(t *testing.T) {
 	}
 	checkCounts(t, "hardcover again", f.run(t, hardcover.Source, hardcoverCSV), importer.Result{Updated: 8, Skipped: 1, ErrorCount: 3})
 
-	// Two Goodreads rows match books the Hardcover import stored.
+	// Two Goodreads rows match books the Hardcover import stored, and
+	// replace their ratings.
 	checkCounts(t, "goodreads", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Created: 4, Updated: 2, ErrorCount: 2})
 	checkCounts(t, "goodreads again", f.run(t, goodreads.Source, goodreadsCSV), importer.Result{Updated: 6, ErrorCount: 2})
 
@@ -390,10 +391,37 @@ func TestTooManyRows(t *testing.T) {
 	}
 }
 
+// TestImportCorrectsRoundedRating imports a file again over ratings that an
+// older version rounded up, or that the user changed: the file's rating
+// replaces them, and the result says so, once.
+func TestImportCorrectsRoundedRating(t *testing.T) {
+	f := newFixture(t)
+	first := f.run(t, hardcover.Source, hardcoverCSV)
+	b := f.entry(t, "9780000000019").Book
+	rounded := library.Rating(5)
+	if _, _, err := f.lib.Update(t.Context(), f.uid, b.ID, library.Patch{Rating: &rounded}); err != nil {
+		t.Fatal(err)
+	}
+
+	again := f.run(t, hardcover.Source, hardcoverCSV)
+	if got := f.entry(t, "9780000000019").Rating; got != 4.5 {
+		t.Errorf("rating = %v, want 4.5", got)
+	}
+	if len(again.Replaced) != 1 || again.Replaced[0].Book.ID != b.ID || again.Replaced[0].Old != 5 || again.Replaced[0].New != 4.5 {
+		t.Errorf("replaced = %+v, want 5 to 4.5 for book %d", again.Replaced, b.ID)
+	}
+	if again.ErrorCount != first.ErrorCount {
+		t.Errorf("a replaced rating counts as a problem: %+v", again.Errors)
+	}
+	if third := f.run(t, hardcover.Source, hardcoverCSV); len(third.Replaced) != 0 {
+		t.Errorf("importing once more replaced %+v", third.Replaced)
+	}
+}
+
 func TestHelpers(t *testing.T) {
-	for in, want := range map[string]int{"": 0, "0": 0, "0.0": 0, "0.5": 1, "1.4": 1, "2.5": 3, "4.5": 5, "5": 5} {
+	for in, want := range map[string]library.Rating{"": 0, "0": 0, "0.0": 0, "0.5": 0.5, "3.7": 3.7, "4.5": 4.5, "5": 5, "5.0": 5} {
 		if got, err := importer.Rating(in); err != nil || got != want {
-			t.Errorf("Rating(%q) = %d, %v; want %d", in, got, err, want)
+			t.Errorf("Rating(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"x", "-1", "5.5", "NaN"} {

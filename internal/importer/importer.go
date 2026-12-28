@@ -44,10 +44,10 @@ type Record struct {
 	Pages     int
 
 	Status     library.Status
-	Rating     int    // 1–5, or 0 for none
-	StartedOn  string // YYYY-MM-DD
-	FinishedOn string // YYYY-MM-DD
-	AddedOn    string // YYYY-MM-DD: when it was added at the source
+	Rating     library.Rating // 0 for none
+	StartedOn  string         // YYYY-MM-DD
+	FinishedOn string         // YYYY-MM-DD
+	AddedOn    string         // YYYY-MM-DD: when it was added at the source
 	Notes      string
 	Shelves    []string
 	Tags       []string
@@ -102,10 +102,19 @@ type Result struct {
 	// how many there were in all.
 	Errors     []RowError
 	ErrorCount int
+	// Replaced lists every rating that the file's replaced, because the user
+	// may have set it by hand. It has no limit: nothing else keeps the old one.
+	Replaced []ReplacedRating
 	// Matches lists books in the user's library that may be other editions
 	// of the ones this import added, at most MaxListedMatches. An import never
 	// links editions by itself.
 	Matches []library.LikelyMatch
+}
+
+// ReplacedRating is a rating that an import changed from Old to New.
+type ReplacedRating struct {
+	Book     books.Book
+	Old, New library.Rating
 }
 
 // MaxListedMatches is how many likely matches a Result lists.
@@ -247,6 +256,9 @@ func (s *Service) apply(ctx context.Context, userID int64, src Source, rec Recor
 	}
 	if !done.FilledOnly {
 		full[b.WorkID] = true
+	}
+	if done.ReplacedRating != 0 {
+		res.Replaced = append(res.Replaced, ReplacedRating{Book: b, Old: done.ReplacedRating, New: rec.Rating})
 	}
 	if len(done.Kept) > 0 {
 		reason := "your library shows another edition of this book"

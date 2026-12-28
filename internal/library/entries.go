@@ -22,7 +22,7 @@ const entryFrom = ` FROM user_books ub JOIN books b ON b.id = ub.book_id`
 func scanEntry(row scanner) (Entry, error) {
 	var e Entry
 	var status sql.NullString
-	var rating sql.NullInt64
+	var rating sql.NullFloat64
 	var started, finished sql.NullTime
 	b, err := books.Scan(row, &status, &rating, &started, &finished, &e.Notes, &e.AddedAt, &e.CopyCount)
 	if err != nil {
@@ -30,7 +30,7 @@ func scanEntry(row scanner) (Entry, error) {
 	}
 	e.Book = b
 	e.Status = Status(status.String)
-	e.Rating = int(rating.Int64)
+	e.Rating = Rating(rating.Float64)
 	e.StartedOn = formatDate(started)
 	e.FinishedOn = formatDate(finished)
 	return e, nil
@@ -62,7 +62,7 @@ func (s *Service) Add(ctx context.Context, userID, bookID int64) (Entry, bool, e
 // date, empty notes).
 type Patch struct {
 	Status     *Status
-	Rating     *int
+	Rating     *Rating
 	StartedOn  *string // YYYY-MM-DD
 	FinishedOn *string // YYYY-MM-DD
 	Notes      *string
@@ -73,8 +73,8 @@ func (p Patch) Validate() error {
 	if p.Status != nil && !p.Status.Valid() {
 		return &ValidationError{"status", "must be wanted, reading, read or dnf"}
 	}
-	if p.Rating != nil && *p.Rating != 0 && (*p.Rating < MinRating || *p.Rating > MaxRating) {
-		return &ValidationError{"rating", fmt.Sprintf("must be a whole number from %d to %d", MinRating, MaxRating)}
+	if p.Rating != nil && !p.Rating.Valid() {
+		return &ValidationError{"rating", fmt.Sprintf("must be a number above 0, up to %d", MaxRating)}
 	}
 	if p.StartedOn != nil {
 		if err := validateDate("started_on", *p.StartedOn); err != nil {
@@ -175,7 +175,7 @@ func (s *Service) applyPatch(ctx context.Context, tx *sql.Tx, userID, workID int
 func saveEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, e Entry) error {
 	// No status and no rating are stored as NULL.
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE user_books SET book_id = $1, status = NULLIF($2, ''), rating = NULLIF($3, 0),
+		`UPDATE user_books SET book_id = $1, status = NULLIF($2, ''), rating = NULLIF($3, 0.0),
 		 started_on = $4, finished_on = $5, notes = $6, added_at = $7
 		 WHERE user_id = $8 AND work_id = $9`,
 		e.Book.ID, e.Status, e.Rating, nullDate(e.StartedOn), nullDate(e.FinishedOn), e.Notes, e.AddedAt.UTC(),

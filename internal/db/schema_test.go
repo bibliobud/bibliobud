@@ -163,11 +163,12 @@ func TestUserBooksChecks(t *testing.T) {
 	}
 	f.fails(`UPDATE user_books SET status = 'owned'`)
 
-	for _, r := range []any{1, 5, nil} {
+	for _, r := range []any{0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 3.7, nil} {
 		f.exec(`UPDATE user_books SET rating = $1`, r)
 	}
-	f.fails(`UPDATE user_books SET rating = 0`)
-	f.fails(`UPDATE user_books SET rating = 6`)
+	for _, r := range []any{0, -1, 5.01, "good"} {
+		f.fails(`UPDATE user_books SET rating = $1`, r)
+	}
 
 	f.exec(`UPDATE user_books SET started_on = $1, finished_on = $2`, "2026-01-01", "2026-02-01")
 	var started, finished time.Time

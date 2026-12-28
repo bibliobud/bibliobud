@@ -39,7 +39,7 @@ func TestLibraryPage(t *testing.T) {
 	dune := e.insertBook(t, "Dune")
 	emma := e.insertBook(t, "Emma")
 	read := library.StatusRead
-	if _, _, err := lib.Update(t.Context(), e.user.ID, dune, library.Patch{Status: &read, Rating: new(4)}); err != nil {
+	if _, _, err := lib.Update(t.Context(), e.user.ID, dune, library.Patch{Status: &read, Rating: new(library.Rating(4.5))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := lib.AddCopy(t.Context(), e.user.ID, emma, library.CopyInput{}); err != nil {
@@ -54,7 +54,7 @@ func TestLibraryPage(t *testing.T) {
 	body = wantHTML(t, get(t, e.mux, "/library", e.cookie()), http.StatusOK)
 	wantContains(t, body,
 		fmt.Sprintf(`href="/books/%d"`, dune), fmt.Sprintf(`href="/books/%d"`, emma),
-		"Frank Herbert", `<span class="badge status-read">Read</span>`, "★★★★☆", `<span class="badge owned">Owned</span>`)
+		"Frank Herbert", `<span class="badge status-read">Read</span>`, `aria-label="Rated 4.5 out of 5">★★★★½</span>`, `<span class="badge owned">Owned</span>`)
 	wantNotContains(t, body, "Hidden", "Older books")
 	if strings.Index(body, "Emma") > strings.Index(body, "Dune") {
 		t.Error("newest book should come first")
@@ -69,6 +69,27 @@ func TestLibraryPage(t *testing.T) {
 
 	wantHTML(t, get(t, e.mux, "/library?status=owned", e.cookie()), http.StatusBadRequest)
 	wantHTML(t, get(t, e.mux, "/library?cursor=nope", e.cookie()), http.StatusBadRequest)
+}
+
+func TestStars(t *testing.T) {
+	for rating, want := range map[library.Rating]string{
+		0: "", 0.01: "½☆☆☆☆", 0.5: "½☆☆☆☆", 1: "★☆☆☆☆", 1.5: "★½☆☆☆", 2: "★★☆☆☆", 2.5: "★★½☆☆",
+		3: "★★★☆☆", 3.5: "★★★½☆", 3.7: "★★★½☆", 3.8: "★★★★☆", 4: "★★★★☆", 4.5: "★★★★½", 4.9: "★★★★★", 5: "★★★★★",
+	} {
+		if got := stars(rating); got != want {
+			t.Errorf("stars(%v) = %q, want %q", rating, got, want)
+		}
+	}
+}
+
+func TestRatingText(t *testing.T) {
+	for rating, want := range map[library.Rating]string{
+		0.001: "0.01", 1: "1", 3.7: "3.7", 4.5: "4.5", 3.6666666666666665: "3.67", 5: "5",
+	} {
+		if got := ratingText(rating); got != want {
+			t.Errorf("ratingText(%v) = %q, want %q", rating, got, want)
+		}
+	}
 }
 
 func TestLibraryPaging(t *testing.T) {
