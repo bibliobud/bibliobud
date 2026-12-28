@@ -289,7 +289,8 @@ func TestSearchOpenLibrary(t *testing.T) {
 	svc, ol := bookstest.NewService(t, dbtest.Open(t))
 	ol.SetSearch(
 		bookstest.SearchDoc{Title: "Fantastic Mr Fox", Authors: []string{"Roald Dahl"},
-			ISBNs: []string{"junk", "0140328726"}, Publisher: "Puffin", PublishDate: "Sep 01, 2009", CoverID: 42},
+			ISBNs: []string{"junk", "0140328726"}, Publisher: "Puffin", PublishDate: "Sep 01, 2009", CoverID: 42,
+			Work: "OL45804W", Editions: 3},
 		bookstest.SearchDoc{Title: "No ISBN"},
 		bookstest.SearchDoc{Title: "Duplicate", ISBNs: []string{"9780140328721"}},
 		bookstest.SearchDoc{Title: "Second", ISBNs: []string{"9780306406157"}},
@@ -300,7 +301,7 @@ func TestSearchOpenLibrary(t *testing.T) {
 	}
 	want := []books.Result{
 		{ISBN13: "9780140328721", Title: "Fantastic Mr Fox", Authors: []string{"Roald Dahl"}, Publisher: "Puffin",
-			PublishedYear: 2009, CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg"},
+			PublishedYear: 2009, CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg", Work: "OL45804W", Editions: 3},
 		{ISBN13: "9780306406157", Title: "Second"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -315,6 +316,53 @@ func TestSearchOpenLibrary(t *testing.T) {
 	ol.FailWith(http.StatusInternalServerError)
 	if _, err := svc.SearchOpenLibrary(context.Background(), "fox", 0); !errors.Is(err, books.ErrUnavailable) {
 		t.Errorf("down err = %v", err)
+	}
+}
+
+func TestOpenLibraryEditions(t *testing.T) {
+	svc, ol := bookstest.NewService(t, dbtest.Open(t))
+	editions := []bookstest.WorkEdition{
+		{Title: "Fantastic Mr Fox", ISBN: "0140328726", Publisher: "Puffin", PublishDate: "October 1, 1988", Pages: 96, Format: " Paperback ", CoverID: 42},
+		{Title: "Der fantastische Mr. Fox", Pages: -1, CoverID: -1},
+	}
+	for len(editions) < books.EditionsPageSize+1 {
+		editions = append(editions, bookstest.WorkEdition{Title: "More"})
+	}
+	ol.SetWorkEditions("OL45804W", editions...)
+
+	got, more, err := svc.OpenLibraryEditions(t.Context(), "OL45804W", 0)
+	if err != nil || !more || len(got) != books.EditionsPageSize {
+		t.Fatalf("first page: %d editions, more %v, %v", len(got), more, err)
+	}
+	want := []books.Result{
+		{ISBN13: "9780140328721", Title: "Fantastic Mr Fox", Publisher: "Puffin", PublishedYear: 1988, PageCount: 96,
+			Format: "Paperback", CoverURL: "https://covers.openlibrary.org/b/id/42-M.jpg", Work: "OL45804W"},
+		{Title: "Der fantastische Mr. Fox", Work: "OL45804W"},
+	}
+	if !reflect.DeepEqual(got[:2], want) {
+		t.Errorf("editions = %+v\nwant %+v", got[:2], want)
+	}
+	for offset, n := range map[int]int{books.EditionsPageSize: 1, 1000: 0} {
+		if got, more, err := svc.OpenLibraryEditions(t.Context(), "OL45804W", offset); err != nil || more || len(got) != n {
+			t.Errorf("from %d: %d editions, more %v, %v; want %d", offset, len(got), more, err, n)
+		}
+	}
+
+	if _, _, err := svc.OpenLibraryEditions(t.Context(), "OL1W", 0); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("unknown work err = %v", err)
+	}
+	before := ol.Requests.Load()
+	for _, bad := range []string{"", "OL1M", "../search", "OL1W/x"} {
+		if _, _, err := svc.OpenLibraryEditions(t.Context(), bad, 0); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("work %q err = %v", bad, err)
+		}
+	}
+	if ol.Requests.Load() != before {
+		t.Error("a bad work id reached Open Library")
+	}
+	ol.FailWith(http.StatusServiceUnavailable)
+	if _, _, err := svc.OpenLibraryEditions(t.Context(), "OL45804W", 0); !errors.Is(err, books.ErrBusy) {
+		t.Errorf("busy err = %v", err)
 	}
 }
 

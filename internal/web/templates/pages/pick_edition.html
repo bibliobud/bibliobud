@@ -1,0 +1,46 @@
+{{/* Data is pickEditionData (internal/web/pick_edition.go). */}}
+{{define "title"}}Choose your edition{{end}}
+
+{{define "content"}}
+{{- $d := .Data}}
+<section>
+  <h1>Choose your edition</h1>
+  {{- with $d.Title}}
+  <p class="picked-book"><cite>{{.}}</cite>{{with $d.Authors}} by {{authors .}}{{end}}</p>
+  {{- end}}
+  <p>Have the book in your hand? <a href="/scan">Scan it or type its ISBN</a>.</p>
+  {{- if $d.Unavailable}}
+  <p class="notice" role="alert">{{$d.Unavailable}}, or <a href="/books/new">add the book by hand</a>.</p>
+  {{- else if $d.Rows}}
+  <ul class="book-list edition-list">
+    {{- range $d.Rows}}
+    <li class="book-item">
+      {{template "bookcover" .}}
+      <div>
+        <span class="book-title">{{.Name}}</span>
+        {{- with .OtherTitle}}<p class="book-byline">{{.}}</p>{{end}}
+        {{- with .Facts}}<p class="book-byline">{{.}}</p>{{end}}
+        <p class="book-isbn">{{with .ISBN13}}ISBN {{.}}{{else}}No ISBN listed{{end}}</p>
+        {{- if .ISBN13}}
+        <a class="button button-secondary" href="{{lookupURL .ISBN13 $d.Authors}}">Choose this edition<span class="visually-hidden">: {{.Name}}, ISBN {{.ISBN13}}</span></a>
+        {{- else}}
+        <a class="button button-secondary" href="{{.ByHand}}">Add by hand<span class="visually-hidden">: {{.Name}}</span></a>
+        {{- end}}
+      </div>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p>Open Library lists no more editions of this book.</p>
+  {{- end}}
+  {{- with $d.More}}
+  <p><a class="button button-secondary" href="{{.}}">More editions</a></p>
+  {{- end}}
+  {{- with $d.Q}}
+  <p><a class="lone-link" href="/search?q={{.}}&amp;source=openlibrary">Back to the search results</a></p>
+  {{- end}}
+  {{- if not $d.Unavailable}}
+  <p class="form-alt">Not in the list? <a href="/books/new">Add a book by hand</a>.</p>
+  {{- end}}
+</section>
+{{end}}

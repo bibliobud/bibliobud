@@ -45,7 +45,7 @@ type searchData struct {
 	Local       []library.Found // one per book, whatever its editions
 	More        bool            // Local was cut off at books.MaxSearchLimit
 	OpenLibrary bool            // the Open Library search was asked for
-	Remote      []books.Result
+	Remote      []searchResult
 	Unavailable string // as in scanData
 }
 
@@ -229,8 +229,7 @@ func optionalPositive(s string) (int, bool) {
 }
 
 // searchPage serves GET /search?q=: books stored here, and with
-// source=openlibrary, Open Library's results too. Picking an Open
-// Library result looks it up by ISBN, which stores it.
+// source=openlibrary, Open Library's results too (see newSearchResult).
 func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 	data := searchData{
 		Q:           strings.TrimSpace(r.URL.Query().Get("q")),
@@ -249,7 +248,7 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data.More = len(data.Local) == books.MaxSearchLimit
 	if data.OpenLibrary {
-		data.Remote, err = s.books.SearchOpenLibrary(r.Context(), data.Q, books.DefaultSearchLimit)
+		found, err := s.books.SearchOpenLibrary(r.Context(), data.Q, books.DefaultSearchLimit)
 		switch {
 		case errors.Is(err, books.ErrUnavailable):
 			s.log.Warn("open library search failed", "err", err)
@@ -257,6 +256,9 @@ func (s *Web) searchPage(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			s.serverError(w, r, err)
 			return
+		}
+		for _, res := range found {
+			data.Remote = append(data.Remote, newSearchResult(res, data.Q))
 		}
 	}
 	s.render(w, r, http.StatusOK, "search", data)

@@ -112,8 +112,8 @@ func TestSearchPage(t *testing.T) {
 	wantNotContains(t, body, "On this server", "Search Open Library")
 
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert", e.cookie()), http.StatusOK)
-	wantContains(t, body, `href="/books/`+strconv.FormatInt(b.ID, 10)+`">Dune</a>`, "Frank Herbert",
-		`<input type="hidden" name="source" value="openlibrary">`, "Search Open Library")
+	wantContains(t, body, `href="/books/`+strconv.FormatInt(b.ID, 10)+`"`, ">Dune</span>", "Frank Herbert",
+		`<input type="hidden" name="source" value="openlibrary">`, "Search Open Library", "This can take 10 seconds")
 	n := e.ol.Requests.Load()
 	if n != 0 {
 		t.Errorf("local search asked Open Library %d times", n)
@@ -126,10 +126,10 @@ func TestSearchPage(t *testing.T) {
 
 	e.ol.FailWith(http.StatusServiceUnavailable)
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, ">Dune</a>", "Open Library is busy right now")
+	wantContains(t, body, ">Dune</span>", "Open Library is busy right now")
 	e.ol.FailWith(http.StatusInternalServerError)
 	body = wantHTML(t, get(t, e.mux, "/search?q=herbert&source=openlibrary", e.cookie()), http.StatusOK)
-	wantContains(t, body, ">Dune</a>", "Open Library can&#39;t be reached")
+	wantContains(t, body, ">Dune</span>", "Open Library can&#39;t be reached")
 
 	body = wantHTML(t, get(t, e.mux, "/search?q=nothing", e.cookie()), http.StatusOK)
 	wantContains(t, body, "No books here match “nothing”.")

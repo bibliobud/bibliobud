@@ -350,6 +350,18 @@ func (s *Service) SearchOpenLibrary(ctx context.Context, q string, limit int) ([
 	return s.ol.search(ctx, q, clampLimit(limit))
 }
 
+// OpenLibraryEditions lists the editions that Open Library has of a work,
+// such as "OL27413855W", from offset on: at most EditionsPageSize of them, in
+// its own order. They have no authors, and some have no ISBN. more reports
+// whether others follow. Errors are ErrNotFound and ErrUnavailable, which can
+// be ErrBusy.
+func (s *Service) OpenLibraryEditions(ctx context.Context, work string, offset int) (editions []Result, more bool, err error) {
+	if !workIDRE.MatchString(work) {
+		return nil, false, ErrNotFound
+	}
+	return s.ol.editions(ctx, work, offset)
+}
+
 func clampLimit(limit int) int {
 	switch {
 	case limit <= 0:

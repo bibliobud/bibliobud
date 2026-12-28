@@ -103,7 +103,8 @@ h3 {
 /* A very long word breaks instead of making the page scroll sideways. */
 h1,
 .book-item,
-.book-text {
+.book-text,
+.picked-book {
   overflow-wrap: anywhere;
 }
 
@@ -661,6 +662,16 @@ textarea {
   align-items: flex-start;
 }
 
+/* A search result: the whole row is the link. */
+a.book-item {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.book-item:hover .book-title {
+  text-decoration: underline;
+}
+
 .book-cover {
   flex: none;
   width: 60px;
@@ -694,6 +705,29 @@ textarea {
   flex: 1;
   min-width: 0;
   margin-bottom: 0;
+}
+
+.edition-list .book-item {
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.edition-list .book-cover {
+  width: 88px;
+  height: 132px;
+}
+
+.edition-list .button {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 60rem) {
+  .edition-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .error-page {

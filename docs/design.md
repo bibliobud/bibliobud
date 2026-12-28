@@ -333,9 +333,9 @@ The code is `internal/books`.
   editions. It shows the edition the user's library shows, or else the oldest
   that matches; an ISBN always shows its own edition. The API lists every
   edition. A button then searches Open Library
-  (`/search.json`, asking for each work's best-matching edition). Those
-  results are not stored: each shows one edition with its ISBN, and
-  picking it runs the ISBN lookup, which stores it. The query ends with
+  (`/search.json`, asking for each work's best-matching edition). Its
+  results are not stored: each comes with one edition's ISBN, and
+  choosing an edition runs the ISBN lookup, which stores it. The query ends with
   `isbn:*`: otherwise the best-matching edition often has no ISBN, and 1 to 6
   of 20 results were lost. A query with quotes or brackets, or ending
   in an operator such as `NOT`, goes without it, because it would then mean
@@ -345,6 +345,11 @@ The code is `internal/books`.
   has under two works is listed once, so a search can still return a few
   results fewer than `limit`. Works without any ISBN are left out; add those by
   hand.
+- **Other editions** of a result come from Open Library's
+  `/works/<id>/editions.json`, 50 at a time and only when someone asks for
+  them, because *Pride and Prejudice* has 4000. The list has no author names,
+  so the page's address carries those of the search result. An edition
+  without an ISBN can't be looked up; it opens the filled-in add-book form.
 
 ### Open Library etiquette
 
@@ -384,8 +389,8 @@ Every request goes through `openLibrary.get`:
 - **Metrics** are counted in memory and only logged: there's no admin role
   to serve them to. The server logs a summary every 15 min when there was
   traffic, and at shutdown. It has totals since start:
-  - requests by `<endpoint>.<outcome>`, where the endpoint is `books` or
-    `search`, and the outcome is `ok`, `not_found`, `unavailable`,
+  - requests by `<endpoint>.<outcome>`, where the endpoint is `books`,
+    `search` or `editions`, and the outcome is `ok`, `not_found`, `unavailable`,
     `busy` or `cached_not_found`;
   - average and maximum upstream latency by endpoint;
   - the longest wait in the limiter.
@@ -658,9 +663,14 @@ Book pages:
   ([style guide](style-guide.md#the-answer); `newAnswer` in
   `internal/web/editions.go`).
 - `/search?q=` searches local books, with a "Search Open Library" button
-  (`&source=openlibrary`). Each Open Library result links to
-  `/scan?isbn=…&author=…&from=search`. The authors are for
+  (`&source=openlibrary`). Each Open Library result is a book and
+  links to its editions. If it has only one, or the search was for its ISBN,
+  it links to `/scan?isbn=…&author=…&from=search` instead. The authors are for
   the add-book form, in case the lookup finds none.
+- `/search/editions/{work}` lists the editions of a work on Open Library
+  (`&offset=` for the next 50). Choosing one is that same `/scan` link. The
+  book page then says if you may own another
+  edition, and nothing is grouped by itself.
 
 Scanning uses the browser's `BarcodeDetector` API with the camera
 (`static/scan.js`, EAN-13 codes starting 978 or 979). Browsers without
@@ -903,7 +913,7 @@ GET    /export                       full JSON export
   - `GET /books/search` has `source` `local` (the default) or
     `openlibrary`, and `limit` 1–50 (default 20). Results come as one page,
     so `next_cursor` is null. Open Library results have `null` for `id`,
-    `work_id`, `openlibrary_work` and `created_at` and are not stored; look one up by `isbn13` to
+    `work_id` and `created_at` and are not stored; look one up by `isbn13` to
     store it. Errors: `400` `missing_query`, `invalid_source` or
     `invalid_limit`; `502 upstream_unavailable`; `503 upstream_busy`.
   - `POST /books` takes `{"isbn", "title", "authors", "publisher",
@@ -1343,7 +1353,7 @@ session and returns `(auth.User, token)`, and `authtest.Authorize(req,
 token)` or `authtest.AddCookie(req, token)` attaches the token as an API
 client or a browser would. `internal/books/bookstest` is the fake Open
 Library: `bookstest.NewService(t, db)` returns a books service backed by
-an `httptest.Server`. Its `AddEdition`, `SetSearch` and `FailWith` set
+an `httptest.Server`. Its `AddEdition`, `SetSearch`, `SetWorkEditions` and `FailWith` set
 what it answers, and it counts requests. The api and web test helpers
 use it, so no test reaches the real network. Import tests use synthetic
 exports in `internal/importer/*/testdata`, with the real header and
