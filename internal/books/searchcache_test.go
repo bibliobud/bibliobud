@@ -84,3 +84,15 @@ func TestSearchCacheShares(t *testing.T) {
 		t.Errorf("a failure: %v, %d remembered", err, len(c.entries))
 	}
 }
+
+// After a panic, the next caller asks again instead of waiting for ever.
+func TestSearchCachePanic(t *testing.T) {
+	c := newSearchCache(time.Now)
+	func() {
+		defer func() { _ = recover() }()
+		_, _, _ = c.get(t.Context(), "a", func() ([]Result, error) { panic("x") })
+	}()
+	if _, asked, err := c.get(t.Context(), "a", func() ([]Result, error) { return nil, nil }); !asked || err != nil {
+		t.Errorf("after a panic: asked %v, %v", asked, err)
+	}
+}

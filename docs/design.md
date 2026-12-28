@@ -117,7 +117,7 @@ book_tags    user_id, work_id, tag_id     pk (user_id, work_id, tag_id)
 
 openlibrary_works     id, title, authors, author_ids, editions
 openlibrary_editions  id, work_id, place, from_list, isbn13, title, author_ids,
-                      publisher, published_year, page_count, format, language,
+                      several_works, publisher, published_year, page_count, format, language,
                       cover_url, fetched_at
 ```
 
@@ -389,8 +389,8 @@ export has far more than anyone needs. The code is `internal/books/kept.go`.
   always looked up, because it isn't clear whose authors it has.
 
 **A lookup is skipped if the copy has all that it would find.** That needs one
-edition with the ISBN, from a list, with a title, and a name for each of its
-authors. A list has only author ids. A search has names with ids, for the work's
+edition with the ISBN, from a list less than a year old, with a title, and a name
+for each of its authors. A list has only author ids. A search has names with ids, for the work's
 authors. On 2026-12-27, 117 of 132 looked-up books passed, all with exactly the
 authors that the lookup gave. An edition known only from a search doesn't pass,
 because a search has no page count.

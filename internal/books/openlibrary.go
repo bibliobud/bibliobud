@@ -70,6 +70,8 @@ type Result struct {
 	workTitle string // only in search results
 	authorIDs []string
 	language  string // "eng", or ""
+	// severalWorks is only known in a list: the edition names other works too.
+	severalWorks bool
 }
 
 // openLibrary is one Service's Open Library client, with its rate limiter,
@@ -410,6 +412,7 @@ type olEditions struct {
 		Covers        []looseInt `json:"covers"`
 		Authors       olIDs      `json:"authors"`
 		Languages     olIDs      `json:"languages"`
+		Works         olIDs      `json:"works"`
 	} `json:"entries"`
 }
 
@@ -457,7 +460,7 @@ func (o *openLibrary) editions(ctx context.Context, work string, offset int) (ou
 		out = append(out, Result{
 			ISBN13: firstISBN(append(e.ISBN13, e.ISBN10...)), Title: nb.Title, Publisher: nb.Publisher,
 			PublishedYear: nb.PublishedYear, PageCount: nb.PageCount, CoverURL: coverURL(e.Covers),
-			Format: format(e.Format), Work: work, id: lastPart(e.Key), language: first(e.Languages), authorIDs: e.Authors,
+			Format: format(e.Format), Work: work, id: lastPart(e.Key), language: first(e.Languages), authorIDs: e.Authors, severalWorks: len(e.Works) > 1,
 		})
 	}
 	return out, resp.Size, nil
